@@ -57,6 +57,15 @@ function formatDia(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+function textoOuTraco(valor: string): string {
+  const texto = valor.trim();
+  return texto || '—';
+}
+
+function formatQtd(valor: number): string {
+  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 }).format(valor);
+}
+
 function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
   const soma = linhas.reduce(
     (acc, d) => {
@@ -76,6 +85,7 @@ function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
           <th>Documento</th>
           <th>Pedido</th>
           <th>Tipo</th>
+          <th className="faturamento-txt">Setor de produção</th>
           <th>Faturado</th>
           <th>Desconto</th>
           <th>Devolvido</th>
@@ -83,22 +93,69 @@ function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
         </tr>
       </thead>
       <tbody>
-        {linhas.map((doc, i) => (
-          <tr key={`${doc.tipo}-${doc.numero}-${i}`}>
-            <td>{doc.numero || '—'}</td>
-            <td>{doc.documento || '—'}</td>
-            <td>{doc.pedido || '—'}</td>
-            <td>{doc.tipo === 'devolucao' ? 'Devolução' : 'Faturamento'}</td>
-            <td className="faturamento-num">{formatMoeda(doc.faturado)}</td>
-            <td className="faturamento-num">{formatMoeda(doc.desconto)}</td>
-            <td className="faturamento-num">{formatMoeda(doc.devolvido)}</td>
-            <td className="faturamento-num">{formatMoeda(doc.liquido)}</td>
-          </tr>
-        ))}
+        {linhas.map((doc, i) => {
+          const itens = doc.itens ?? [];
+          return (
+          <Fragment key={`${doc.tipo}-${doc.numero}-${doc.pedido}-${i}`}>
+            <tr className="faturamento-doc">
+              <td>{doc.numero || '—'}</td>
+              <td>{doc.documento || '—'}</td>
+              <td>{doc.pedido || '—'}</td>
+              <td>{doc.tipo === 'devolucao' ? 'Devolução' : 'Faturamento'}</td>
+              <td className="faturamento-txt">{textoOuTraco(doc.setor ?? '')}</td>
+              <td className="faturamento-num">{formatMoeda(doc.faturado)}</td>
+              <td className="faturamento-num">{formatMoeda(doc.desconto)}</td>
+              <td className="faturamento-num">{formatMoeda(doc.devolvido)}</td>
+              <td className="faturamento-num">{formatMoeda(doc.liquido)}</td>
+            </tr>
+            <tr className="faturamento-itens-row">
+              <td colSpan={9}>
+                <table className="apuracao-table faturamento-table faturamento-itens">
+                  <thead>
+                    <tr>
+                      <th className="faturamento-txt">Código</th>
+                      <th className="faturamento-txt">Descrição</th>
+                      <th>Qtd</th>
+                      <th className="faturamento-txt">U.M.</th>
+                      <th className="faturamento-txt">Setor de produção</th>
+                      <th className="faturamento-num">Faturado</th>
+                      <th className="faturamento-num">Desconto</th>
+                      <th className="faturamento-num">Devolvido</th>
+                      <th className="faturamento-num">Líquido</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itens.map((item, j) => (
+                      <tr key={`${item.codigo}-${j}`}>
+                        <td className="faturamento-txt">{item.codigo || '—'}</td>
+                        <td className="faturamento-txt faturamento-item-desc">{item.descricao || '—'}</td>
+                        <td className="faturamento-num">{formatQtd(item.quantidade)}</td>
+                        <td className="faturamento-txt">{item.unidade || '—'}</td>
+                        <td className="faturamento-txt">{textoOuTraco(item.setor)}</td>
+                        <td className="faturamento-num">{formatMoeda(item.faturado)}</td>
+                        <td className="faturamento-num">{formatMoeda(item.desconto)}</td>
+                        <td className="faturamento-num">{formatMoeda(item.devolvido)}</td>
+                        <td className="faturamento-num">{formatMoeda(item.liquido)}</td>
+                      </tr>
+                    ))}
+                    {itens.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="faturamento-txt">
+                          Nenhum item nesta nota.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </Fragment>
+          );
+        })}
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={4}>Soma</td>
+          <td colSpan={5}>Soma</td>
           <td className="faturamento-num">{formatMoeda(soma.faturado)}</td>
           <td className="faturamento-num">{formatMoeda(soma.desconto)}</td>
           <td className="faturamento-num">{formatMoeda(soma.devolvido)}</td>
@@ -355,7 +412,7 @@ export default function PainelFaturamentoPage() {
           <div className="apuracao-card-header">
             <div>
               <h2>Conferência dia a dia</h2>
-              <p>Clique no dia para ver as notas e as devoluções que formam o valor.</p>
+              <p>Clique no dia para ver as notas, os itens do pedido e o setor de produção.</p>
             </div>
             <button
               type="button"

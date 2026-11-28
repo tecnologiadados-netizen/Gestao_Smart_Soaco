@@ -3997,6 +3997,44 @@ button.kpi-card-clickable:hover .kpi-click-hint {
   padding: 0.4rem 0.65rem;
 }
 
+.faturamento-table.faturamento-movimentos th.faturamento-txt,
+.faturamento-table.faturamento-movimentos td.faturamento-txt,
+.faturamento-table.faturamento-itens th.faturamento-txt,
+.faturamento-table.faturamento-itens td.faturamento-txt {
+  text-align: left;
+}
+
+.faturamento-doc td {
+  font-weight: 600;
+  border-top: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.faturamento-itens-row > td {
+  padding: 0.15rem 0.35rem 0.7rem 1.35rem;
+  background: transparent;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.faturamento-itens {
+  width: 100%;
+  background: rgba(255, 174, 0, 0.04);
+}
+
+.faturamento-itens th,
+.faturamento-itens td {
+  font-weight: 500;
+}
+
+.apuracao-table.faturamento-itens td.faturamento-item-desc {
+  max-width: 32rem;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.painel-producao-module[data-theme='dark'] .dashboard .faturamento-itens {
+  background: rgba(255, 174, 0, 0.05);
+}
+
 .painel-producao-module[data-theme='dark'] .dashboard .faturamento-detalhe > td {
   background: rgba(0, 0, 0, 0.18);
 }

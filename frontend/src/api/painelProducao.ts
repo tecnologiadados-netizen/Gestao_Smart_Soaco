@@ -381,11 +381,22 @@ export interface FaturamentoConsulta {
   totais: FaturamentoValores;
 }
 
+export interface FaturamentoItem extends FaturamentoValores {
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  setor: string;
+}
+
 export interface FaturamentoDocumento extends FaturamentoValores {
   tipo: 'faturamento' | 'devolucao';
   numero: string;
   documento: string;
   pedido: string;
+  /** Setor único dos itens, ou "Vários" quando a nota mistura setores. */
+  setor: string;
+  itens: FaturamentoItem[];
 }
 
 export async function fetchPainelFaturamento(ini: string, fim: string): Promise<FaturamentoConsulta> {

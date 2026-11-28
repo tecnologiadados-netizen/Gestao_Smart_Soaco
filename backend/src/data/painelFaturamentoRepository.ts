@@ -71,15 +71,33 @@ export interface FaturamentoMesResumo {
   liquido: number;
 }
 
+/** Atributo Nomus "Setor de Produção" (mesmo id dos pedidos e do painel). */
+const ATRIBUTO_SETOR_PRODUCAO = 679;
+
+export interface FaturamentoItem {
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  setor: string;
+  faturado: number;
+  desconto: number;
+  devolvido: number;
+  liquido: number;
+}
+
 export interface FaturamentoDocumento {
   tipo: 'faturamento' | 'devolucao';
   numero: string;
   documento: string;
   pedido: string;
+  /** Setor único dos itens, ou "Vários" quando a nota mistura setores. */
+  setor: string;
   faturado: number;
   desconto: number;
   devolvido: number;
   liquido: number;
+  itens: FaturamentoItem[];
 }
 
 export interface FaturamentoConsulta {
@@ -382,6 +400,124 @@ export async function consultarFaturamentoLinhas(ini: string, fim: string): Prom
   return linhas;
 }
 
+interface ItemBrutoDia {
+  numero: string;
+  documento: string;
+  pedido: string;
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  setor: string;
+  faturado: number;
+  desconto: number;
+  devolvido: number;
+}
+
+function roundQtd(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function texto(v: unknown): string {
+  return String(v ?? '').trim();
+}
+
+/** Fecha a diferença de centavos para a soma dos itens bater com o total da nota. */
+function ajustarCentavos(
+  itens: FaturamentoItem[],
+  campo: 'faturado' | 'desconto' | 'devolvido',
+  alvo: number
+): void {
+  const soma = round2(itens.reduce((acc, item) => acc + item[campo], 0));
+  const diff = round2(alvo - soma);
+  if (diff === 0 || itens.length === 0) return;
+  const ultimo = itens[itens.length - 1];
+  ultimo[campo] = round2(ultimo[campo] + diff);
+  ultimo.liquido = liquidoDe(ultimo.faturado, ultimo.desconto, ultimo.devolvido);
+}
+
+function setorResumo(itens: { setor: string }[]): string {
+  const unicos = [...new Set(itens.map((item) => item.setor.trim()).filter(Boolean))];
+  if (unicos.length === 0) return '';
+  if (unicos.length === 1) return unicos[0];
+  return 'Vários';
+}
+
+function agruparDocumentos(rows: ItemBrutoDia[], tipo: 'faturamento' | 'devolucao'): FaturamentoDocumento[] {
+  const grupos = new Map<string, ItemBrutoDia[]>();
+  for (const row of rows) {
+    const chave = `${row.numero}\0${row.documento}\0${row.pedido}`;
+    const lista = grupos.get(chave);
+    if (lista) lista.push(row);
+    else grupos.set(chave, [row]);
+  }
+
+  const docs: FaturamentoDocumento[] = [];
+  for (const lista of grupos.values()) {
+    const primeiro = lista[0];
+    let faturado = 0;
+    let desconto = 0;
+    let devolvido = 0;
+    const ordenados = lista.slice().sort(
+      (a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR') || a.descricao.localeCompare(b.descricao, 'pt-BR')
+    );
+    const itens: FaturamentoItem[] = ordenados.map((row) => {
+      faturado += row.faturado;
+      desconto += row.desconto;
+      devolvido += row.devolvido;
+      const fat = tipo === 'devolucao' ? 0 : round2(row.faturado);
+      const desc = tipo === 'devolucao' ? 0 : round2(row.desconto);
+      const dev = tipo === 'devolucao' ? round2(row.devolvido) : 0;
+      return {
+        codigo: row.codigo,
+        descricao: row.descricao,
+        quantidade: roundQtd(row.quantidade),
+        unidade: row.unidade,
+        setor: row.setor,
+        faturado: fat,
+        desconto: desc,
+        devolvido: dev,
+        liquido: liquidoDe(fat, desc, dev),
+      };
+    });
+    const fatDoc = tipo === 'devolucao' ? 0 : round2(faturado);
+    const descDoc = tipo === 'devolucao' ? 0 : round2(desconto);
+    const devDoc = tipo === 'devolucao' ? round2(devolvido) : 0;
+    ajustarCentavos(itens, 'faturado', fatDoc);
+    ajustarCentavos(itens, 'desconto', descDoc);
+    ajustarCentavos(itens, 'devolvido', devDoc);
+    docs.push({
+      tipo,
+      numero: primeiro.numero,
+      documento: primeiro.documento,
+      pedido: primeiro.pedido,
+      setor: setorResumo(itens),
+      faturado: fatDoc,
+      desconto: descDoc,
+      devolvido: devDoc,
+      liquido: liquidoDe(fatDoc, descDoc, devDoc),
+      itens,
+    });
+  }
+  return docs;
+}
+
+function itemDe(row: Record<string, unknown>, devolucao: boolean): ItemBrutoDia {
+  return {
+    numero: texto(row.numero),
+    documento: texto(row.documento),
+    pedido: texto(row.pedido),
+    codigo: texto(row.codigo),
+    descricao: texto(row.descricao),
+    quantidade: toNum(row.quantidade),
+    unidade: texto(row.unidade),
+    setor: texto(row.setor),
+    faturado: devolucao ? 0 : toNum(row.faturado),
+    desconto: devolucao ? 0 : toNum(row.desconto),
+    devolvido: devolucao ? toNum(row.devolvido) : 0,
+  };
+}
+
 export async function consultarFaturamentoDia(dia: string): Promise<FaturamentoDocumento[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error('Dia inválido. Use AAAA-MM-DD.');
   const pool = getNomusPool();
@@ -391,7 +527,11 @@ export async function consultarFaturamentoDia(dia: string): Promise<FaturamentoD
   fimDate.setDate(fimDate.getDate() + 1);
   const fim = `${fimDate.getFullYear()}-${String(fimDate.getMonth() + 1).padStart(2, '0')}-${String(fimDate.getDate()).padStart(2, '0')} 00:00:00`;
 
-  const pedidoJoin = `
+  const detalheJoins = `
+    LEFT JOIN produto pr ON pr.id = ide.idProduto
+    LEFT JOIN unidademedida um ON um.id = COALESCE(ide.idUnidadeMedida, pr.idUnidadeMedida)
+    LEFT JOIN atributoprodutovalor apv ON apv.idProduto = pr.id AND apv.idAtributo = ${ATRIBUTO_SETOR_PRODUCAO}
+    LEFT JOIN atributolistaopcao alo ON alo.id = apv.idListaOpcao
     LEFT JOIN (
       SELECT ideipv.idItemDocumentoEstoque,
              GROUP_CONCAT(DISTINCT ped.nome ORDER BY ped.nome SEPARATOR ', ') AS pedido
@@ -402,59 +542,43 @@ export async function consultarFaturamentoDia(dia: string): Promise<FaturamentoD
     ) pv ON pv.idItemDocumentoEstoque = ide.id
   `;
 
+  const selectBase = `
+    SELECT ide.id AS idItem,
+           MAX(nfe.numero) AS numero,
+           MAX(de.numeroDocumentoFiscal) AS documento,
+           MAX(pv.pedido) AS pedido,
+           MAX(pr.nome) AS codigo,
+           MAX(pr.descricao) AS descricao,
+           MAX(ide.qtde) AS quantidade,
+           MAX(COALESCE(NULLIF(TRIM(um.abreviatura), ''), NULLIF(TRIM(um.nome), ''), '')) AS unidade,
+           MAX(COALESCE(alo.opcao, '')) AS setor
+  `;
+
   const [fatRows] = (await pool.query(
-    `SELECT nfe.numero AS numero,
-            de.numeroDocumentoFiscal AS documento,
-            pv.pedido AS pedido,
-            SUM(ide.valorTotal) AS faturado,
-            SUM(ide.valorDesconto) AS desconto
+    `${selectBase},
+            MAX(ide.valorTotal) AS faturado,
+            MAX(ide.valorDesconto) AS desconto
      ${SQL_JOINS}
-     ${pedidoJoin}
+     ${detalheJoins}
      ${SQL_FAT_WHERE}
-     GROUP BY nfe.numero, de.numeroDocumentoFiscal, pv.pedido`,
+     GROUP BY ide.id`,
     [ini, fim]
   )) as [Record<string, unknown>[], unknown];
 
   const [devRows] = (await pool.query(
-    `SELECT nfe.numero AS numero,
-            de.numeroDocumentoFiscal AS documento,
-            pv.pedido AS pedido,
-            SUM(ide.valorTotalComDesconto) AS devolvido
+    `${selectBase},
+            MAX(ide.valorTotalComDesconto) AS devolvido
      ${SQL_JOINS}
-     ${pedidoJoin}
+     ${detalheJoins}
      ${SQL_DEV_WHERE}
-     GROUP BY nfe.numero, de.numeroDocumentoFiscal, pv.pedido`,
+     GROUP BY ide.id`,
     [ini, fim]
   )) as [Record<string, unknown>[], unknown];
 
-  const docs: FaturamentoDocumento[] = [];
-  for (const row of fatRows) {
-    const faturado = round2(toNum(row.faturado));
-    const desconto = round2(toNum(row.desconto));
-    docs.push({
-      tipo: 'faturamento',
-      numero: String(row.numero ?? ''),
-      documento: String(row.documento ?? ''),
-      pedido: String(row.pedido ?? ''),
-      faturado,
-      desconto,
-      devolvido: 0,
-      liquido: liquidoDe(faturado, desconto, 0),
-    });
-  }
-  for (const row of devRows) {
-    const devolvido = round2(toNum(row.devolvido));
-    docs.push({
-      tipo: 'devolucao',
-      numero: String(row.numero ?? ''),
-      documento: String(row.documento ?? ''),
-      pedido: String(row.pedido ?? ''),
-      faturado: 0,
-      desconto: 0,
-      devolvido,
-      liquido: liquidoDe(0, 0, devolvido),
-    });
-  }
-  docs.sort((a, b) => a.numero.localeCompare(b.numero, 'pt-BR', { numeric: true }));
+  const docs = [
+    ...agruparDocumentos(fatRows.map((row) => itemDe(row, false)), 'faturamento'),
+    ...agruparDocumentos(devRows.map((row) => itemDe(row, true)), 'devolucao'),
+  ];
+  docs.sort((a, b) => a.numero.localeCompare(b.numero, 'pt-BR', { numeric: true }) || a.pedido.localeCompare(b.pedido, 'pt-BR'));
   return docs;
 }
