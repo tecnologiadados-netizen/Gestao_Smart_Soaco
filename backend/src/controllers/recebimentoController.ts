@@ -36,6 +36,7 @@ import {
   listarConferenciasEnviadas,
   listarDeliberacoesMesa,
   qtdeFisicaConfere,
+  qtdeFisicaInformadaValida,
   normalizarJustificativaAceite,
   normalizarMotivoCancelamento,
   registrarAcaoMesa,
@@ -783,8 +784,8 @@ export async function postRecebimentoDigitacaoItem(req: Request, res: Response):
     res.status(400).json({ error: 'Selecione o produto do documento.' });
     return;
   }
-  if (!Number.isFinite(qtde) || qtde <= 0) {
-    res.status(400).json({ error: 'Informe a quantidade física maior que zero.' });
+  if (req.body?.qtde == null || req.body?.qtde === '' || !qtdeFisicaInformadaValida(qtde)) {
+    res.status(400).json({ error: 'Informe a quantidade física. Use 0 quando o item não veio.' });
     return;
   }
 

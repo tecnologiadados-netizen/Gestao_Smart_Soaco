@@ -370,8 +370,13 @@ export async function listarConferenciasEnviadas(): Promise<RecebimentoConferenc
 
 export const RECEBIMENTO_TENTATIVAS_MAX = 3;
 
+/** Zero é quantidade válida: o item constava na nota e não veio no físico. */
+export function qtdeFisicaInformadaValida(qtde: number): boolean {
+  return Number.isFinite(qtde) && qtde >= 0;
+}
+
 export function qtdeFisicaConfere(informada: number, esperada: number): boolean {
-  if (!Number.isFinite(informada) || !Number.isFinite(esperada)) return false;
+  if (!qtdeFisicaInformadaValida(informada) || !Number.isFinite(esperada)) return false;
   return Math.abs(Number(informada.toFixed(4)) - Number(esperada.toFixed(4))) < 0.00005;
 }
 

@@ -300,9 +300,10 @@ export default function DigitacaoConferenciaPage() {
 
   const adicionar = async () => {
     if (!modalDoc || !itensCarregados || idItem === '') return;
-    const qtdeNum = Number(String(qtde).replace(',', '.'));
-    if (!Number.isFinite(qtdeNum) || qtdeNum <= 0) {
-      mostrarErroCentro('Informe uma quantidade maior que zero.');
+    const textoQtde = String(qtde).trim().replace(',', '.');
+    const qtdeNum = Number(textoQtde);
+    if (textoQtde === '' || !Number.isFinite(qtdeNum) || qtdeNum < 0) {
+      mostrarErroCentro('Informe a quantidade física. Use 0 quando o item não veio.');
       return;
     }
     setSalvando(true);
@@ -415,7 +416,7 @@ export default function DigitacaoConferenciaPage() {
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {aba === 'historico'
               ? 'Conferências já enviadas à Mesa, com o conferente, as voltas e a contagem de cada item.'
-              : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. O documento volta à Mesa quando todos os itens tiverem sido conferidos.'}
+              : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. O documento volta à Mesa quando todos os itens tiverem sido conferidos.'}
           </p>
         </div>
         {aba === 'pendencias' && (
@@ -597,9 +598,11 @@ export default function DigitacaoConferenciaPage() {
                   </p>
                 )}
                 <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                  Selecione o produto do documento e informe a quantidade física. A quantidade da NF não aparece
-                  nesta tela. Cada item tem 3 chances. Na terceira divergência o item fica marcado e a conferência
-                  continua nos demais. O documento volta para a Mesa só quando todos os itens forem encerrados.
+                  Selecione o produto do documento e informe a quantidade física. Se o item era para vir e não
+                  veio, digite 0: as 3 chances valem igual e, se não bater com a nota, o sistema marca a
+                  divergência. A quantidade da NF não aparece nesta tela. Na terceira divergência o item fica
+                  marcado e a conferência continua nos demais. O documento volta para a Mesa só quando todos os
+                  itens forem encerrados.
                 </p>
                 <table className="min-w-full text-sm">
                   <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900">
