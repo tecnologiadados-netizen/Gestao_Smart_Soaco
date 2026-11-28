@@ -67,6 +67,7 @@ function formatQtd(valor: number): string {
 }
 
 function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
+  const [notasAbertas, setNotasAbertas] = useState<Set<string>>(() => new Set());
   const soma = linhas.reduce(
     (acc, d) => {
       acc.faturado += d.faturado;
@@ -77,45 +78,86 @@ function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
     },
     { faturado: 0, desconto: 0, devolvido: 0, liquido: 0 }
   );
+
+  function alternarNota(chave: string) {
+    setNotasAbertas((atual) => {
+      const proximo = new Set(atual);
+      if (proximo.has(chave)) proximo.delete(chave);
+      else proximo.add(chave);
+      return proximo;
+    });
+  }
+
   return (
     <table className="apuracao-table faturamento-table faturamento-movimentos">
+      <colgroup>
+        <col className="fat-col-nf" />
+        <col className="fat-col-doc" />
+        <col className="fat-col-pedido" />
+        <col className="fat-col-tipo" />
+        <col className="fat-col-setor" />
+        <col className="fat-col-valor" />
+        <col className="fat-col-valor" />
+        <col className="fat-col-valor" />
+        <col className="fat-col-valor" />
+      </colgroup>
       <thead>
         <tr>
-          <th>NF</th>
-          <th>Documento</th>
-          <th>Pedido</th>
-          <th>Tipo</th>
+          <th className="faturamento-txt">NF</th>
+          <th className="faturamento-txt">Documento</th>
+          <th className="faturamento-txt">Pedido</th>
+          <th className="faturamento-txt">Tipo</th>
           <th className="faturamento-txt">Setor de produção</th>
-          <th>Faturado</th>
-          <th>Desconto</th>
-          <th>Devolvido</th>
-          <th>Líquido</th>
+          <th className="faturamento-num">Faturado</th>
+          <th className="faturamento-num">Desconto</th>
+          <th className="faturamento-num">Devolvido</th>
+          <th className="faturamento-num">Líquido</th>
         </tr>
       </thead>
       <tbody>
         {linhas.map((doc, i) => {
           const itens = doc.itens ?? [];
+          const chave = `${doc.tipo}-${doc.numero}-${doc.documento}-${doc.pedido}-${i}`;
+          const aberta = notasAbertas.has(chave);
           return (
-          <Fragment key={`${doc.tipo}-${doc.numero}-${doc.pedido}-${i}`}>
-            <tr className="faturamento-doc">
-              <td>{doc.numero || '—'}</td>
-              <td>{doc.documento || '—'}</td>
-              <td>{doc.pedido || '—'}</td>
-              <td>{doc.tipo === 'devolucao' ? 'Devolução' : 'Faturamento'}</td>
+          <Fragment key={chave}>
+            <tr
+              className={`faturamento-doc${aberta ? ' is-open' : ''}`}
+              onClick={() => alternarNota(chave)}
+            >
+              <td className="faturamento-txt">
+                <span className={`faturamento-seta${aberta ? ' is-open' : ''}`} aria-hidden />
+                {doc.numero || '—'}
+              </td>
+              <td className="faturamento-txt">{doc.documento || '—'}</td>
+              <td className="faturamento-txt">{doc.pedido || '—'}</td>
+              <td className="faturamento-txt">{doc.tipo === 'devolucao' ? 'Devolução' : 'Faturamento'}</td>
               <td className="faturamento-txt">{textoOuTraco(doc.setor ?? '')}</td>
               <td className="faturamento-num">{formatMoeda(doc.faturado)}</td>
               <td className="faturamento-num">{formatMoeda(doc.desconto)}</td>
               <td className="faturamento-num">{formatMoeda(doc.devolvido)}</td>
               <td className="faturamento-num">{formatMoeda(doc.liquido)}</td>
             </tr>
+            {aberta && (
             <tr className="faturamento-itens-row">
               <td colSpan={9}>
                 <table className="apuracao-table faturamento-table faturamento-itens">
+                  <colgroup>
+                    <col className="fat-col-cod" />
+                    <col className="fat-col-desc" />
+                    <col className="fat-col-qtd" />
+                    <col className="fat-col-um" />
+                    <col className="fat-col-setor" />
+                    <col className="fat-col-valor" />
+                    <col className="fat-col-valor" />
+                    <col className="fat-col-valor" />
+                    <col className="fat-col-valor" />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th className="faturamento-txt">Código</th>
                       <th className="faturamento-txt">Descrição</th>
-                      <th>Qtd</th>
+                      <th className="faturamento-num">Qtd</th>
                       <th className="faturamento-txt">U.M.</th>
                       <th className="faturamento-txt">Setor de produção</th>
                       <th className="faturamento-num">Faturado</th>
@@ -149,6 +191,7 @@ function MovimentosDia({ linhas }: { linhas: FaturamentoDocumento[] }) {
                 </table>
               </td>
             </tr>
+            )}
           </Fragment>
           );
         })}
@@ -412,7 +455,7 @@ export default function PainelFaturamentoPage() {
           <div className="apuracao-card-header">
             <div>
               <h2>Conferência dia a dia</h2>
-              <p>Clique no dia para ver as notas, os itens do pedido e o setor de produção.</p>
+              <p>Clique no dia para ver as notas. Clique na nota para abrir ou recolher os itens.</p>
             </div>
             <button
               type="button"
@@ -432,11 +475,11 @@ export default function PainelFaturamentoPage() {
               <table className="apuracao-table faturamento-table">
                 <thead>
                   <tr>
-                    <th>Dia</th>
-                    <th>Faturado</th>
-                    <th>Desconto</th>
-                    <th>Devolvido</th>
-                    <th>Líquido</th>
+                    <th className="faturamento-txt">Dia</th>
+                    <th className="faturamento-num">Faturado</th>
+                    <th className="faturamento-num">Desconto</th>
+                    <th className="faturamento-num">Devolvido</th>
+                    <th className="faturamento-num">Líquido</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -449,7 +492,7 @@ export default function PainelFaturamentoPage() {
                           className={`faturamento-row${aberto ? ' is-open' : ''}`}
                           onClick={() => void abrirDia(dia)}
                         >
-                          <td>
+                          <td className="faturamento-txt">
                             <span className={`faturamento-seta${aberto ? ' is-open' : ''}`} aria-hidden />
                             {formatDia(dia.dia)}
                           </td>

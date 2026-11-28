@@ -21,9 +21,9 @@ const SECOES: SecaoAjuda[] = [
     id: 'detalhe',
     titulo: 'Auditoria do dia',
     oQueE:
-      'O clique no dia expande a linha com as notas e, em cada nota, os itens do pedido: código, descrição, quantidade, unidade de medida, setor de produção e os valores (faturado, desconto, devolvido e líquido). A coluna Setor de produção da nota mostra o setor quando todos os itens são do mesmo setor e “Vários” quando a nota mistura setores. A soma dos itens é a da nota, e a soma das notas é a do dia. Um segundo clique no dia recolhe.',
+      'A grade começa só com a linha de cada dia. O clique no dia abre as notas e um segundo clique recolhe. Os itens de cada nota começam recolhidos; o clique na nota abre e fecha código, descrição, quantidade, unidade de medida, setor de produção e os valores (faturado, desconto, devolvido e líquido). A coluna Setor de produção da nota mostra o setor quando todos os itens são do mesmo setor e “Vários” quando a nota mistura setores. A soma dos itens é a da nota, e a soma das notas é a do dia.',
     comoLe:
-      'Use o número da NF para localizar a nota no Nomus e o código do item para conferir o produto. O detalhe fica em memória até trocar o período. O botão Excel baixa o período em duas guias: Detalhe (uma linha por item) e Resumo (um dia por linha, com total geral). A soma das duas guias é a mesma da tela.',
+      'Use o número da NF para localizar a nota no Nomus e o código do item para conferir o produto. O detalhe do dia fica em memória até trocar o período; os itens voltam recolhidos ao fechar o dia. O botão Excel baixa o período em duas guias: Detalhe (uma linha por item) e Resumo (um dia por linha, com total geral). A soma das duas guias é a mesma da tela.',
   },
 ];
 

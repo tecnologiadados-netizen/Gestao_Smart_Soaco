@@ -3950,11 +3950,33 @@ button.kpi-card-clickable:hover .kpi-click-hint {
   min-width: 0;
 }
 
-.faturamento-table th:not(:first-child),
-.faturamento-num {
+.apuracao-table.faturamento-table {
+  table-layout: fixed;
+  min-width: 0;
+}
+
+.apuracao-table.faturamento-table th,
+.apuracao-table.faturamento-table td {
+  text-align: left;
+  vertical-align: middle;
+}
+
+.apuracao-table.faturamento-table th.faturamento-num,
+.apuracao-table.faturamento-table td.faturamento-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.faturamento-table col.fat-col-nf { width: 9%; }
+.faturamento-table col.fat-col-doc { width: 11%; }
+.faturamento-table col.fat-col-pedido { width: 12%; }
+.faturamento-table col.fat-col-tipo { width: 12%; }
+.faturamento-table col.fat-col-setor { width: 16%; }
+.faturamento-table col.fat-col-valor { width: 10%; }
+.faturamento-table col.fat-col-cod { width: 12%; }
+.faturamento-table col.fat-col-desc { width: 22%; }
+.faturamento-table col.fat-col-qtd { width: 5%; }
+.faturamento-table col.fat-col-um { width: 5%; }
 
 .faturamento-row {
   cursor: pointer;
@@ -4004,13 +4026,22 @@ button.kpi-card-clickable:hover .kpi-click-hint {
   text-align: left;
 }
 
+.faturamento-doc {
+  cursor: pointer;
+}
+
 .faturamento-doc td {
   font-weight: 600;
   border-top: 1px solid rgba(148, 163, 184, 0.28);
 }
 
+.faturamento-doc:hover td,
+.faturamento-doc.is-open td {
+  background: rgba(255, 174, 0, 0.08);
+}
+
 .faturamento-itens-row > td {
-  padding: 0.15rem 0.35rem 0.7rem 1.35rem;
+  padding: 0 0 0.35rem;
   background: transparent;
   border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }
@@ -4020,8 +4051,9 @@ button.kpi-card-clickable:hover .kpi-click-hint {
   background: rgba(255, 174, 0, 0.04);
 }
 
-.faturamento-itens th,
-.faturamento-itens td {
+.apuracao-table.faturamento-itens th,
+.apuracao-table.faturamento-itens td {
+  padding: 0.4rem 0.65rem;
   font-weight: 500;
 }
 
