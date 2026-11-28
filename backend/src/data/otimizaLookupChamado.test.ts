@@ -45,6 +45,7 @@ describe('lote de chamados abertos no Otimiza', () => {
               currentResponsible: 'Compras',
               processName: 'Confirmação de compra',
               currentStage: 'Análise de resolução',
+              overdueDays: 11,
             },
           ],
         },
@@ -57,6 +58,7 @@ describe('lote de chamados abertos no Otimiza', () => {
         responsavel: null,
         processo: 'Confirmação de compra',
         etapa: 'Encerrada',
+        atrasoDias: null,
       },
       {
         numero: 8752,
@@ -64,6 +66,7 @@ describe('lote de chamados abertos no Otimiza', () => {
         responsavel: 'Compras',
         processo: 'Confirmação de compra',
         etapa: 'Análise de resolução',
+        atrasoDias: 11,
       },
     ]);
   });

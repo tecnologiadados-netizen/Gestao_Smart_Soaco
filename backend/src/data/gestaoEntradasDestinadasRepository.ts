@@ -151,6 +151,7 @@ function chamadoDeKeyword(item: ChamadoOtimizaKeyword): ChamadoDestinada {
     responsavel: item.responsavel,
     processo: item.processo,
     etapa: item.etapa,
+    atrasoDias: item.atrasoDias,
   };
 }
 
@@ -318,6 +319,7 @@ export async function queryGestaoEntradasDestinadas(params: {
         responsavel: null,
         processo: null,
         etapa: null,
+        atrasoDias: null,
       });
     }
     gravadosPorDoc.set(row.idDocumentoEstoque, lista);
@@ -339,6 +341,7 @@ export async function queryGestaoEntradasDestinadas(params: {
       if (fresco.status) item.status = fresco.status;
       if (fresco.currentResponsible) item.responsavel = fresco.currentResponsible;
       if (fresco.currentStage) item.etapa = fresco.currentStage;
+      if (fresco.overdueDays != null) item.atrasoDias = fresco.overdueDays;
     }
   }
 

@@ -21,6 +21,7 @@ function chamado(parcial: Partial<ChamadoDestinada> & Pick<ChamadoDestinada, 'nu
     responsavel: null,
     processo: null,
     etapa: null,
+    atrasoDias: null,
     ...parcial,
   };
 }

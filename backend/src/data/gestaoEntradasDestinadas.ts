@@ -63,6 +63,8 @@ export type ChamadoDestinada = {
   processo: string | null;
   /** Etapa atual da solicitação no Otimiza. */
   etapa: string | null;
+  /** Dias além do prazo da etapa atual no Otimiza. */
+  atrasoDias: number | null;
 };
 
 export type ConferenciaDoubleCheckDestinada = 'sem_documento' | 'pendente' | 'conferida' | 'nao_aplicada';
@@ -242,6 +244,7 @@ export function fundirChamadosDestinada(
     if (!atual.responsavel && gravado.responsavel) atual.responsavel = gravado.responsavel;
     if (!atual.processo && gravado.processo) atual.processo = gravado.processo;
     if (!atual.etapa && gravado.etapa) atual.etapa = gravado.etapa;
+    if (atual.atrasoDias == null && gravado.atrasoDias != null) atual.atrasoDias = gravado.atrasoDias;
   }
   return [...porNumero.values()].sort(
     (a, b) => rankStatus(a.status) - rankStatus(b.status) || a.numero - b.numero

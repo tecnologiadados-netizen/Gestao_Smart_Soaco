@@ -25,6 +25,8 @@ export type StatusSolicitacaoOtimiza = {
   currentResponsible: string | null;
   /** Nome da etapa atual da solicitação no Otimiza. */
   currentStage: string | null;
+  /** Dias além do prazo da etapa atual. */
+  overdueDays: number | null;
 };
 
 const cacheConcluida = new Map<number, number>();
@@ -67,6 +69,12 @@ export function interpretarRespostaStatusOtimiza(
         : null,
     currentStage:
       typeof raw.currentStage === 'string' && raw.currentStage.trim() ? raw.currentStage.trim() : null,
+    overdueDays:
+      typeof raw.overdueDays === 'number' && Number.isFinite(raw.overdueDays)
+        ? Math.trunc(raw.overdueDays)
+        : typeof raw.overdueDays === 'string' && /^-?\d+$/.test(raw.overdueDays.trim())
+          ? Number(raw.overdueDays.trim())
+          : null,
   };
 }
 

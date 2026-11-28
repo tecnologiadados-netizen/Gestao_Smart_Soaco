@@ -36,6 +36,8 @@ export type ChamadoOtimizaKeyword = {
   responsavel: string | null;
   processo: string | null;
   etapa: string | null;
+  /** Dias além do prazo da etapa atual. Negativo ou zero ainda está no prazo. */
+  atrasoDias: number | null;
 };
 
 const STATUS_CHAMADO = new Set(['in_progress', 'completed', 'cancelled']);
@@ -44,6 +46,12 @@ function textoOuNull(valor: unknown): string | null {
   if (typeof valor !== 'string') return null;
   const texto = valor.trim();
   return texto || null;
+}
+
+function diasOuNull(valor: unknown): number | null {
+  if (typeof valor === 'number' && Number.isFinite(valor)) return Math.trunc(valor);
+  if (typeof valor === 'string' && /^-?\d+$/.test(valor.trim())) return Number(valor.trim());
+  return null;
 }
 
 function chamadoDaResposta(bruto: unknown): ChamadoOtimizaKeyword | null {
@@ -62,6 +70,7 @@ function chamadoDaResposta(bruto: unknown): ChamadoOtimizaKeyword | null {
     responsavel: textoOuNull(row.currentResponsible),
     processo: textoOuNull(row.processName),
     etapa: textoOuNull(row.currentStage),
+    atrasoDias: diasOuNull(row.overdueDays),
   };
 }
 

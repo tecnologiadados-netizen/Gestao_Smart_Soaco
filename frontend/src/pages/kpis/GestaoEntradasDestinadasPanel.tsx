@@ -10,6 +10,7 @@ import {
   type LinhaDestinada,
 } from '../../api/gestaoEntradas';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
+import { imprimirPendenciasDestinadas } from './imprimirPendenciasDestinadas';
 
 const panelSurface =
   'rounded-2xl border border-slate-200/80 bg-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.05)] backdrop-blur-sm dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_40px_rgba(0,0,0,0.28)]';
@@ -312,7 +313,9 @@ export default function GestaoEntradasDestinadasPanel() {
   const [filtroIndicador, setFiltroIndicador] = useState<FiltroIndicador | null>(null);
   const [filtroMaterial, setFiltroMaterial] = useState<FiltroMaterial | null>(null);
   const [loading, setLoading] = useState(true);
+  const [imprimindo, setImprimindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [avisoImpressao, setAvisoImpressao] = useState<string | null>(null);
   const [dados, setDados] = useState<GradeDestinadas | null>(null);
 
   const carregar = useCallback(async (di: string, df: string) => {
@@ -439,6 +442,29 @@ export default function GestaoEntradasDestinadasPanel() {
     void carregar(dataInicio, dataFim);
   }
 
+  async function imprimirRelatorio() {
+    if (!dados || dados.linhas.length === 0) return;
+    setImprimindo(true);
+    setAvisoImpressao(null);
+    setErro(null);
+    try {
+      const resultado = await imprimirPendenciasDestinadas({
+        dataInicio: dados.dataInicio,
+        dataFim: dados.dataFim,
+        linhas: dados.linhas,
+      });
+      if (resultado === 'vazio') {
+        setAvisoImpressao('Não há pendências neste período.');
+      } else if (resultado === 'baixado') {
+        setAvisoImpressao('O navegador bloqueou a janela. O PDF foi baixado para você imprimir.');
+      }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível imprimir o relatório.');
+    } finally {
+      setImprimindo(false);
+    }
+  }
+
   return (
     <div className="relative space-y-4">
       <CarregandoInformacoesOverlay show={loading} mensagem="Carregando notas destinadas…" mode="viewport" />
@@ -484,6 +510,14 @@ export default function GestaoEntradasDestinadasPanel() {
         >
           Mês atual
         </button>
+        <button
+          type="button"
+          className={btnSecondary}
+          disabled={loading || imprimindo || !dados || dados.linhas.length === 0}
+          onClick={() => void imprimirRelatorio()}
+        >
+          {imprimindo ? 'Imprimindo…' : 'Imprimir relatório'}
+        </button>
         <div className="min-w-[16rem] flex-1">
           <label className={labelClass} htmlFor="ge-dest-busca">
             Busca
@@ -502,6 +536,14 @@ export default function GestaoEntradasDestinadasPanel() {
       {erro ? (
         <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
           {erro}
+        </p>
+      ) : null}
+      {avisoImpressao ? (
+        <p
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"
+          role="status"
+        >
+          {avisoImpressao}
         </p>
       ) : null}
       {dados?.otimizaIndisponivel ? (

@@ -432,6 +432,7 @@ export type LinhaDestinada = {
     responsavel: string | null;
     processo: string | null;
     etapa: string | null;
+    atrasoDias: number | null;
   }>;
   situacao: SituacaoDestinada;
   etapa: EtapaDestinada;
