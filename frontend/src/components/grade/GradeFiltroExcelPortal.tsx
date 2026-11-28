@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { ExcelFilterDraft, SortDir } from '../../hooks/useGradeFiltrosExcel';
 import {
   NUMERIC_FILTER_OPTIONS,
@@ -261,6 +261,8 @@ export default function GradeFiltroExcelPortal({
 
   const menuMaxH = 420;
   const margin = 8;
+  const larguraMin = 288;
+  const alturaMin = 220;
   const btnTop = rect.bottom != null ? rect.top : Math.max(0, rect.top - 4);
   const btnBottom = rect.bottom ?? rect.top;
   const spaceBelow = window.innerHeight - btnBottom - margin;
@@ -270,8 +272,47 @@ export default function GradeFiltroExcelPortal({
   const menuH = openUp
     ? Math.min(menuMaxH, Math.max(160, spaceAbove - margin))
     : Math.min(menuMaxH, Math.max(160, spaceBelow - margin));
-  const top = openUp ? Math.max(margin, btnTop - menuH - 4) : btnBottom + 4;
-  const maxHeight = menuH;
+  const larguraInicial = Math.max(rect.width, larguraMin);
+  const alturaInicial = Math.max(alturaMin, menuH);
+  const [tamanho, setTamanho] = useState<{ w: number; h: number } | null>(null);
+  const arrasteRef = useRef<{ eixo: 'x' | 'y' | 'ambos'; x: number; y: number; w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    setTamanho(null);
+  }, [colunaAberta]);
+
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - larguraMin - margin));
+  const largura = Math.min(
+    window.innerWidth - left - margin,
+    Math.max(larguraMin, tamanho?.w ?? larguraInicial),
+  );
+  const alturaMax = window.innerHeight - margin * 2;
+  const altura = Math.min(alturaMax, Math.max(alturaMin, tamanho?.h ?? alturaInicial));
+  const top = openUp ? Math.max(margin, btnTop - altura - 4) : Math.min(btnBottom + 4, window.innerHeight - altura - margin);
+
+  const iniciarArraste = (eixo: 'x' | 'y' | 'ambos') => (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    arrasteRef.current = { eixo, x: e.clientX, y: e.clientY, w: largura, h: altura };
+  };
+
+  const moverArraste = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const arraste = arrasteRef.current;
+    if (!arraste) return;
+    const dw = e.clientX - arraste.x;
+    const dh = e.clientY - arraste.y;
+    setTamanho({
+      w: arraste.eixo === 'y' ? arraste.w : Math.min(window.innerWidth - left - margin, Math.max(larguraMin, arraste.w + dw)),
+      h: arraste.eixo === 'x' ? arraste.h : Math.min(alturaMax, Math.max(alturaMin, arraste.h + dh)),
+    });
+  };
+
+  const soltarArraste = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!arrasteRef.current) return;
+    arrasteRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
 
   return createPortal(
     <div
@@ -279,16 +320,16 @@ export default function GradeFiltroExcelPortal({
       style={{
         position: 'fixed',
         top,
-        left: Math.max(margin, Math.min(rect.left, window.innerWidth - 296)),
-        width: Math.max(rect.width, 288),
-        maxHeight: Math.max(160, maxHeight),
-        overflowY: 'auto',
+        left,
+        width: largura,
+        height: altura,
         zIndex,
       }}
-      className="rounded-lg border border-slate-300 bg-white p-2 text-slate-800 shadow-2xl dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+      className="flex flex-col overflow-hidden rounded-lg border border-slate-300 bg-white p-2 pr-3 text-slate-800 shadow-2xl dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <button type="button" onClick={() => escolherOrdenacao('asc')} className={sortBtnClass('asc')}>
         {sortAscLabel}
       </button>
@@ -415,7 +456,7 @@ export default function GradeFiltroExcelPortal({
             className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
             autoFocus={!numericOp}
           />
-          <div className="mt-2 max-h-44 overflow-auto rounded border border-slate-200 p-1 dark:border-slate-600">
+          <div className="mt-2 rounded border border-slate-200 p-1 dark:border-slate-600">
             <label className="flex items-center gap-2 px-1 py-1 text-xs font-medium">
               <input
                 type="checkbox"
@@ -436,15 +477,14 @@ export default function GradeFiltroExcelPortal({
               (Selecionar tudo)
             </label>
             {visiveis.map((value) => (
-              <label key={value} className="flex items-center gap-2 px-1 py-0.5 text-xs">
+              <label key={value} className="flex items-start gap-2 px-1 py-0.5 text-xs">
                 <input
                   type="checkbox"
+                  className="mt-0.5 shrink-0"
                   checked={draft.selected.includes(value)}
                   onChange={(e) => toggle(value, e.target.checked)}
                 />
-                <span className="truncate" title={value}>
-                  {value}
-                </span>
+                <span className="min-w-0 flex-1 whitespace-normal break-words">{value}</span>
               </label>
             ))}
           </div>
@@ -452,7 +492,8 @@ export default function GradeFiltroExcelPortal({
       ) : (
         <div className="my-2 border-t border-slate-200 dark:border-slate-600" />
       )}
-      <div className="mt-2 flex justify-end gap-2">
+      </div>
+      <div className="mb-1 mr-2 mt-2 flex shrink-0 justify-end gap-2">
         <button
           type="button"
           onClick={() => onAplicar(key)}
@@ -467,6 +508,37 @@ export default function GradeFiltroExcelPortal({
         >
           Cancelar
         </button>
+      </div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Arrastar para ajustar a largura"
+        className="absolute bottom-3 right-0 top-2 w-2 cursor-ew-resize"
+        onPointerDown={iniciarArraste('x')}
+        onPointerMove={moverArraste}
+        onPointerUp={soltarArraste}
+      />
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Arrastar para ajustar a altura"
+        className="absolute bottom-0 left-2 right-3 h-2 cursor-ns-resize"
+        onPointerDown={iniciarArraste('y')}
+        onPointerMove={moverArraste}
+        onPointerUp={soltarArraste}
+      />
+      <div
+        role="separator"
+        aria-label="Arrastar para aumentar o filtro"
+        title="Arrastar para aumentar"
+        className="absolute bottom-0.5 right-0.5 h-4 w-4 cursor-nwse-resize touch-none"
+        onPointerDown={iniciarArraste('ambos')}
+        onPointerMove={moverArraste}
+        onPointerUp={soltarArraste}
+      >
+        <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-400" aria-hidden>
+          <path d="M6 14 L14 6 M9 14 L14 9 M12 14 L14 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
       </div>
     </div>,
     document.body

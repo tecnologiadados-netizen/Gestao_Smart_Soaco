@@ -22,7 +22,8 @@ import {
 } from './gestaoEntradasPreEntrada.js';
 import {
   RECEBIMENTO_ID_EMPRESA_SO_ACO,
-  RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+  ehTipoPreEntrada,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL,
   SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO,
 } from './recebimentoNomusRepository.js';
 
@@ -43,7 +44,7 @@ LEFT JOIN pessoa pe ON pe.id = de.idParceiro
 LEFT JOIN usuario uc ON uc.id = de.idUsuario
 LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
 WHERE de.idEmpresaEntrada = ${RECEBIMENTO_ID_EMPRESA_SO_ACO}
-  AND de.idTipoMovimentacao = ${RECEBIMENTO_ID_TIPO_PRE_ENTRADA}
+  AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
   AND ${SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO}
 GROUP BY de.id, DATE(de.dataEmissao), DATE(de.dataEntrada), tm.id
 `.trim();
@@ -393,7 +394,7 @@ export async function queryImpressaoPreEntradas(params: {
       .filter(
         (doc) =>
           doc.idDocumento > 0 &&
-          doc.idTipoMovimentacao === RECEBIMENTO_ID_TIPO_PRE_ENTRADA &&
+          ehTipoPreEntrada(doc.idTipoMovimentacao) &&
           preEntradaNoPeriodo(doc.dataEntrada, params.dataInicio, params.dataFim),
       )
       .map((doc) => doc.idDocumento);

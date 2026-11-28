@@ -69,6 +69,12 @@ function labelSituacao(valor: SituacaoPreEntrada): string {
   return valor === 'efetivada' ? 'Efetivada' : 'Pré-entrada';
 }
 
+function labelMaterial(valor: LinhaPreEntrada['materialPreEntrada']): string | null {
+  if (valor === 'disponivel') return 'Material na empresa';
+  if (valor === 'indisponivel') return 'Material não disponível';
+  return null;
+}
+
 function labelStatusOtimiza(status: StatusOtimizaPreEntrada): string {
   if (status === 'in_progress') return 'em andamento';
   if (status === 'completed') return 'concluída';
@@ -101,6 +107,8 @@ function textoBusca(linha: LinhaPreEntrada): string {
     textoOtimiza(linha),
     labelConferencia(linha.conferencia),
     labelSituacao(linha.situacao),
+    labelMaterial(linha.materialPreEntrada),
+    linha.nomeTipo,
   ]
     .filter(Boolean)
     .join(' ');
@@ -116,7 +124,7 @@ function textoCelula(linha: LinhaPreEntrada, coluna: string): string {
   if (coluna === 'conferencia') return labelConferencia(linha.conferencia);
   if (coluna === 'conferido') return linha.usuarioConferencia || '—';
   if (coluna === 'otimiza') return textoOtimiza(linha) || '—';
-  return labelSituacao(linha.situacao);
+  return [labelSituacao(linha.situacao), labelMaterial(linha.materialPreEntrada)].filter(Boolean).join(' ');
 }
 
 function valoresFiltro(linha: LinhaPreEntrada, coluna: string): string[] | null {
@@ -348,6 +356,8 @@ export default function GestaoEntradasPreEntradaPanel() {
           <p>
             {totalPreEntradas}{' '}
             {totalPreEntradas === 1 ? 'documento em pré-entrada' : 'documentos em pré-entrada'}
+            {' · '}
+            {(dados?.linhas ?? []).filter((linha) => linha.materialPreEntrada === 'disponivel').length} com material na empresa
           </p>
           <div className="flex items-center gap-3">
             <button
@@ -410,6 +420,16 @@ export default function GestaoEntradasPreEntradaPanel() {
                           </p>
                           {linha.numeroNfe && linha.numeroNfe !== linha.numeroDocumentoFiscal ? (
                             <p className="text-xs text-slate-500">NF-e {linha.numeroNfe}</p>
+                          ) : null}
+                          {linha.nomeTipo ? <p className="max-w-[16rem] text-xs text-slate-500">{linha.nomeTipo}</p> : null}
+                          {labelMaterial(linha.materialPreEntrada) ? (
+                            <span
+                              className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${classeSelo(
+                                linha.materialPreEntrada === 'disponivel' ? 'emerald' : 'amber',
+                              )}`}
+                            >
+                              {labelMaterial(linha.materialPreEntrada)}
+                            </span>
                           ) : null}
                         </td>
                         <td className="border-b border-slate-200 px-3 py-2 align-top text-slate-700 dark:border-white/10 dark:text-slate-200">

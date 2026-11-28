@@ -19,7 +19,10 @@ import {
   normalizarUnitarioExato,
   unitariosExatosIguais,
 } from './doubleCheckInPeso.js';
-import { RECEBIMENTO_ID_TIPO_PRE_ENTRADA } from './recebimentoNomusRepository.js';
+import {
+  ehTipoPreEntrada,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA,
+} from './recebimentoNomusRepository.js';
 import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
 import { resolverPagamentoPreEntradaLote } from './doubleCheckInPagamentoXmlRepository.js';
 import type { PagamentoPreEntradaResolvido } from './nfeXmlParcelas.js';
@@ -32,7 +35,7 @@ export const DOUBLE_CHECKIN_TIPOS_MOV = [11, 35, 111, 112, 113, 114, 115, 116] a
  * O histórico de preço continua só nos tipos de entrada efetivada, para não usar
  * uma pré-entrada ainda não concluída como base da variação.
  */
-const TIPOS_GRADE = [...DOUBLE_CHECKIN_TIPOS_MOV, RECEBIMENTO_ID_TIPO_PRE_ENTRADA].join(', ');
+const TIPOS_GRADE = [...DOUBLE_CHECKIN_TIPOS_MOV, ...RECEBIMENTO_IDS_TIPO_PRE_ENTRADA].join(', ');
 const TIPOS_HISTORICO = DOUBLE_CHECKIN_TIPOS_MOV.join(', ');
 
 export type DoubleCheckInNota = {
@@ -1373,7 +1376,7 @@ function montarLinhaComparativo(
   const tipoMovimentacao = strOrNull(r.tipoMovimentacao);
   // Só a pré-entrada compara condição/parcelas quando a movimentação não gera AP.
   const comparaCondicaoPagamento =
-    !naoGeraContasPagar || idTipoMovimentacao === RECEBIMENTO_ID_TIPO_PRE_ENTRADA;
+    !naoGeraContasPagar || ehTipoPreEntrada(idTipoMovimentacao);
   let divergCondicaoPagamento = false;
   if (comparaCondicaoPagamento && !preEntrada?.pendente) {
     if (
@@ -1601,7 +1604,7 @@ async function carregarLinhasComparativoPorDocumentos(
       const idsPreEntrada = [
         ...new Set(
           list
-            .filter((r) => toInt(r.idTipoMovimentacao) === RECEBIMENTO_ID_TIPO_PRE_ENTRADA)
+            .filter((r) => ehTipoPreEntrada(toInt(r.idTipoMovimentacao)))
             .map((r) => toInt(r.idDocumento))
         ),
       ];
@@ -1613,7 +1616,7 @@ async function carregarLinhasComparativoPorDocumentos(
       for (const r of list) {
         const idDoc = toInt(r.idDocumento);
         const preEntrada =
-          toInt(r.idTipoMovimentacao) === RECEBIMENTO_ID_TIPO_PRE_ENTRADA
+          ehTipoPreEntrada(toInt(r.idTipoMovimentacao))
             ? (pagamentoPreEntrada.get(idDoc) ?? null)
             : null;
         const linha = montarLinhaComparativo(

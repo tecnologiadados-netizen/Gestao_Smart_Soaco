@@ -9,8 +9,32 @@ import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
 /** Nomus `documentoestoque.idEmpresaEntrada` — Só Aço Industrial. */
 export const RECEBIMENTO_ID_EMPRESA_SO_ACO = PCP_ID_EMPRESA_SO_ACO;
 
-/** Nomus `tipomovimentacao.id` — IMPORTAÇÃO DE XML - PRÉ ENTRADA. */
+/** Nomus `tipomovimentacao.id` — IMPORTAÇÃO DE XML - PRÉ ENTRADA (MT.ND). Material ainda não disponível. */
 export const RECEBIMENTO_ID_TIPO_PRE_ENTRADA = 46;
+
+/** Nomus `tipomovimentacao.id` — IMPORTAÇÃO DE XML - PRÉ ENTRADA (MT.D). Material já na empresa. */
+export const RECEBIMENTO_ID_TIPO_PRE_ENTRADA_MATERIAL_DISPONIVEL = 189;
+
+export const RECEBIMENTO_IDS_TIPO_PRE_ENTRADA = [
+  RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+  RECEBIMENTO_ID_TIPO_PRE_ENTRADA_MATERIAL_DISPONIVEL,
+] as const;
+
+export const RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL = RECEBIMENTO_IDS_TIPO_PRE_ENTRADA.join(', ');
+
+export type MaterialPreEntrada = 'disponivel' | 'indisponivel';
+
+/** As duas movimentações continuam pré-entrada. Nenhuma delas é entrada efetivada. */
+export function ehTipoPreEntrada(idTipo: number | null | undefined): boolean {
+  return idTipo === RECEBIMENTO_ID_TIPO_PRE_ENTRADA || idTipo === RECEBIMENTO_ID_TIPO_PRE_ENTRADA_MATERIAL_DISPONIVEL;
+}
+
+/** MT.D é material na empresa. MT.ND é material que ainda não chegou. Fora da pré-entrada, não há leitura. */
+export function materialPreEntradaDeTipo(idTipo: number | null | undefined): MaterialPreEntrada | null {
+  if (idTipo === RECEBIMENTO_ID_TIPO_PRE_ENTRADA_MATERIAL_DISPONIVEL) return 'disponivel';
+  if (idTipo === RECEBIMENTO_ID_TIPO_PRE_ENTRADA) return 'indisponivel';
+  return null;
+}
 
 /** Tipos que representam a entrada já efetivada no Nomus. */
 export const RECEBIMENTO_IDS_TIPOS_ENTRADA_EFETIVA_SQL = '11, 35, 111, 112, 113, 114, 115, 116';
@@ -124,7 +148,7 @@ function strOrNull(v: unknown): string | null {
 const SQL_TIPOS = `
 SELECT tm.id, tm.nome
 FROM tipomovimentacao tm
-WHERE tm.id = ${RECEBIMENTO_ID_TIPO_PRE_ENTRADA}
+WHERE tm.id IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
 ORDER BY tm.id
 `.trim();
 

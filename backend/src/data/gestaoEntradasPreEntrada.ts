@@ -1,10 +1,10 @@
 /**
  * Gestão entradas — grade das pré-entradas que ainda estão no Nomus
- * (tipo 46 — IMPORTAÇÃO DE XML - PRÉ ENTRADA).
+ * (tipo 46 MT.ND e tipo 189 MT.D — IMPORTAÇÃO DE XML - PRÉ ENTRADA).
  * e da comunicação do Otimiza em andamento gravada nelas.
  */
 
-import { RECEBIMENTO_ID_TIPO_PRE_ENTRADA } from './recebimentoNomusRepository.js';
+import { ehTipoPreEntrada, materialPreEntradaDeTipo, type MaterialPreEntrada } from './recebimentoNomusRepository.js';
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
 
 export type SituacaoPreEntrada = 'pre_entrada' | 'efetivada';
@@ -63,6 +63,7 @@ export type LinhaPreEntrada = {
   dataEntrada: string | null;
   situacao: SituacaoPreEntrada;
   nomeTipo: string | null;
+  materialPreEntrada: MaterialPreEntrada | null;
   pedidos: PedidoPreEntrada[];
   conferencia: ConferenciaDoubleCheckPreEntrada;
   /** Nome de quem confirmou a conferência vigente no Double Check. */
@@ -184,6 +185,7 @@ function linhaDe(
     dataEntrada: doc.dataEntrada,
     situacao,
     nomeTipo: doc.nomeTipo,
+    materialPreEntrada: materialPreEntradaDeTipo(doc.idTipoMovimentacao),
     usuarioAlteracao: doc.usuarioAlteracao,
     pedidos: pedidosDaLinha(
       doc.idDocumento,
@@ -246,7 +248,7 @@ export function montarGradePreEntradas(params: {
 
   const linhas: LinhaPreEntrada[] = [];
   for (const doc of params.atuais) {
-    if (doc.idTipoMovimentacao !== RECEBIMENTO_ID_TIPO_PRE_ENTRADA) continue;
+    if (!ehTipoPreEntrada(doc.idTipoMovimentacao)) continue;
     if (atuaisIds.has(doc.idDocumento)) continue;
     if (!preEntradaNoPeriodo(doc.dataEntrada, dataInicio, dataFim)) continue;
     atuaisIds.add(doc.idDocumento);
@@ -391,7 +393,7 @@ export function montarImpressaoPreEntradas(params: {
 
   const vistos = new Set<number>();
   for (const doc of params.documentos) {
-    if (doc.idTipoMovimentacao !== RECEBIMENTO_ID_TIPO_PRE_ENTRADA) continue;
+    if (!ehTipoPreEntrada(doc.idTipoMovimentacao)) continue;
     if (doc.idDocumento <= 0 || vistos.has(doc.idDocumento)) continue;
     if (!preEntradaNoPeriodo(doc.dataEntrada, dataInicio, dataFim)) continue;
     vistos.add(doc.idDocumento);

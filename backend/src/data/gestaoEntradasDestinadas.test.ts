@@ -98,6 +98,18 @@ describe('situação da nota destinada', () => {
       }
     );
     expect(exibido).toMatchObject({ idDocumento: 20, efetivado: true, nomeTipo: 'Compra' });
+    const materialNaEmpresa = documentoExibidoDestinada(
+      {
+        idDocumento: 30,
+        numeroDocumentoFiscal: 'DE30',
+        idTipoMovimentacao: 189,
+        nomeTipo: 'IMPORTAÇÃO DE XML - PRÉ ENTRADA (MT.D)',
+        dataEntrada: '2026-11-26',
+        idParceiro: 3,
+      },
+      null
+    );
+    expect(materialNaEmpresa.efetivado).toBe(false);
   });
 
   it('classifica a nota sem documento pelo chamado e pela manifestação', () => {
@@ -178,6 +190,7 @@ describe('situação da nota destinada', () => {
     expect(pendente.situacao).toBe('pre_entrada_pendente');
     expect(pendente.etapa).toBe('verificar_double_check');
     expect(pendente.preEntradaCriada).toBe(true);
+    expect(pendente.materialPreEntrada).toBe('indisponivel');
     expect(pendente.conferencia).toBe('pendente');
     expect(pendente.pedidos).toEqual([{ idPedido: 7, nome: 'PC 7' }]);
 

@@ -5,7 +5,11 @@
  */
 
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
-import { RECEBIMENTO_ID_TIPO_PRE_ENTRADA } from './recebimentoNomusRepository.js';
+import {
+  ehTipoPreEntrada,
+  materialPreEntradaDeTipo,
+  type MaterialPreEntrada,
+} from './recebimentoNomusRepository.js';
 
 export const DESTINADAS_PERIODO_MAX_DIAS = 62;
 
@@ -134,8 +138,10 @@ export type LinhaDestinada = {
   chamados: ChamadoDestinada[];
   situacao: SituacaoDestinada;
   etapa: EtapaDestinada;
-  /** Documento tipo 46 ligado à nota, mesmo quando a grade já mostra a entrada efetivada. */
+  /** Documento de pré-entrada ligado à nota, mesmo quando a grade já mostra a entrada efetivada. */
   preEntradaCriada: boolean;
+  /** Leitura da movimentação de pré-entrada. Nulo quando a linha já mostra a entrada efetivada. */
+  materialPreEntrada: MaterialPreEntrada | null;
 };
 
 export const AVISO_OTIMIZA_LIMITADO =
@@ -261,7 +267,7 @@ export function documentoExibidoDestinada(
     origem.idDocumento != null &&
     origem.idDocumento > 0 &&
     idTipo != null &&
-    idTipo !== RECEBIMENTO_ID_TIPO_PRE_ENTRADA;
+    !ehTipoPreEntrada(idTipo);
   return { ...origem, efetivado };
 }
 
@@ -434,7 +440,8 @@ export function montarLinhaDestinada(params: {
     conferidoPor: params.conferido ? params.conferidoPor : null,
     fisica: params.fisica,
     chamados,
-    preEntradaCriada: params.origem.idTipoMovimentacao === RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+    preEntradaCriada: ehTipoPreEntrada(params.origem.idTipoMovimentacao),
+    materialPreEntrada: exibido.efetivado ? null : materialPreEntradaDeTipo(exibido.idTipoMovimentacao),
     etapa: etapaNotaDestinada({
       idDocumento: exibido.idDocumento,
       efetivado: exibido.efetivado,

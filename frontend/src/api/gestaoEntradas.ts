@@ -308,6 +308,7 @@ export type LinhaPreEntrada = {
   dataEntrada: string | null;
   situacao: SituacaoPreEntrada;
   nomeTipo: string | null;
+  materialPreEntrada: 'disponivel' | 'indisponivel' | null;
   usuarioAlteracao: string | null;
   pedidos: Array<{ idPedido: number; nome: string }>;
   conferencia: ConferenciaDoubleCheckPreEntrada;
@@ -434,6 +435,7 @@ export type LinhaDestinada = {
   situacao: SituacaoDestinada;
   etapa: EtapaDestinada;
   preEntradaCriada: boolean;
+  materialPreEntrada: 'disponivel' | 'indisponivel' | null;
 };
 
 export type GradeDestinadas = {

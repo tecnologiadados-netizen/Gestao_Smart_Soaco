@@ -19,7 +19,8 @@ import {
 import { termoParaPadraoLikeSql } from '../utils/textoLivreBusca.js';
 import { PCP_ID_EMPRESA_SO_ACO, STATUS_COTACAO_AGPAG_SQL } from './sql/sqlComprasEstoqueFragments.js';
 import {
-  RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+  ehTipoPreEntrada,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL,
   SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO,
 } from './recebimentoNomusRepository.js';
 
@@ -78,7 +79,7 @@ AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) <= 0
 `.trim();
 
 export const SQL_DOC_PRE_ENTRADA = `
-de.idTipoMovimentacao = ${RECEBIMENTO_ID_TIPO_PRE_ENTRADA}
+de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
 AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
 AND ide.discriminador = 'ItemDocumentoEntrada'
 AND ${SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO}
@@ -560,7 +561,7 @@ SELECT
       WHERE ideipc.idItemDocumentoEstoque = ide.id
         AND ${SQL_IPC_ATENDIDO}
     ) THEN 'pre_entrada'
-    WHEN de.idTipoMovimentacao = ${RECEBIMENTO_ID_TIPO_PRE_ENTRADA} THEN 'pre_entrada_fora_grade'
+    WHEN de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL}) THEN 'pre_entrada_fora_grade'
     ELSE 'recebido'
   END AS status
 FROM itemdocumentoestoque ide
@@ -1609,7 +1610,7 @@ export async function obterDocumentoAcompanhamento(
         fornecedor: strOrNull(c.fornecedor),
         dataEmissao: strOrNull(c.dataEmissao),
         numeroNfe: strOrNull(c.numeroNfe),
-        efetivado: toInt(c.idTipoMovimentacao) !== RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+        efetivado: !ehTipoPreEntrada(toInt(c.idTipoMovimentacao)),
         itens: montarItensPreEntrada(itens, vinculos),
       },
     };

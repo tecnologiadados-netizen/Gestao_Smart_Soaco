@@ -82,6 +82,12 @@ function labelEtapa(valor: EtapaDestinada): string {
   return ETAPAS.find((item) => item.id === valor)?.label ?? valor;
 }
 
+function labelMaterial(valor: LinhaDestinada['materialPreEntrada']): string | null {
+  if (valor === 'disponivel') return 'Material na empresa';
+  if (valor === 'indisponivel') return 'Material não disponível';
+  return null;
+}
+
 function labelFinalidade(codigo: number | null): string | null {
   if (codigo == null || codigo === 1) return null;
   if (codigo === 2) return 'Complementar';
@@ -126,6 +132,7 @@ function textoBusca(linha: LinhaDestinada): string {
     linha.nomeFornecedor,
     linha.numeroDocumento,
     linha.nomeTipo,
+    labelMaterial(linha.materialPreEntrada),
     labelEtapa(linha.etapa),
     ...linha.chamados.map(textoOtimizaChamado),
   ]
@@ -140,7 +147,7 @@ function textoCelula(linha: LinhaDestinada, coluna: string): string {
   if (coluna === 'valor') return fmtValor(linha.valor);
   if (coluna === 'documento') {
     if (!linha.numeroDocumento && !linha.nomeTipo) return '—';
-    return [linha.numeroDocumento, linha.nomeTipo].filter(Boolean).join(' ');
+    return [linha.numeroDocumento, linha.nomeTipo, labelMaterial(linha.materialPreEntrada)].filter(Boolean).join(' ');
   }
   if (coluna === 'etapa') return labelEtapa(linha.etapa);
   return linha.chamados.length > 0 ? linha.chamados.map(textoOtimizaChamado).join(', ') : '—';
@@ -170,6 +177,15 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
       <>
         <p className="font-medium text-slate-900 dark:text-white">{linha.numeroDocumento || '—'}</p>
         {linha.nomeTipo ? <p className="max-w-[16rem] text-xs text-slate-500">{linha.nomeTipo}</p> : null}
+        {labelMaterial(linha.materialPreEntrada) ? (
+          <span
+            className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${classeSelo(
+              linha.materialPreEntrada === 'disponivel' ? 'emerald' : 'amber',
+            )}`}
+          >
+            {labelMaterial(linha.materialPreEntrada)}
+          </span>
+        ) : null}
       </>
     );
   }
@@ -223,14 +239,23 @@ function classeSelo(tom: 'amber' | 'emerald' | 'slate' | 'violet' | 'cyan' | 'ro
 }
 
 type FiltroIndicador = 'destinadas' | 'efetivados' | 'pre-entrada' | 'nao-reconhecidas';
+type FiltroMaterial = 'disponivel' | 'indisponivel';
 
 function emPreEntrada(linha: LinhaDestinada): boolean {
   return ETAPAS_PRE_ENTRADA.has(linha.etapa);
 }
 
-function passaFiltroIndicador(linha: LinhaDestinada, filtro: FiltroIndicador | null): boolean {
+function passaFiltroIndicador(
+  linha: LinhaDestinada,
+  filtro: FiltroIndicador | null,
+  material: FiltroMaterial | null,
+): boolean {
   if (!filtro || filtro === 'destinadas') return true;
-  if (filtro === 'pre-entrada') return emPreEntrada(linha);
+  if (filtro === 'pre-entrada') {
+    if (!emPreEntrada(linha)) return false;
+    if (material && linha.materialPreEntrada !== material) return false;
+    return true;
+  }
   if (filtro === 'efetivados') return linha.etapa === 'efetivado';
   return linha.etapa === 'nao_e_compra';
 }
@@ -253,6 +278,7 @@ export default function GestaoEntradasDestinadasPanel() {
   const [dataFim, setDataFim] = useState(hojeYmd);
   const [busca, setBusca] = useState('');
   const [filtroIndicador, setFiltroIndicador] = useState<FiltroIndicador | null>(null);
+  const [filtroMaterial, setFiltroMaterial] = useState<FiltroMaterial | null>(null);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [dados, setDados] = useState<GradeDestinadas | null>(null);
@@ -261,6 +287,7 @@ export default function GestaoEntradasDestinadasPanel() {
     setLoading(true);
     setErro(null);
     setFiltroIndicador(null);
+    setFiltroMaterial(null);
     try {
       const r = await fetchGestaoEntradasDestinadas({ dataInicio: di, dataFim: df });
       if (r.erro || !r.data) {
@@ -319,7 +346,7 @@ export default function GestaoEntradasDestinadasPanel() {
         titulo: 'Pré-entradas',
         detalhe: 'Documento ainda não efetivado',
         valor: preEntradas.length,
-        sublegenda: `${preEntradas.filter((linha) => chamadosEmAndamento(linha).length > 0).length} com Otimiza em andamento`,
+        sublegenda: `${preEntradas.filter((linha) => linha.materialPreEntrada === 'disponivel').length} com material na empresa · ${preEntradas.filter((linha) => chamadosEmAndamento(linha).length > 0).length} com Otimiza em andamento`,
         barra: 'bg-amber-500',
         anel: 'ring-amber-500',
         numero: 'text-amber-700 dark:text-amber-200',
@@ -342,9 +369,9 @@ export default function GestaoEntradasDestinadasPanel() {
   const linhas = useMemo(
     () =>
       (dados?.linhas ?? []).filter(
-        (linha) => passaFiltroIndicador(linha, filtroIndicador) && match(textoBusca(linha)),
+        (linha) => passaFiltroIndicador(linha, filtroIndicador, filtroMaterial) && match(textoBusca(linha)),
       ),
-    [dados, filtroIndicador, match],
+    [dados, filtroIndicador, filtroMaterial, match],
   );
   const filtroAtivo = indicadores.find((item) => item.id === filtroIndicador) ?? null;
 
@@ -463,12 +490,13 @@ export default function GestaoEntradasDestinadasPanel() {
               className={`relative overflow-hidden px-4 py-4 text-left ${panelSurface} ${
                 ativo ? `ring-2 ${item.anel}` : 'hover:brightness-110'
               }`}
-              onClick={() =>
+              onClick={() => {
+                setFiltroMaterial(null);
                 setFiltroIndicador((atual) => {
                   if (item.id === 'destinadas') return null;
                   return atual === item.id ? null : item.id;
-                })
-              }
+                });
+              }}
             >
               <span className={`absolute inset-y-0 left-0 w-1 ${item.barra}`} aria-hidden />
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{item.titulo}</p>
@@ -482,11 +510,58 @@ export default function GestaoEntradasDestinadasPanel() {
         })}
       </div>
 
+      {filtroIndicador === 'pre-entrada' ? (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              {
+                id: 'disponivel' as const,
+                label: 'Material na empresa',
+                valor: (dados?.linhas ?? []).filter(
+                  (linha) => emPreEntrada(linha) && linha.materialPreEntrada === 'disponivel',
+                ).length,
+                ativo: 'bg-emerald-600 text-white',
+                parado:
+                  'border border-emerald-600/40 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-100',
+              },
+              {
+                id: 'indisponivel' as const,
+                label: 'Material não disponível',
+                valor: (dados?.linhas ?? []).filter(
+                  (linha) => emPreEntrada(linha) && linha.materialPreEntrada === 'indisponivel',
+                ).length,
+                ativo: 'bg-amber-600 text-white',
+                parado:
+                  'border border-amber-600/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-100',
+              },
+            ] as const
+          ).map((item) => {
+            const ligado = filtroMaterial === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={ligado}
+                className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium ${
+                  ligado ? item.ativo : item.parado
+                }`}
+                onClick={() => setFiltroMaterial((atual) => (atual === item.id ? null : item.id))}
+              >
+                {item.label}
+                <span className="tabular-nums">{item.valor}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       <div className={`overflow-hidden ${panelSurface}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
           <p>
             {linhas.length} {linhas.length === 1 ? 'nota destinada' : 'notas destinadas'}
             {filtroAtivo ? ` · ${filtroAtivo.titulo}` : ''}
+            {filtroMaterial === 'disponivel' ? ' · Material na empresa' : ''}
+            {filtroMaterial === 'indisponivel' ? ' · Material não disponível' : ''}
           </p>
           <p>
             {exibidas.length} {exibidas.length === 1 ? 'linha' : 'linhas'}

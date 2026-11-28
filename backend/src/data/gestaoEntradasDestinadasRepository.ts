@@ -30,7 +30,7 @@ import { consultarChamadosPorPalavra, type ChamadoOtimizaKeyword } from './otimi
 import { listarConferenciasPorDocumentos } from './recebimentoConferenciaRepository.js';
 import {
   RECEBIMENTO_ID_EMPRESA_SO_ACO,
-  RECEBIMENTO_ID_TIPO_PRE_ENTRADA,
+  ehTipoPreEntrada,
 } from './recebimentoNomusRepository.js';
 
 const SQL_NOTAS = `
@@ -279,7 +279,7 @@ export async function queryGestaoEntradasDestinadas(params: {
   const preEntradas = notas.filter(
     (nota) =>
       nota.origem.idDocumento != null &&
-      nota.origem.idTipoMovimentacao === RECEBIMENTO_ID_TIPO_PRE_ENTRADA &&
+      ehTipoPreEntrada(nota.origem.idTipoMovimentacao) &&
       nota.origem.numeroDocumentoFiscal
   );
   const efetivados = await queryEfetivados(

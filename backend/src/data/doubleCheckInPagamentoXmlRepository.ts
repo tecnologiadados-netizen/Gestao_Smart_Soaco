@@ -5,7 +5,7 @@
 import type { Pool } from 'mysql2/promise';
 import { prisma } from '../config/prisma.js';
 import { getNomusPool, nomusQueryWithRetry } from '../config/nomusDb.js';
-import { RECEBIMENTO_ID_TIPO_PRE_ENTRADA } from './recebimentoNomusRepository.js';
+import { ehTipoPreEntrada } from './recebimentoNomusRepository.js';
 import { listarCondicoesPagamentoNomus, listarFormasPagamentoNomus } from './comprasRepository.js';
 import {
   extrairPagamentoXmlNfe,
@@ -206,7 +206,7 @@ export async function salvarRespostaPagamentoPreEntrada(params: {
   );
   const row = Array.isArray(rows) ? rows[0] : undefined;
   if (!row) return { ok: false, erro: 'Documento de entrada não encontrado.' };
-  if (Math.trunc(Number(row.idTipoMovimentacao)) !== RECEBIMENTO_ID_TIPO_PRE_ENTRADA) {
+  if (!ehTipoPreEntrada(Math.trunc(Number(row.idTipoMovimentacao)))) {
     return { ok: false, erro: 'O lançamento de parcelas vale só enquanto o documento está em pré-entrada.' };
   }
   const xmls = await carregarXmlNfePorDocumentos(pool, [params.idDocumento]);
