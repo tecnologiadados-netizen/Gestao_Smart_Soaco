@@ -82,6 +82,26 @@ function labelEtapa(valor: EtapaDestinada): string {
   return ETAPAS.find((item) => item.id === valor)?.label ?? valor;
 }
 
+/** Status do Double Check só na etapa Efetivado: conferência vigente, ainda aberta, ou fora do regime. */
+function labelDoubleCheckEfetivado(linha: LinhaDestinada): string | null {
+  if (linha.etapa !== 'efetivado') return null;
+  if (linha.conferencia === 'conferida') return 'Conferido';
+  if (linha.conferencia === 'pendente') return 'Pendente';
+  if (linha.conferencia === 'nao_aplicada') return 'Não aplicado';
+  return null;
+}
+
+function tomDoubleCheckEfetivado(linha: LinhaDestinada): 'amber' | 'emerald' | 'slate' {
+  if (linha.conferencia === 'conferida') return 'emerald';
+  if (linha.conferencia === 'nao_aplicada') return 'slate';
+  return 'amber';
+}
+
+function textoEtapa(linha: LinhaDestinada): string {
+  const doubleCheck = labelDoubleCheckEfetivado(linha);
+  return doubleCheck ? `${labelEtapa(linha.etapa)} Double Check ${doubleCheck}` : labelEtapa(linha.etapa);
+}
+
 function labelMaterial(valor: LinhaDestinada['materialPreEntrada']): string | null {
   if (valor === 'disponivel') return 'Material na empresa';
   if (valor === 'indisponivel') return 'Material não disponível';
@@ -126,7 +146,7 @@ function textoBusca(linha: LinhaDestinada): string {
     linha.numeroDocumento,
     linha.nomeTipo,
     labelMaterial(linha.materialPreEntrada),
-    labelEtapa(linha.etapa),
+    textoEtapa(linha),
     ...linha.chamados.map(textoOtimizaChamado),
   ]
     .filter(Boolean)
@@ -142,7 +162,7 @@ function textoCelula(linha: LinhaDestinada, coluna: string): string {
     if (!linha.numeroDocumento && !linha.nomeTipo) return '—';
     return [linha.numeroDocumento, linha.nomeTipo, labelMaterial(linha.materialPreEntrada)].filter(Boolean).join(' ');
   }
-  if (coluna === 'etapa') return labelEtapa(linha.etapa);
+  if (coluna === 'etapa') return textoEtapa(linha);
   return linha.chamados.length > 0 ? linha.chamados.map(textoOtimizaChamado).join(', ') : '—';
 }
 
@@ -183,10 +203,25 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
     );
   }
   if (coluna === 'etapa') {
+    const doubleCheck = labelDoubleCheckEfetivado(linha);
     return (
-      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classeSelo(tomEtapa(linha.etapa))}`}>
-        {labelEtapa(linha.etapa)}
-      </span>
+      <div className="flex flex-col items-start gap-1">
+        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classeSelo(tomEtapa(linha.etapa))}`}>
+          {labelEtapa(linha.etapa)}
+        </span>
+        {doubleCheck ? (
+          <span className="inline-flex flex-col items-start gap-0.5">
+            <span className="px-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              Double Check
+            </span>
+            <span
+              className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${classeSelo(tomDoubleCheckEfetivado(linha))}`}
+            >
+              {doubleCheck}
+            </span>
+          </span>
+        ) : null}
+      </div>
     );
   }
   if (coluna === 'otimiza') {
