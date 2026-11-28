@@ -61,6 +61,8 @@ export type ChamadoDestinada = {
   status: StatusChamadoDestinada;
   responsavel: string | null;
   processo: string | null;
+  /** Etapa atual da solicitação no Otimiza. */
+  etapa: string | null;
 };
 
 export type ConferenciaDoubleCheckDestinada = 'sem_documento' | 'pendente' | 'conferida' | 'nao_aplicada';
@@ -195,30 +197,20 @@ export function palavrasDaNota(numeroNf: string | null, numerosDocumento: Array<
 }
 
 /**
- * Chamado que a busca encontra em mais de um número do período cita várias notas.
- * Ele não entra como "criado com o nome" de nenhuma delas.
+ * O mesmo chamado pode citar várias notas do período. Ele permanece em cada número
+ * em que a busca do Otimiza o encontrou, inclusive na nota que ainda não tem documento.
  */
-export function chamadosExclusivosPorPalavra<T extends { numero: number }>(
-  mapa: Map<string, T[]>
-): Map<string, T[]> {
-  const palavrasDoNumero = new Map<number, Set<string>>();
-  for (const [palavra, lista] of mapa) {
-    for (const chamado of lista) {
-      const palavras = palavrasDoNumero.get(chamado.numero) ?? new Set<string>();
-      palavras.add(palavra);
-      palavrasDoNumero.set(chamado.numero, palavras);
-    }
-  }
+export function chamadosPorPalavra<T extends { numero: number }>(mapa: Map<string, T[]>): Map<string, T[]> {
   const saida = new Map<string, T[]>();
   for (const [palavra, lista] of mapa) {
-    const exclusivos: T[] = [];
     const vistos = new Set<number>();
+    const unicos: T[] = [];
     for (const chamado of lista) {
       if (vistos.has(chamado.numero)) continue;
       vistos.add(chamado.numero);
-      if ((palavrasDoNumero.get(chamado.numero)?.size ?? 0) === 1) exclusivos.push(chamado);
+      unicos.push(chamado);
     }
-    saida.set(palavra, exclusivos);
+    saida.set(palavra, unicos);
   }
   return saida;
 }
@@ -249,6 +241,7 @@ export function fundirChamadosDestinada(
     if (atual.status == null && gravado.status != null) atual.status = gravado.status;
     if (!atual.responsavel && gravado.responsavel) atual.responsavel = gravado.responsavel;
     if (!atual.processo && gravado.processo) atual.processo = gravado.processo;
+    if (!atual.etapa && gravado.etapa) atual.etapa = gravado.etapa;
   }
   return [...porNumero.values()].sort(
     (a, b) => rankStatus(a.status) - rankStatus(b.status) || a.numero - b.numero

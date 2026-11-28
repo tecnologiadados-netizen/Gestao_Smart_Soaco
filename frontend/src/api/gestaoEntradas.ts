@@ -431,6 +431,7 @@ export type LinhaDestinada = {
     status: 'in_progress' | 'completed' | 'cancelled' | null;
     responsavel: string | null;
     processo: string | null;
+    etapa: string | null;
   }>;
   situacao: SituacaoDestinada;
   etapa: EtapaDestinada;

@@ -188,7 +188,7 @@ const LABEL_CAMPO: Record<string, string> = {
   valor_unitario: 'Valor unitário',
   qtde: 'Quantidade',
   ipi: 'IPI',
-  condicao_pagamento: 'Condição de pagamento',
+  condicao_pagamento: 'Parcelas',
 };
 
 const MESA_ACAO: Record<string, string> = {
@@ -644,7 +644,7 @@ function divergenciasDoRelato(entrada: EntradaHistoricoDoubleCheck, nomeProduto:
       idItemDocumentoEstoque: item?.idItemDocumentoEstoque ?? null,
       idItemPedidoCompra: null,
       codigoProduto: codigo,
-      produto: codigo == null ? 'Condição de pagamento da nota' : nomeProduto(item?.idItemDocumentoEstoque ?? null, codigo),
+      produto: codigo == null ? 'Parcelas da nota' : nomeProduto(item?.idItemDocumentoEstoque ?? null, codigo),
       pedido: pedido?.trim() || 'pedido',
       campo: campo.campo,
       valores: textoValores(campo.nf, campo.pc),

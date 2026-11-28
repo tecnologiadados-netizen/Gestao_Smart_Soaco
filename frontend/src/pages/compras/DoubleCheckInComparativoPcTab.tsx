@@ -152,7 +152,7 @@ const CAMPOS: CampoCfg[] = [
   },
   {
     id: 'condicao_pagamento',
-    label: 'Cond. pagamento',
+    label: 'Parcelas',
     divergKey: 'divergCondicaoPagamento',
     kind: 'text',
   },
@@ -198,19 +198,15 @@ function fmtYmdBr(ymd: string | null | undefined): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd);
 }
 
-function fmtCondicao(
-  nome: string | null,
-  regra: string | null,
-  prazosLabel: string | null | undefined
-): { principal: string; detalhe: string | null; prazosClicavel: boolean } {
-  const n = (nome ?? '').trim() || '—';
-  const r = (regra ?? '').trim();
-  const principal = r ? `${n} · ${r}` : n;
-  const prazos = (prazosLabel ?? '').trim();
-  if (prazos) {
-    return { principal, detalhe: `prazos ${prazos}d`, prazosClicavel: true };
-  }
-  return { principal, detalhe: null, prazosClicavel: false };
+/** "28" → "28d". "30/45" → "1ª 30d · 2ª 45d". Sem número, "—". */
+function textoDiasParcelas(prazosLabel: string | null | undefined): string {
+  const partes = (prazosLabel ?? '')
+    .split('/')
+    .map((parte) => parte.trim())
+    .filter((parte) => /^\d+$/.test(parte));
+  if (partes.length === 0) return '—';
+  if (partes.length === 1) return `${partes[0]}d`;
+  return partes.map((parte, i) => `${i + 1}ª ${parte}d`).join(' · ');
 }
 
 function descontoUnitario(descontoTotal: number, qtde: number): number {
@@ -339,14 +335,24 @@ function valoresExibicao(
       }
       return { nf: nfBrl.format(linha.valorIpiNF), pc: nfBrl.format(linha.valorIpiPC) };
     case 'condicao_pagamento': {
-      const nf = fmtCondicao(linha.condicaoPagamentoNF, linha.regraPagamentoNF, linha.prazosLabelNF);
-      const pc = fmtCondicao(linha.condicaoPagamentoPC, linha.regraPagamentoPC, linha.prazosLabelPC);
+      const diasNF = linha.prazosLabelNF?.trim()
+        ? linha.prazosLabelNF
+        : (linha.parcelasNF ?? [])
+            .map((p) => p.dias)
+            .filter((d): d is number => d != null)
+            .join('/');
+      const diasPC = linha.prazosLabelPC?.trim()
+        ? linha.prazosLabelPC
+        : (linha.parcelasPC ?? [])
+            .map((p) => p.dias)
+            .filter((d): d is number => d != null)
+            .join('/');
+      const temDatas =
+        (linha.parcelasNF?.length ?? 0) > 0 || (linha.parcelasPC?.length ?? 0) > 0;
       return {
-        nf: nf.principal,
-        pc: pc.principal,
-        nfDetalhe: nf.detalhe,
-        pcDetalhe: pc.detalhe,
-        prazosClicavel: nf.prazosClicavel || pc.prazosClicavel,
+        nf: textoDiasParcelas(diasNF),
+        pc: textoDiasParcelas(diasPC),
+        prazosClicavel: temDatas,
       };
     }
   }
@@ -384,14 +390,8 @@ function textoParcelasPrazos(prazosLabel: string | null | undefined): string | n
   return `${parcelas} para ${lista}`;
 }
 
-function ladoCondicao(
-  prazosLabel: string | null | undefined,
-  condicao: string | null | undefined
-): string {
-  const prazos = textoParcelasPrazos(prazosLabel);
-  if (prazos) return prazos;
-  const nome = (condicao ?? '').trim();
-  return nome || 'sem prazo informado';
+function ladoParcelas(prazosLabel: string | null | undefined): string {
+  return textoParcelasPrazos(prazosLabel) ?? 'sem prazo informado';
 }
 
 /** Frase curta de uma divergência (corpo), sem o cabeçalho padrão do Otimiza. */
@@ -413,9 +413,9 @@ function fraseDivergencia(
   if (campo === 'valor_unitario') {
     return `Valor unitário do item ${item}: ${vals.nf} na NF e ${vals.pc} no PC. ${pedidoDaAcao(natureza, 'o valor unitário do item do pedido')}`;
   }
-  const pc = ladoCondicao(linha.prazosLabelPC, linha.condicaoPagamentoPC);
-  const nf = ladoCondicao(linha.prazosLabelNF, linha.condicaoPagamentoNF);
-  return `Condição de pagamento (${nomePedidoLinha(linha)}): o PC tem ${pc} e a NF tem ${nf}. ${pedidoDaAcao(natureza, 'a condição de pagamento do pedido')}`;
+  const pc = ladoParcelas(linha.prazosLabelPC);
+  const nf = ladoParcelas(linha.prazosLabelNF);
+  return `Parcelas (${nomePedidoLinha(linha)}): o PC tem ${pc} e a NF tem ${nf}. ${pedidoDaAcao(natureza, 'os prazos do pedido')}`;
 }
 
 const CABECALHO_SUGESTAO_OTIMIZA =
@@ -1248,16 +1248,27 @@ export default function DoubleCheckInComparativoPcTab({
             )
           )}
         </div>
-        <div className={`space-y-0.5 text-xs ${c.kind === 'text' ? '' : 'tabular-nums'}`}>
+        <div className={`space-y-0.5 text-xs ${c.kind === 'text' && !vals.prazosClicavel ? '' : 'tabular-nums'}`}>
           <div className="flex justify-between gap-2">
             <span className="shrink-0 text-slate-400">NF</span>
             <span className="min-w-0 text-right">
-              <span
-                className="block font-medium text-slate-800 dark:text-slate-100 break-words"
-                title={vals.nfTitle ?? vals.nf}
-              >
-                {vals.nf}
-              </span>
+              {vals.prazosClicavel ? (
+                <button
+                  type="button"
+                  className="block w-full text-right text-sm font-semibold tabular-nums text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-800 dark:text-primary-300"
+                  title="Ver data base e vencimentos"
+                  onClick={() => setPrazosModalLinha(linha)}
+                >
+                  {vals.nf}
+                </button>
+              ) : (
+                <span
+                  className="block font-medium text-slate-800 dark:text-slate-100 break-words"
+                  title={vals.nfTitle ?? vals.nf}
+                >
+                  {vals.nf}
+                </span>
+              )}
               {vals.nfDetalhe ? (
                 vals.prazosClicavel ? (
                   <button
@@ -1279,12 +1290,23 @@ export default function DoubleCheckInComparativoPcTab({
           <div className="flex justify-between gap-2">
             <span className="shrink-0 text-slate-400">PC</span>
             <span className="min-w-0 text-right">
-              <span
-                className="block font-medium text-slate-800 dark:text-slate-100 break-words"
-                title={vals.pcTitle ?? vals.pc}
-              >
-                {vals.pc}
-              </span>
+              {vals.prazosClicavel ? (
+                <button
+                  type="button"
+                  className="block w-full text-right text-sm font-semibold tabular-nums text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-800 dark:text-primary-300"
+                  title="Ver data base e vencimentos"
+                  onClick={() => setPrazosModalLinha(linha)}
+                >
+                  {vals.pc}
+                </button>
+              ) : (
+                <span
+                  className="block font-medium text-slate-800 dark:text-slate-100 break-words"
+                  title={vals.pcTitle ?? vals.pc}
+                >
+                  {vals.pc}
+                </span>
+              )}
               {vals.pcDetalhe ? (
                 vals.prazosClicavel ? (
                   <button
@@ -2375,14 +2397,14 @@ export default function DoubleCheckInComparativoPcTab({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                    Prazos de pagamento — NF/DE × PC
+                    Parcelas — NF/DE × PC
                   </h3>
                   <p className="mt-1 text-sm text-slate-500">
                     {prazosModalLinha.nomePedidoCompra ??
                       (prazosModalLinha.idPedidoCompra != null
                         ? `PC ${prazosModalLinha.idPedidoCompra}`
-                        : 'PC')}{' '}
-                    · critério = vencimento − data base
+                        : 'PC')}
+                    . A diferença de dias é o vencimento menos a data base.
                   </p>
                 </div>
                 <button type="button" className={btnSecondary} onClick={() => setPrazosModalLinha(null)}>
@@ -2478,30 +2500,12 @@ export default function DoubleCheckInComparativoPcTab({
                 </table>
               </div>
 
-              <p className="mt-3 text-xs text-slate-500">
-                Condição: NF{' '}
-                <strong>
-                  {prazosModalLinha.condicaoPagamentoNF ?? '—'}
-                  {prazosModalLinha.regraPagamentoNF
-                    ? ` · ${prazosModalLinha.regraPagamentoNF}`
-                    : ''}
-                </strong>{' '}
-                × PC{' '}
-                <strong>
-                  {prazosModalLinha.condicaoPagamentoPC ?? '—'}
-                  {prazosModalLinha.regraPagamentoPC
-                    ? ` · ${prazosModalLinha.regraPagamentoPC}`
-                    : ''}
-                </strong>
-                {prazosModalLinha.formaPagamentoNF
-                  ? ` · Forma: ${prazosModalLinha.formaPagamentoNF}`
-                  : ''}
-                . O critério de divergência usa os dias de todas as parcelas (vencimento − data base).
-                {prazosModalLinha.origemParcelasNF &&
-                prazosModalLinha.origemParcelasNF !== 'nomus'
-                  ? ' Na pré-entrada, a data base da NF é a emissão da nota.'
-                  : ' Se ambos forem à vista, data base ausente no PC ou no DE não conta como divergência.'}
-              </p>
+              {prazosModalLinha.origemParcelasNF &&
+              prazosModalLinha.origemParcelasNF !== 'nomus' ? (
+                <p className="mt-3 text-xs text-slate-500">
+                  Na pré-entrada, a data base da NF é a emissão da nota.
+                </p>
+              ) : null}
             </div>
           </div>,
           document.body

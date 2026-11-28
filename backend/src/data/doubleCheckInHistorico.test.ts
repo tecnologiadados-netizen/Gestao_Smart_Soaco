@@ -283,7 +283,7 @@ describe('montarEventosHistorico', () => {
       'situacao-atual',
     ]);
     expect(eventos[1]!.titulo).toBe('Divergências registradas na conferência');
-    expect(eventos[1]!.detalhe).toContain('Condição de pagamento: nota (1x) 30 (0d) | pedido (1x) 30 (30d)');
+    expect(eventos[1]!.detalhe).toContain('Parcelas: nota (1x) 30 (0d) | pedido (1x) 30 (30d)');
     expect(eventos[2]!.detalhe).toContain('o registro teve início em 09/10/2026');
     expect(eventos[4]!.detalhe).toContain('Divergências regularizadas no Nomus');
   });

@@ -16,7 +16,7 @@ const CAMPOS: Array<{ id: DoubleCheckInCampoComparativo; label: string }> = [
   { id: 'valor_unitario', label: 'Valor unitário' },
   { id: 'ipi', label: 'IPI' },
   { id: 'qtde', label: 'Quantidade' },
-  { id: 'condicao_pagamento', label: 'Condição de pagamento' },
+  { id: 'condicao_pagamento', label: 'Parcelas' },
 ];
 
 const inputClass =

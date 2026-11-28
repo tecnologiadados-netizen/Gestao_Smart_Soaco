@@ -35,6 +35,7 @@ export type ChamadoOtimizaKeyword = {
   status: 'in_progress' | 'completed' | 'cancelled' | null;
   responsavel: string | null;
   processo: string | null;
+  etapa: string | null;
 };
 
 const STATUS_CHAMADO = new Set(['in_progress', 'completed', 'cancelled']);
@@ -60,6 +61,7 @@ function chamadoDaResposta(bruto: unknown): ChamadoOtimizaKeyword | null {
     status,
     responsavel: textoOuNull(row.currentResponsible),
     processo: textoOuNull(row.processName),
+    etapa: textoOuNull(row.currentStage),
   };
 }
 

@@ -23,6 +23,8 @@ export type StatusSolicitacaoOtimiza = {
   finishedAt: string | null;
   /** Setor ou pessoa da etapa atual no Otimiza. */
   currentResponsible: string | null;
+  /** Nome da etapa atual da solicitação no Otimiza. */
+  currentStage: string | null;
 };
 
 const cacheConcluida = new Map<number, number>();
@@ -63,6 +65,8 @@ export function interpretarRespostaStatusOtimiza(
       typeof raw.currentResponsible === 'string' && raw.currentResponsible.trim()
         ? raw.currentResponsible.trim()
         : null,
+    currentStage:
+      typeof raw.currentStage === 'string' && raw.currentStage.trim() ? raw.currentStage.trim() : null,
   };
 }
 

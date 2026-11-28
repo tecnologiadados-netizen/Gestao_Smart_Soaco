@@ -22,7 +22,7 @@ export const CAMPOS_DIVERGENCIA_ENTRADA = [
   { campo: 'valor_unitario', label: 'Valor unitário' },
   { campo: 'qtde', label: 'Quantidade' },
   { campo: 'ipi', label: 'IPI' },
-  { campo: 'condicao_pagamento', label: 'Condição de pagamento' },
+  { campo: 'condicao_pagamento', label: 'Parcelas' },
 ] as const;
 
 export type CampoDivergenciaEntrada = (typeof CAMPOS_DIVERGENCIA_ENTRADA)[number]['campo'];
@@ -434,16 +434,15 @@ function fmtUnitario(
   return { principal: nfBrl.format(liquido), detalhe: null };
 }
 
-function fmtCondicao(
-  nome: string | null | undefined,
-  regra: string | null | undefined,
-  prazosLabel: string | null | undefined
-): { principal: string; detalhe: string | null } {
-  const n = (nome ?? '').trim() || '—';
-  const r = (regra ?? '').trim();
-  const principal = r ? `${n} · ${r}` : n;
-  const prazos = (prazosLabel ?? '').trim();
-  return { principal, detalhe: prazos ? `prazos ${prazos}d` : null };
+/** "28" → "28d". "30/45" → "1ª 30d · 2ª 45d". Sem número, "—". */
+function textoDiasParcelas(prazosLabel: string | null | undefined): string {
+  const partes = String(prazosLabel ?? '')
+    .split('/')
+    .map((parte) => parte.trim())
+    .filter((parte) => /^\d+$/.test(parte));
+  if (partes.length === 0) return '—';
+  if (partes.length === 1) return `${partes[0]}d`;
+  return partes.map((parte, i) => `${i + 1}ª ${parte}d`).join(' · ');
 }
 
 /** Mesma leitura do comparativo NF × PC do Double Check, só do campo que diverge. */
@@ -485,9 +484,12 @@ export function textoComparativoCampo(
     };
   }
   if (campo === 'condicao_pagamento') {
-    const nf = fmtCondicao(linha.condicaoPagamentoNF, linha.regraPagamentoNF, linha.prazosLabelNF);
-    const pc = fmtCondicao(linha.condicaoPagamentoPC, linha.regraPagamentoPC, linha.prazosLabelPC);
-    return { nf: nf.principal, pc: pc.principal, detalheNf: nf.detalhe, detalhePc: pc.detalhe };
+    return {
+      nf: textoDiasParcelas(linha.prazosLabelNF),
+      pc: textoDiasParcelas(linha.prazosLabelPC),
+      detalheNf: null,
+      detalhePc: null,
+    };
   }
   const notaConv = linha.conversaoUnidadeNF?.precoConvertido
     ? `convertido de ${linha.conversaoUnidadeNF.origem.toLocaleLowerCase('pt-BR')}`

@@ -34,7 +34,7 @@ const LABEL_CARD: Record<string, string> = {
   valor_unitario: 'Vl. unitário (líq.)',
   qtde: 'Quantidade',
   ipi: 'IPI',
-  condicao_pagamento: 'Cond. pagamento',
+  condicao_pagamento: 'Parcelas',
 };
 
 const ORDEM_CAMPO = ['valor_unitario', 'qtde', 'ipi', 'condicao_pagamento'];

@@ -833,7 +833,15 @@ export default function GestaoMesaPage() {
                     NF-e {modalDoc.numeroNfe ?? '—'} · {fmtDataBr(dataDocYmd(modalDoc))} ·{' '}
                     {modalDoc.nomeParceiro ?? '—'}
                   </p>
-                  <div className="mt-2">{badgeStatus(modalDoc.status, modalDoc.statusLabel)}</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {badgeStatus(modalDoc.status, modalDoc.statusLabel)}
+                    {(detalhe?.atribuidoEm ?? modalDoc.atribuidoEm) ? (
+                      <span className="text-sm text-slate-600 dark:text-slate-300">
+                        Enviado para conferência em{' '}
+                        {fmtDateTimeBr(detalhe?.atribuidoEm ?? modalDoc.atribuidoEm)}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <button

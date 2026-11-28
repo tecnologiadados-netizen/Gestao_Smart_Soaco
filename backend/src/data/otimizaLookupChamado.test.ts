@@ -37,8 +37,15 @@ describe('lote de chamados abertos no Otimiza', () => {
               isOpen: false,
               processName: 'Confirmação de compra',
               currentResponsible: null,
+              currentStage: 'Encerrada',
             },
-            { number: 8752, status: 'in_progress', currentResponsible: 'Compras', processName: 'Confirmação de compra' },
+            {
+              number: 8752,
+              status: 'in_progress',
+              currentResponsible: 'Compras',
+              processName: 'Confirmação de compra',
+              currentStage: 'Análise de resolução',
+            },
           ],
         },
       ],
@@ -49,12 +56,14 @@ describe('lote de chamados abertos no Otimiza', () => {
         status: 'completed',
         responsavel: null,
         processo: 'Confirmação de compra',
+        etapa: 'Encerrada',
       },
       {
         numero: 8752,
         status: 'in_progress',
         responsavel: 'Compras',
         processo: 'Confirmação de compra',
+        etapa: 'Análise de resolução',
       },
     ]);
   });

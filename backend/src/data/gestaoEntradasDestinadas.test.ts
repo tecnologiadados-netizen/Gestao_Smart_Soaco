@@ -3,7 +3,7 @@ import {
   avisoConsultaOtimizaDestinadas,
   AVISO_OTIMIZA_INDISPONIVEL,
   AVISO_OTIMIZA_LIMITADO,
-  chamadosExclusivosPorPalavra,
+  chamadosPorPalavra,
   documentoExibidoDestinada,
   erroPeriodoDestinadas,
   fundirChamadosDestinada,
@@ -20,6 +20,7 @@ function chamado(parcial: Partial<ChamadoDestinada> & Pick<ChamadoDestinada, 'nu
     status: 'in_progress',
     responsavel: null,
     processo: null,
+    etapa: null,
     ...parcial,
   };
 }
@@ -56,16 +57,16 @@ describe('situação da nota destinada', () => {
     expect(palavrasDaNota('448', ['DE1', 'DE40522'])).toEqual(['DE40522']);
   });
 
-  it('não atribui o chamado que cita várias notas do período', () => {
-    const mapa = chamadosExclusivosPorPalavra(
+  it('mantém o chamado em cada nota que ele menciona, mesmo sem documento', () => {
+    const mapa = chamadosPorPalavra(
       new Map([
-        ['4659', [chamado({ numero: 8968 })]],
-        ['15749', [chamado({ numero: 8968 })]],
+        ['85745', [chamado({ numero: 8728 }), chamado({ numero: 8728, status: 'completed' })]],
+        ['38905', [chamado({ numero: 8728 })]],
         ['359305', [chamado({ numero: 9001, status: 'completed' })]],
       ])
     );
-    expect(mapa.get('4659')).toEqual([]);
-    expect(mapa.get('15749')).toEqual([]);
+    expect(mapa.get('85745')?.map((item) => item.numero)).toEqual([8728]);
+    expect(mapa.get('38905')?.map((item) => item.numero)).toEqual([8728]);
     expect(mapa.get('359305')?.map((item) => item.numero)).toEqual([9001]);
   });
 
@@ -76,6 +77,11 @@ describe('situação da nota destinada', () => {
     );
     expect(fundidos.map((item) => item.numero)).toEqual([11, 10]);
     expect(fundidos[1]).toMatchObject({ status: 'completed', responsavel: 'Compras' });
+    const comEtapa = fundirChamadosDestinada(
+      [chamado({ numero: 12 })],
+      [chamado({ numero: 12, etapa: 'Análise de resolução' })]
+    );
+    expect(comEtapa[0]?.etapa).toBe('Análise de resolução');
   });
 
   it('mostra a entrada efetivada quando a pré-entrada ganhou outro documento', () => {

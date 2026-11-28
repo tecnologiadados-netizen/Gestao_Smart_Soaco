@@ -71,7 +71,7 @@ const CRITERIOS_OPCOES: { id: DoubleCheckInCampoComparativo; label: string }[] =
   { id: 'valor_unitario', label: 'Valor unitário' },
   { id: 'qtde', label: 'Quantidade' },
   { id: 'ipi', label: 'IPI' },
-  { id: 'condicao_pagamento', label: 'Condição de pagamento' },
+  { id: 'condicao_pagamento', label: 'Parcelas' },
 ];
 
 function faturaXmlBloqueiaConferencia(

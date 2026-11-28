@@ -9,7 +9,7 @@ import { formatSqlDateYmd } from './dfcDateUtils.js';
 import { listarDocumentosConferidos } from './doubleCheckInLocalRepository.js';
 import { consultarStatusesOtimiza } from './doubleCheckInOtimiza.js';
 import {
-  chamadosExclusivosPorPalavra,
+  chamadosPorPalavra,
   DESTINADAS_TIPOS_EFETIVOS,
   documentoExibidoDestinada,
   fisicaDeStatus,
@@ -150,6 +150,7 @@ function chamadoDeKeyword(item: ChamadoOtimizaKeyword): ChamadoDestinada {
     status: item.status,
     responsavel: item.responsavel,
     processo: item.processo,
+    etapa: item.etapa,
   };
 }
 
@@ -316,6 +317,7 @@ export async function queryGestaoEntradasDestinadas(params: {
         status: statusChamado(row.status),
         responsavel: null,
         processo: null,
+        etapa: null,
       });
     }
     gravadosPorDoc.set(row.idDocumentoEstoque, lista);
@@ -336,6 +338,7 @@ export async function queryGestaoEntradasDestinadas(params: {
       if (!fresco?.found) continue;
       if (fresco.status) item.status = fresco.status;
       if (fresco.currentResponsible) item.responsavel = fresco.currentResponsible;
+      if (fresco.currentStage) item.etapa = fresco.currentStage;
     }
   }
 
@@ -354,10 +357,9 @@ export async function queryGestaoEntradasDestinadas(params: {
   let otimizaIndisponivel = false;
   let otimizaAviso: string | null = null;
   try {
-    const consulta = await consultarChamadosPorPalavra(palavras);
-    const exclusivos = chamadosExclusivosPorPalavra(consulta);
+    const consulta = chamadosPorPalavra(await consultarChamadosPorPalavra(palavras));
     porPalavra = new Map(
-      [...exclusivos.entries()].map(([palavra, lista]) => [palavra, lista.map(chamadoDeKeyword)])
+      [...consulta.entries()].map(([palavra, lista]) => [palavra, lista.map(chamadoDeKeyword)])
     );
   } catch (err) {
     otimizaIndisponivel = true;

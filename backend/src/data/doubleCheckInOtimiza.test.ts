@@ -32,10 +32,11 @@ describe('status da solicitação no Otimiza', () => {
           isCompleted: false,
           finishedAt: null,
           currentResponsible: ' Compras ',
+          currentStage: ' Análise de resolução ',
         },
         8867
-      ).currentResponsible
-    ).toBe('Compras');
+      )
+    ).toMatchObject({ currentResponsible: 'Compras', currentStage: 'Análise de resolução' });
     expect(
       interpretarRespostaStatusOtimiza(
         { found: true, number: 1, status: 'in_progress', isCompleted: false, finishedAt: null },
@@ -113,6 +114,7 @@ describe('status da solicitação no Otimiza', () => {
         isCompleted: true,
         finishedAt: '2026-05-29T14:08:50.06+00:00',
         currentResponsible: null,
+        currentStage: null,
       })
     ).toBeNull();
     expect(
@@ -123,6 +125,7 @@ describe('status da solicitação no Otimiza', () => {
         isCompleted: true,
         finishedAt: '2026-10-01T00:00:00.000Z',
         currentResponsible: null,
+        currentStage: null,
       })
     ).toBeNull();
   });
@@ -136,6 +139,7 @@ describe('status da solicitação no Otimiza', () => {
         isCompleted: null,
         finishedAt: null,
         currentResponsible: null,
+        currentStage: null,
       })
     ).toBe('A solicitação 1 não existe no Otimiza.');
     expect(
@@ -146,6 +150,7 @@ describe('status da solicitação no Otimiza', () => {
         isCompleted: false,
         finishedAt: null,
         currentResponsible: null,
+        currentStage: null,
       })
     ).toBe('A solicitação 7565 do Otimiza ainda está em andamento.');
   });

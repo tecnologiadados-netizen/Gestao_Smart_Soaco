@@ -98,14 +98,6 @@ function labelFinalidade(codigo: number | null): string | null {
 
 type ChamadoDestinadaLinha = LinhaDestinada['chamados'][number];
 
-function chamadoEmAndamento(item: ChamadoDestinadaLinha): boolean {
-  return item.status === 'in_progress' || item.status == null;
-}
-
-function chamadosEmAndamento(linha: LinhaDestinada): LinhaDestinada['chamados'] {
-  return linha.chamados.filter(chamadoEmAndamento);
-}
-
 function labelStatusOtimiza(status: ChamadoDestinadaLinha['status']): string {
   if (status === 'completed') return 'Concluído';
   if (status === 'cancelled') return 'Cancelado';
@@ -120,7 +112,8 @@ function tomStatusOtimiza(status: ChamadoDestinadaLinha['status']): 'amber' | 'e
 
 function textoOtimizaChamado(item: ChamadoDestinadaLinha): string {
   const responsavel = item.responsavel?.trim();
-  const base = responsavel ? `${item.numero} · ${responsavel}` : String(item.numero);
+  const etapa = item.etapa?.trim();
+  const base = [String(item.numero), etapa, responsavel].filter(Boolean).join(' · ');
   return `${base} ${labelStatusOtimiza(item.status)}`;
 }
 
@@ -202,6 +195,7 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
       <ul className="space-y-1">
         {linha.chamados.map((item) => {
           const responsavel = item.responsavel?.trim();
+          const etapa = item.etapa?.trim();
           return (
             <li
               key={`${item.numero}-${item.status ?? 'aberto'}`}
@@ -213,6 +207,9 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
               >
                 {labelStatusOtimiza(item.status)}
               </span>
+              {etapa ? (
+                <span className="basis-full text-[11px] leading-4 text-slate-500 dark:text-slate-400">{etapa}</span>
+              ) : null}
             </li>
           );
         })}
@@ -346,7 +343,7 @@ export default function GestaoEntradasDestinadasPanel() {
         titulo: 'Pré-entradas',
         detalhe: 'Documento ainda não efetivado',
         valor: preEntradas.length,
-        sublegenda: `${preEntradas.filter((linha) => linha.materialPreEntrada === 'disponivel').length} com material na empresa · ${preEntradas.filter((linha) => chamadosEmAndamento(linha).length > 0).length} com Otimiza em andamento`,
+        sublegenda: `${preEntradas.filter((linha) => linha.materialPreEntrada === 'disponivel').length} em que o material já está na empresa\n${preEntradas.filter((linha) => linha.materialPreEntrada !== 'disponivel').length} em que o material ainda não está na empresa`,
         barra: 'bg-amber-500',
         anel: 'ring-amber-500',
         numero: 'text-amber-700 dark:text-amber-200',
@@ -503,7 +500,9 @@ export default function GestaoEntradasDestinadasPanel() {
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{item.detalhe}</p>
               <p className={`mt-3 text-3xl font-semibold tabular-nums leading-none ${item.numero}`}>{item.valor}</p>
               {item.sublegenda ? (
-                <p className="mt-2 text-xs font-medium text-violet-700 dark:text-violet-200">{item.sublegenda}</p>
+                <p className="mt-2 whitespace-pre-line text-xs font-medium leading-5 text-violet-700 dark:text-violet-200">
+                  {item.sublegenda}
+                </p>
               ) : null}
             </button>
           );
@@ -563,10 +562,21 @@ export default function GestaoEntradasDestinadasPanel() {
             {filtroMaterial === 'disponivel' ? ' · Material na empresa' : ''}
             {filtroMaterial === 'indisponivel' ? ' · Material não disponível' : ''}
           </p>
-          <p>
-            {exibidas.length} {exibidas.length === 1 ? 'linha' : 'linhas'}
-            {exibidas.length !== linhas.length ? ' na seleção' : ''}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {grade.temFiltrosOuOrdem ? (
+              <button
+                type="button"
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                onClick={() => grade.limparFiltrosGrade()}
+              >
+                Limpar filtros
+              </button>
+            ) : null}
+            <p>
+              {exibidas.length} {exibidas.length === 1 ? 'linha' : 'linhas'}
+              {exibidas.length !== linhas.length ? ' na seleção' : ''}
+            </p>
+          </div>
         </div>
         {!loading && !erro && (dados?.linhas.length ?? 0) === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-slate-500">Nenhuma nota destinada neste período.</p>
