@@ -76,6 +76,11 @@ function ehSetor(responsavel: string): boolean {
   return responsavel.trim().split(/\s+/).length === 1;
 }
 
+function otimizaEncerrado(chamado: LinhaDestinada['chamados'][number]): boolean {
+  if (chamado.status === 'completed') return true;
+  return semAcento(chamado.etapa ?? '').toLocaleLowerCase('pt-BR').includes('finalizada');
+}
+
 /** Pendente no Otimiza: o que ainda falta é o retorno de quem está com o chamado. */
 function motivoPendencia(
   linha: LinhaDestinada,
@@ -85,6 +90,9 @@ function motivoPendencia(
   if (chamado && chamadoAberto(chamado.status) && responsavel) {
     if (ehSetor(responsavel)) return `Resta retorno do ${nomeProprio(responsavel)}`;
     return `Resta retorno de ${nomeProprio(responsavel.split(/\s+/)[0] ?? responsavel)}`;
+  }
+  if (chamado && otimizaEncerrado(chamado) && linha.etapa === 'double_check_otimiza') {
+    return 'Pendente Double Check e\nefet. entrada';
   }
   return MOTIVO[linha.etapa] ?? linha.etapa;
 }
@@ -144,26 +152,30 @@ function linhaComReconhecimento(
 ): LinhaPendenciaRelatorio {
   const atuais = chamados.filter((chamado) => !historicos.includes(chamado)).sort(porAtraso);
   const antigos = [...historicos].sort(porAtraso);
-  const principal = atuais.find((chamado) => chamadoAberto(chamado.status)) ?? null;
-  const ordenados = [...atuais, ...antigos];
+  const principal = atuais.find((chamado) => chamadoAberto(chamado.status)) ?? atuais[0] ?? null;
   const nomeCurto = (responsavel: string | null): string => {
     const limpo = responsavel?.trim();
     if (!limpo) return '—';
     if (ehSetor(limpo)) return nomeProprio(limpo);
     return nomeProprio(limpo.split(/\s+/)[0] ?? limpo);
   };
+  const textoDoGrupo = (grupo: ChamadoNota[], antigo: boolean) => ({
+    otimiza: grupo.map((chamado) => (antigo ? `${chamado.numero} · não conta` : String(chamado.numero))).join('\n'),
+    etapa: grupo.map((chamado) => chamado.etapa?.trim() || '—').join('\n'),
+    responsavel: grupo.map((chamado) => nomeCurto(chamado.responsavel)).join('\n'),
+    atraso: grupo.map((chamado) => (antigo ? '—' : textoAtraso(chamado.atrasoDias))).join('\n'),
+  });
+  const acima = textoDoGrupo(atuais.length > 0 ? atuais : antigos, atuais.length === 0);
+  const abaixo = atuais.length > 0 && antigos.length > 0 ? textoDoGrupo(antigos, true) : null;
+  const juntar = (primeiro: string, segundo: string | undefined) => (segundo ? `${primeiro}\n\n${segundo}` : primeiro);
   return {
     nf: linha.numero,
     fornecedor: linha.nomeFornecedor?.trim() || '—',
     motivo: motivoPendencia(linha, principal),
-    otimiza: ordenados
-      .map((chamado) => (antigos.includes(chamado) ? `${chamado.numero} · não conta` : String(chamado.numero)))
-      .join('\n'),
-    etapa: ordenados.map((chamado) => chamado.etapa?.trim() || '—').join('\n'),
-    responsavel: ordenados.map((chamado) => nomeCurto(chamado.responsavel)).join('\n'),
-    atraso: (atuais.length > 0 ? atuais : antigos)
-      .map((chamado) => (antigos.includes(chamado) ? '—' : textoAtraso(chamado.atrasoDias)))
-      .join('\n'),
+    otimiza: juntar(acima.otimiza, abaixo?.otimiza),
+    etapa: juntar(acima.etapa, abaixo?.etapa),
+    responsavel: juntar(acima.responsavel, abaixo?.responsavel),
+    atraso: juntar(acima.atraso, abaixo?.atraso),
     atrasoDias: principal?.atrasoDias ?? null,
     destaque: true,
   };
@@ -461,6 +473,7 @@ function montarPdf(
       margin: { left: margem, right: margem, top: 20, bottom: 14 },
       tableWidth: larguraUtil,
       theme: 'grid',
+      rowPageBreak: 'avoid',
       head: [['NF', 'Fornecedor', 'Por que está parado', 'Otimiza', 'Etapa', 'Responsável', 'Atraso']],
       body: bloco.linhas.map((linha) => [
         linha.nf,
@@ -494,11 +507,11 @@ function montarPdf(
       alternateRowStyles: { fillColor: ZEBRADO },
       columnStyles: {
         0: { cellWidth: 24, fontStyle: 'bold', halign: 'center' },
-        1: { cellWidth: 50 },
+        1: { cellWidth: 42 },
         2: { cellWidth: 56 },
-        3: { cellWidth: 34, halign: 'center' },
-        4: { cellWidth: 46 },
-        5: { cellWidth: 41 },
+        3: { cellWidth: 38, halign: 'center' },
+        4: { cellWidth: 52 },
+        5: { cellWidth: 39 },
         6: { cellWidth: 22, halign: 'center' },
       },
       didParseCell: (data) => {
@@ -519,6 +532,21 @@ function montarPdf(
           data.cell.styles.fontStyle = 'bold';
           data.cell.styles.textColor = ATRASO;
         }
+      },
+      didDrawCell: (data) => {
+        if (data.section !== 'body' || data.column.index < 3) return;
+        const linhas = data.cell.text ?? [];
+        const vao = linhas.findIndex((linha) => linha.trim() === '');
+        if (vao < 0) return;
+        const fator = data.cell.styles.lineHeightFactor ?? 1.15;
+        const alturaLinha = (data.cell.styles.fontSize * fator) / doc.internal.scaleFactor;
+        const paddingBruto = data.cell.styles.cellPadding;
+        const padding = typeof paddingBruto === 'number' ? paddingBruto : paddingBruto.top;
+        const yLinha = data.cell.y + padding + alturaLinha * vao + alturaLinha / 2;
+        if (yLinha <= data.cell.y + 1 || yLinha >= data.cell.y + data.cell.height - 1) return;
+        doc.setDrawColor(...OURO);
+        doc.setLineWidth(0.35);
+        doc.line(data.cell.x + 1.2, yLinha, data.cell.x + data.cell.width - 1.2, yLinha);
       },
       didDrawPage: () => {
         const pagina = doc.getCurrentPageInfo().pageNumber;
