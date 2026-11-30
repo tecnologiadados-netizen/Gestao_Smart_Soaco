@@ -122,6 +122,77 @@ function notasDe(linhas: LinhaPendenciaRelatorio[]): number {
   return new Set(linhas.map((linha) => linha.nf)).size;
 }
 
+export type FatiaOtimizaRelatorio = {
+  rotulo: string;
+  quantidade: number;
+};
+
+export type ResumoOtimizaRelatorio = {
+  total: number;
+  porEtapa: FatiaOtimizaRelatorio[];
+  porResponsavel: FatiaOtimizaRelatorio[];
+};
+
+function rotuloEtapa(etapa: string | null): string {
+  const limpo = etapa?.trim();
+  return limpo || 'Sem etapa';
+}
+
+function rotuloResponsavel(responsavel: string | null): string {
+  const limpo = responsavel?.trim();
+  if (!limpo) return 'Sem responsável';
+  if (ehSetor(limpo)) return nomeProprio(limpo);
+  return limpo;
+}
+
+function agruparFatias(rotulos: string[]): FatiaOtimizaRelatorio[] {
+  const mapa = new Map<string, FatiaOtimizaRelatorio>();
+  for (const rotulo of rotulos) {
+    const chave = rotulo.toLocaleLowerCase('pt-BR');
+    const atual = mapa.get(chave);
+    if (atual) atual.quantidade += 1;
+    else mapa.set(chave, { rotulo, quantidade: 1 });
+  }
+  return [...mapa.values()].sort(
+    (a, b) => b.quantidade - a.quantidade || a.rotulo.localeCompare(b.rotulo, 'pt-BR'),
+  );
+}
+
+/** Cada solicitação em aberto entra uma vez, mesmo que apareça em mais de uma nota. */
+export function montarResumoOtimiza(linhas: LinhaDestinada[]): ResumoOtimizaRelatorio {
+  const porNumero = new Map<number, { etapa: string | null; responsavel: string | null }>();
+  for (const linha of linhas) {
+    for (const chamado of linha.chamados) {
+      if (!chamadoAberto(chamado.status)) continue;
+      const atual = porNumero.get(chamado.numero);
+      if (!atual) {
+        porNumero.set(chamado.numero, { etapa: chamado.etapa, responsavel: chamado.responsavel });
+        continue;
+      }
+      if (!atual.etapa && chamado.etapa) atual.etapa = chamado.etapa;
+      if (!atual.responsavel && chamado.responsavel) atual.responsavel = chamado.responsavel;
+    }
+  }
+  const itens = [...porNumero.values()];
+  return {
+    total: itens.length,
+    porEtapa: agruparFatias(itens.map((item) => rotuloEtapa(item.etapa))),
+    porResponsavel: agruparFatias(itens.map((item) => rotuloResponsavel(item.responsavel))),
+  };
+}
+
+function textoParticipacao(quantidade: number, total: number): string {
+  if (total <= 0) return '—';
+  const percentual = (quantidade / total) * 100;
+  const texto = percentual.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  return `${texto}%`;
+}
+
+function fraseTotalOtimiza(total: number): string {
+  if (total === 1) return 'solicitação pendente no período';
+  return 'solicitações pendentes no período';
+}
+
 /** Três pendências do período: material na empresa, material a caminho com Otimiza aberto, e sem documento. */
 export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPendenciaRelatorio[] {
   const naEmpresa: LinhaPendenciaRelatorio[] = [];
@@ -178,6 +249,7 @@ function desenharCabecalho(
   dataInicio: string,
   dataFim: string,
   agora: string,
+  titulo: string,
 ): number {
   const margem = 12;
   const largura = doc.internal.pageSize.getWidth();
@@ -187,7 +259,7 @@ function desenharCabecalho(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(...NAVY);
-  doc.text('Relatório de pendências geral', textoX, topo + 6.5);
+  doc.text(titulo, textoX, topo + 6.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.setTextColor(...GRADE);
@@ -206,7 +278,7 @@ function desenharCabecalho(
   return linhaY + 7;
 }
 
-function desenharContinuacao(doc: jsPDF, logo: string | null): void {
+function desenharContinuacao(doc: jsPDF, logo: string | null, titulo: string): void {
   const margem = 12;
   const largura = doc.internal.pageSize.getWidth();
   const alturaLogo = 9;
@@ -216,16 +288,55 @@ function desenharContinuacao(doc: jsPDF, logo: string | null): void {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...NAVY);
-  doc.text('Relatório de pendências geral', textoX, 11);
+  doc.text(titulo, textoX, 11);
   doc.setDrawColor(...OURO);
   doc.setLineWidth(0.9);
   doc.line(margem, 16, largura - margem, 16);
+}
+
+const TITULO_PENDENCIAS = 'Relatório de pendências geral';
+const TITULO_OTIMIZA = 'Relatório Otimiza';
+
+function desenharFaixa(doc: jsPDF, margem: number, y: number, largura: number, titulo: string, detalhe: string): number {
+  const faixaH = 11;
+  doc.setFillColor(...FAIXA);
+  doc.rect(margem, y, largura, faixaH, 'F');
+  doc.setFillColor(...OURO);
+  doc.rect(margem, y, 1.8, faixaH, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...NAVY);
+  doc.text(titulo, margem + 5, y + 4.6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...GRADE);
+  doc.text(detalhe, margem + 5, y + 9);
+  return y + faixaH + 2;
+}
+
+function desenharTotalOtimiza(doc: jsPDF, margem: number, y: number, largura: number, total: number): number {
+  const alturaFaixa = 20;
+  doc.setFillColor(...NAVY);
+  doc.rect(margem, y, largura, alturaFaixa, 'F');
+  doc.setFillColor(...OURO);
+  doc.rect(margem, y, 2.2, alturaFaixa, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.setTextColor(...BRANCO);
+  const numero = String(total);
+  doc.text(numero, margem + 8, y + 13);
+  const fraseX = margem + 8 + doc.getTextWidth(numero) + 4;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(12);
+  doc.text(fraseTotalOtimiza(total), fraseX, y + 12);
+  return y + alturaFaixa + 4;
 }
 
 function montarPdf(
   dataInicio: string,
   dataFim: string,
   blocos: BlocoPendenciaRelatorio[],
+  resumoOtimiza: ResumoOtimizaRelatorio,
   logo: string | null,
 ): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -238,15 +349,17 @@ function montarPdf(
     minute: '2-digit',
   });
   const paginasComTopo = new Set<number>([1]);
-  let y = desenharCabecalho(doc, logo, dataInicio, dataFim, agora);
+  let tituloContinuacao = TITULO_PENDENCIAS;
+  const temLinhas = blocos.some((bloco) => bloco.linhas.length > 0);
+  let y = temLinhas ? desenharCabecalho(doc, logo, dataInicio, dataFim, agora, TITULO_PENDENCIAS) : 0;
   const altura = doc.internal.pageSize.getHeight();
   const largura = doc.internal.pageSize.getWidth();
   const larguraUtil = largura - margem * 2;
 
-  for (const bloco of blocos) {
+  if (temLinhas) for (const bloco of blocos) {
     if (y > altura - 32) {
       doc.addPage();
-      desenharContinuacao(doc, logo);
+      desenharContinuacao(doc, logo, tituloContinuacao);
       paginasComTopo.add(doc.getCurrentPageInfo().pageNumber);
       y = 21;
     }
@@ -334,21 +447,132 @@ function montarPdf(
         const pagina = doc.getCurrentPageInfo().pageNumber;
         if (paginasComTopo.has(pagina)) return;
         paginasComTopo.add(pagina);
-        desenharContinuacao(doc, logo);
+        desenharContinuacao(doc, logo, tituloContinuacao);
       },
     });
     const fim = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
     y = fim + 8;
   }
 
-  const total = doc.getNumberOfPages();
-  for (let pagina = 1; pagina <= total; pagina += 1) {
+  if (temLinhas) doc.addPage();
+  tituloContinuacao = TITULO_OTIMIZA;
+  const primeiraPaginaOtimiza = doc.getCurrentPageInfo().pageNumber;
+  paginasComTopo.add(primeiraPaginaOtimiza);
+  y = desenharCabecalho(doc, logo, dataInicio, dataFim, agora, TITULO_OTIMIZA);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...GRADE);
+  doc.text('Cada solicitação em aberto conta uma vez, mesmo quando aparece em mais de uma nota.', margem, y);
+  y += 5;
+  y = desenharTotalOtimiza(doc, margem, y, larguraUtil, resumoOtimiza.total);
+
+  const distribuicoes: Array<{ titulo: string; detalhe: string; coluna: string; fatias: FatiaOtimizaRelatorio[] }> = [
+    {
+      titulo: 'Distribuição por etapa',
+      detalhe: 'Onde a solicitação pendente está agora',
+      coluna: 'Etapa',
+      fatias: resumoOtimiza.porEtapa,
+    },
+    {
+      titulo: 'Distribuição por responsável',
+      detalhe: 'Quem está com a solicitação pendente',
+      coluna: 'Responsável',
+      fatias: resumoOtimiza.porResponsavel,
+    },
+  ];
+
+  if (y > altura - 48) {
+    doc.addPage();
+    desenharContinuacao(doc, logo, TITULO_OTIMIZA);
+    paginasComTopo.add(doc.getCurrentPageInfo().pageNumber);
+    y = 21;
+  }
+  const intervalo = 8;
+  const larguraColuna = (larguraUtil - intervalo) / 2;
+  distribuicoes.forEach((distribuicao, indice) => {
+    const x = margem + indice * (larguraColuna + intervalo);
+    const quantidade = distribuicao.fatias.reduce((soma, fatia) => soma + fatia.quantidade, 0);
+    const resumoFaixa = quantidade === 0 ? 'Nenhuma' : quantidade === 1 ? '1 solicitação' : `${quantidade} solicitações`;
+    desenharFaixa(doc, x, y, larguraColuna, distribuicao.titulo, `${distribuicao.detalhe} · ${resumoFaixa}`);
+  });
+  const faixaH = 11;
+  y += faixaH + 2;
+  const inicioTabelas = y;
+  for (const [indice, distribuicao] of distribuicoes.entries()) {
+    if (distribuicao.fatias.length === 0) continue;
+    const x = margem + indice * (larguraColuna + intervalo);
+    autoTable(doc, {
+      startY: inicioTabelas,
+      margin: { left: x, right: largura - x - larguraColuna, top: 20, bottom: 14 },
+      tableWidth: larguraColuna,
+      theme: 'grid',
+      showFoot: 'lastPage',
+      head: [[distribuicao.coluna, 'Quantidade', 'Participação']],
+      body: distribuicao.fatias.map((fatia) => [
+        fatia.rotulo,
+        String(fatia.quantidade),
+        textoParticipacao(fatia.quantidade, resumoOtimiza.total),
+      ]),
+      foot: [['Total', String(resumoOtimiza.total), textoParticipacao(resumoOtimiza.total, resumoOtimiza.total)]],
+      styles: {
+        font: 'helvetica',
+        fontSize: 10,
+        cellPadding: 2.2,
+        textColor: TINTA,
+        lineColor: GRADE,
+        lineWidth: 0.28,
+        overflow: 'linebreak',
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: NAVY,
+        textColor: BRANCO,
+        fontStyle: 'bold',
+        fontSize: 10,
+        halign: 'center',
+        valign: 'middle',
+        lineColor: OURO,
+        lineWidth: 0.3,
+      },
+      footStyles: {
+        fillColor: FAIXA,
+        textColor: NAVY,
+        fontStyle: 'bold',
+        fontSize: 10,
+        lineColor: GRADE,
+        lineWidth: 0.28,
+      },
+      alternateRowStyles: { fillColor: ZEBRADO },
+      columnStyles: {
+        0: { cellWidth: larguraColuna - 68 },
+        1: { cellWidth: 32, halign: 'center', fontStyle: 'bold' },
+        2: { cellWidth: 36, halign: 'center' },
+      },
+      didParseCell: (data) => {
+        if (data.section === 'head' || data.section === 'foot') {
+          data.cell.styles.halign = data.column.index === 0 ? 'left' : 'center';
+          data.cell.styles.valign = 'middle';
+        }
+      },
+      didDrawPage: () => {
+        const pagina = doc.getCurrentPageInfo().pageNumber;
+        if (paginasComTopo.has(pagina)) return;
+        paginasComTopo.add(pagina);
+        desenharContinuacao(doc, logo, tituloContinuacao);
+      },
+    });
+  }
+
+  const totalPaginas = doc.getNumberOfPages();
+  for (let pagina = 1; pagina <= totalPaginas; pagina += 1) {
     doc.setPage(pagina);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...GRADE);
-    doc.text('SÓ AÇO · Relatório de pendências geral', margem, altura - 6);
-    doc.text(`${pagina} / ${total}`, largura - margem, altura - 6, { align: 'right' });
+    const nome =
+      pagina >= primeiraPaginaOtimiza ? 'SÓ AÇO · Relatório Otimiza' : 'SÓ AÇO · Relatório de pendências geral';
+    doc.text(nome, margem, altura - 6);
+    doc.text(`${pagina} / ${totalPaginas}`, largura - margem, altura - 6, { align: 'right' });
   }
   return doc;
 }
@@ -360,9 +584,10 @@ export async function imprimirPendenciasDestinadas(params: {
   linhas: LinhaDestinada[];
 }): Promise<'aberto' | 'baixado' | 'vazio'> {
   const blocos = montarBlocosPendenciasGerais(params.linhas);
-  if (blocos.every((bloco) => bloco.linhas.length === 0)) return 'vazio';
+  const resumoOtimiza = montarResumoOtimiza(params.linhas);
+  if (blocos.every((bloco) => bloco.linhas.length === 0) && resumoOtimiza.total === 0) return 'vazio';
   const logo = await imageUrlToDataUrl(LOGO_URL);
-  const doc = montarPdf(params.dataInicio, params.dataFim, blocos, logo);
+  const doc = montarPdf(params.dataInicio, params.dataFim, blocos, resumoOtimiza, logo);
   const blob = doc.output('blob');
   const url = URL.createObjectURL(blob);
   const janela = window.open(url, '_blank', 'noopener,noreferrer');
