@@ -1863,6 +1863,10 @@ export type DoubleCheckInComparativoLinha = {
   pagamentoXmlPendente?: boolean;
   /** Item da nota ainda sem pedido de compra. Não compara NF × PC e impede fechar o documento. */
   semVinculoPedido?: boolean;
+  /** Item sem PC já coberto por devolução de compra — informativo; não bloqueia. */
+  desconsideradoPorDevolucao?: boolean;
+  /** Número do documento de devolução mais recente ligado ao item. */
+  numeroDocumentoDevolucao?: string | null;
   /** Total da NF no XML. */
   valorNfXml?: number | null;
   /** Forma de pagamento lançada quando há boleto a vencer. */

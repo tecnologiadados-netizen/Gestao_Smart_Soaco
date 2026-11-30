@@ -21,4 +21,14 @@ describe('contarItensSemVinculoPedido', () => {
   it('trata linha antiga, sem a marca, como vinculada', () => {
     expect(contarItensSemVinculoPedido([{}, { semVinculoPedido: true }])).toBe(1);
   });
+
+  it('ignora item sem pedido já coberto por devolução de compra', () => {
+    expect(
+      contarItensSemVinculoPedido([
+        { semVinculoPedido: false },
+        { semVinculoPedido: true, desconsideradoPorDevolucao: true },
+        { semVinculoPedido: true },
+      ])
+    ).toBe(1);
+  });
 });
