@@ -38,7 +38,7 @@ describe('classificarNaturezaDivergencia', () => {
     ).toMatch(/dentro do limiar de 5%/i);
   });
 
-  it('considera preço menor na NF como benigno e preço maior como real', () => {
+  it('em unidade, preço menor é benigno e preço maior é benigno até 10%', () => {
     expect(
       classificarNaturezaDivergencia({
         linha: { valorUnitarioNF: 6.06, valorUnitarioPC: 6.16 },
@@ -47,10 +47,28 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
     expect(
       classificarNaturezaDivergencia({
-        linha: { valorUnitarioNF: 6.17, valorUnitarioPC: 6.16 },
+        linha: { valorUnitarioNF: 32.66, valorUnitarioPC: 32.05 },
+        campo: 'valor_unitario',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { valorUnitarioNF: 110, valorUnitarioPC: 100 },
+        campo: 'valor_unitario',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { valorUnitarioNF: 110.01, valorUnitarioPC: 100 },
         campo: 'valor_unitario',
       })
     ).toBe('real');
+    expect(
+      observacaoNaturezaDivergencia({
+        linha: { valorUnitarioNF: 32.66, valorUnitarioPC: 32.05 },
+        campo: 'valor_unitario',
+      })
+    ).toMatch(/dentro do limiar de 10%/i);
   });
 
   it('com unitário maior na NF, totais dos vínculos iguais tornam benigna', () => {
@@ -228,6 +246,65 @@ describe('classificarNaturezaDivergencia', () => {
     expect(
       classificarNaturezaDivergencia({
         linha: { prazosDiasNF: [24, 60], prazosDiasPC: [30, 60] },
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('real');
+    expect(
+      observacaoNaturezaDivergencia({
+        linha: { prazosDiasNF: [25], prazosDiasPC: [30] },
+        campo: 'condicao_pagamento',
+      })
+    ).toMatch(/5 dias antes/i);
+    expect(
+      observacaoNaturezaDivergencia({
+        linha: { prazosDiasNF: [35], prazosDiasPC: [30] },
+        campo: 'condicao_pagamento',
+      })
+    ).toBeNull();
+  });
+
+  it('compara o vencimento com o pedido, não o prazo a partir de bases diferentes', () => {
+    expect(
+      classificarNaturezaDivergencia({
+        linha: {
+          dataBaseParcelasNF: '2026-12-01',
+          dataBaseParcelasPC: '2026-11-01',
+          prazosDiasNF: [19],
+          prazosDiasPC: [51],
+          parcelasNF: [{ dias: 19, dataBase: '2026-12-01', dataVencimento: '2026-12-20' }],
+          parcelasPC: [{ dias: 51, dataBase: '2026-11-01', dataVencimento: '2026-12-22' }],
+        },
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: {
+          dataBaseParcelasNF: '2026-10-01',
+          dataBaseParcelasPC: '2026-11-20',
+          prazosDiasNF: [61],
+          prazosDiasPC: [20],
+          parcelasNF: [{ dias: 61, dataBase: '2026-10-01', dataVencimento: '2026-12-01' }],
+          parcelasPC: [{ dias: 20, dataBase: '2026-11-20', dataVencimento: '2026-12-10' }],
+        },
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('real');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: {
+          parcelasNF: [{ dias: 16, dataBase: '2026-12-01', dataVencimento: '2026-12-17' }],
+          parcelasPC: [{ dias: 51, dataBase: '2026-11-01', dataVencimento: '2026-12-22' }],
+        },
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: {
+          parcelasNF: [{ dias: 15, dataBase: '2026-12-01', dataVencimento: '2026-12-16' }],
+          parcelasPC: [{ dias: 51, dataBase: '2026-11-01', dataVencimento: '2026-12-22' }],
+        },
         campo: 'condicao_pagamento',
       })
     ).toBe('real');

@@ -594,7 +594,7 @@ export default function DoubleCheckInComparativoPcTab({
     return { totalNF, totalPC, descontoNF, descontoPC, totaisIguais };
   }, [linhas]);
 
-  /** Só quando o unitário da NF é maior: aí os totais decidem benigna vs real. */
+  /** Só quando o unitário da NF é maior: totais ou o limiar decidem benigna vs real. */
   const mostraAjudaUnitarioTotais = useMemo(
     () =>
       linhas.some(
@@ -1723,7 +1723,10 @@ export default function DoubleCheckInComparativoPcTab({
                 </li>
                 <li>
                   Se o unitário da NF for maior e o{' '}
-                  <strong className="font-semibold text-slate-700 dark:text-slate-200">líquido dos produtos não fechar</strong> →{' '}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-200">líquido dos produtos não fechar</strong>,
+                  a diferença de até 10% do preço do pedido fica{' '}
+                  <strong className="font-semibold text-emerald-700 dark:text-emerald-300">benigna</strong>{' '}
+                  em unidade, peça e demais medidas que não são peso. No peso, o limite é 5%. Acima disso →{' '}
                   <strong className="font-semibold text-rose-700 dark:text-rose-300">real</strong>.
                 </li>
               </ul>
