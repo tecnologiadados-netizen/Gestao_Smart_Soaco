@@ -91,7 +91,9 @@ function motivoPendencia(
     if (ehSetor(responsavel)) return `Resta retorno do ${nomeProprio(responsavel)}`;
     return `Resta retorno de ${nomeProprio(responsavel.split(/\s+/)[0] ?? responsavel)}`;
   }
-  if (chamado && otimizaEncerrado(chamado) && linha.etapa === 'double_check_otimiza') {
+  const otimizaJaEncerrou =
+    linha.etapa === 'double_check_otimiza' && linha.chamados.some((item) => otimizaEncerrado(item));
+  if (otimizaJaEncerrou && (!chamado || otimizaEncerrado(chamado))) {
     return 'Pendente Double Check e\nefet. entrada';
   }
   return MOTIVO[linha.etapa] ?? linha.etapa;
@@ -144,7 +146,7 @@ function porAtraso(a: ChamadoNota, b: ChamadoNota): number {
   return (b.atrasoDias ?? -1) - (a.atrasoDias ?? -1);
 }
 
-/** Uma linha só: a pendência de hoje e, em seguida, o reconhecimento que não conta nesta nota. */
+/** Uma linha só para a NF: os chamados que valem e, abaixo, o reconhecimento que não conta nesta nota. */
 function linhaComReconhecimento(
   linha: LinhaDestinada,
   chamados: ChamadoNota[],
@@ -177,7 +179,7 @@ function linhaComReconhecimento(
     responsavel: juntar(acima.responsavel, abaixo?.responsavel),
     atraso: juntar(acima.atraso, abaixo?.atraso),
     atrasoDias: principal?.atrasoDias ?? null,
-    destaque: true,
+    destaque: historicos.length > 0,
   };
 }
 
@@ -185,10 +187,14 @@ function linhasDaNota(
   linha: LinhaDestinada,
   chamados: Array<ChamadoNota | null>,
 ): LinhaPendenciaRelatorio[] {
-  const reais = chamados.filter((chamado): chamado is ChamadoNota => chamado != null);
+  const reais = chamados.filter(
+    (chamado): chamado is ChamadoNota => chamado != null && chamadoAberto(chamado.status),
+  );
   if (reais.length === 0) return [linhaRelatorio(linha, null)];
   const historicos = reais.filter((chamado) => reconhecimentoJaCumprido(linha, chamado));
-  if (historicos.length === 0) return reais.map((chamado) => linhaRelatorio(linha, chamado));
+  const atuais = reais.filter((chamado) => !historicos.includes(chamado));
+  if (atuais.length === 0) return [linhaRelatorio(linha, null)];
+  if (atuais.length === 1 && historicos.length === 0) return [linhaRelatorio(linha, atuais[0])];
   return [linhaComReconhecimento(linha, reais, historicos)];
 }
 
@@ -203,6 +209,30 @@ function ordenar(linhas: LinhaPendenciaRelatorio[]): LinhaPendenciaRelatorio[] {
 
 function notasDe(linhas: LinhaPendenciaRelatorio[]): number {
   return new Set(linhas.map((linha) => linha.nf)).size;
+}
+
+/** Texto da coluna “Por que está parado”, numa linha só. */
+export function chaveMotivoRelatorio(motivo: string): string {
+  return motivo.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export type OpcaoMotivoRelatorio = {
+  chave: string;
+  quantidade: number;
+};
+
+/** Opções que o relatório teria nessa coluna, com a quantidade de linhas de cada uma. */
+export function opcoesMotivoRelatorio(linhas: LinhaDestinada[]): OpcaoMotivoRelatorio[] {
+  const mapa = new Map<string, number>();
+  for (const bloco of montarBlocosPendenciasGerais(linhas)) {
+    for (const linha of bloco.linhas) {
+      const chave = chaveMotivoRelatorio(linha.motivo);
+      mapa.set(chave, (mapa.get(chave) ?? 0) + 1);
+    }
+  }
+  return [...mapa.entries()]
+    .map(([chave, quantidade]) => ({ chave, quantidade }))
+    .sort((a, b) => a.chave.localeCompare(b.chave, 'pt-BR'));
 }
 
 export type FatiaOtimizaRelatorio = {
@@ -284,16 +314,16 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
 
   for (const linha of linhas) {
     const abertos = linha.chamados.filter((chamado) => chamadoAberto(chamado.status));
+    const queContam = abertos.filter((chamado) => !reconhecimentoJaCumprido(linha, chamado));
     if (ETAPAS_PRE_ENTRADA.has(linha.etapa) && linha.materialPreEntrada === 'disponivel') {
-      const chamados = linha.chamados.length > 0 ? linha.chamados : [null];
-      naEmpresa.push(...linhasDaNota(linha, chamados));
+      naEmpresa.push(...linhasDaNota(linha, abertos.length > 0 ? abertos : [null]));
       continue;
     }
-    if (ETAPAS_PRE_ENTRADA.has(linha.etapa) && linha.materialPreEntrada !== 'disponivel' && abertos.length > 0) {
+    if (ETAPAS_PRE_ENTRADA.has(linha.etapa) && linha.materialPreEntrada !== 'disponivel' && queContam.length > 0) {
       aCaminho.push(...linhasDaNota(linha, abertos));
       continue;
     }
-    if (linha.etapa === 'sem_documento' && abertos.length > 0) {
+    if (linha.etapa === 'sem_documento' && queContam.length > 0) {
       semDocumento.push(...linhasDaNota(linha, abertos));
     }
   }
@@ -687,9 +717,18 @@ export async function imprimirPendenciasDestinadas(params: {
   dataInicio: string;
   dataFim: string;
   linhas: LinhaDestinada[];
+  /** Valores da coluna “Por que está parado”. Sem a lista, o relatório traz todas. */
+  motivos?: string[];
 }): Promise<'aberto' | 'baixado' | 'vazio'> {
-  const blocos = montarBlocosPendenciasGerais(params.linhas);
-  const resumoOtimiza = montarResumoOtimiza(params.linhas);
+  const escolhidos = params.motivos ? new Set(params.motivos) : null;
+  const blocos = montarBlocosPendenciasGerais(params.linhas).map((bloco) =>
+    escolhidos
+      ? { ...bloco, linhas: bloco.linhas.filter((linha) => escolhidos.has(chaveMotivoRelatorio(linha.motivo))) }
+      : bloco,
+  );
+  const nfs = new Set(blocos.flatMap((bloco) => bloco.linhas.map((linha) => linha.nf)));
+  const linhasResumo = escolhidos ? params.linhas.filter((linha) => nfs.has(linha.numero)) : params.linhas;
+  const resumoOtimiza = montarResumoOtimiza(linhasResumo);
   if (blocos.every((bloco) => bloco.linhas.length === 0) && resumoOtimiza.total === 0) return 'vazio';
   const logo = await imageUrlToDataUrl(LOGO_URL);
   const doc = montarPdf(params.dataInicio, params.dataFim, blocos, resumoOtimiza, logo);

@@ -320,11 +320,36 @@ export function chamadoEmAndamento(chamado: ChamadoDestinada): boolean {
   return chamado.status === 'in_progress' || chamado.status == null;
 }
 
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Reconhecimento é a etapa de achar a NF. Com o documento já ligado ao pedido,
+ * esse chamado deixa de segurar a nota em Pendente Double Check e Otimiza.
+ */
+export function reconhecimentoJaCumpridoDestinada(params: {
+  idDocumento: number | null;
+  temPedido: boolean;
+  chamado: ChamadoDestinada;
+}): boolean {
+  if (!params.temPedido || params.idDocumento == null || params.idDocumento <= 0) return false;
+  if (!chamadoEmAndamento(params.chamado)) return false;
+  return semAcento(params.chamado.etapa ?? '').toLocaleLowerCase('pt-BR').includes('reconhecimento');
+}
+
+function chamadoPendenteDeEntrada(
+  chamado: ChamadoDestinada,
+  ctx: { idDocumento: number | null; temPedido: boolean },
+): boolean {
+  return chamadoEmAndamento(chamado) && !reconhecimentoJaCumpridoDestinada({ ...ctx, chamado });
+}
+
 /**
  * Etapa da grade. Pré-entrada ainda sem a Mesa olha a conferência e o chamado em andamento.
- * Chamado aberto significa que o Double Check e o Otimiza seguem pendentes, mesmo com
- * conferência já gravada. Material a caminho só quando a conferência está vigente e
- * não há chamado em andamento. Sem chamado e sem conferência, falta só o Double Check.
+ * Chamado aberto de análise mantém Pendente Double Check e Otimiza, mesmo com a conferência
+ * já gravada. Reconhecimento já cumprido não conta. Com a conferência vigente e sem outro
+ * chamado, a nota aguarda o material. Sem chamado e sem conferência, falta só o Double Check.
  */
 export function etapaNotaDestinada(params: {
   idDocumento: number | null;
@@ -332,6 +357,7 @@ export function etapaNotaDestinada(params: {
   conferencia: ConferenciaDoubleCheckDestinada;
   fisica: ConferenciaFisicaDestinada;
   manifestacao: number | null;
+  temPedido?: boolean;
   chamados: ChamadoDestinada[];
 }): EtapaDestinada {
   if (params.efetivado) return 'efetivado';
@@ -340,7 +366,12 @@ export function etapaNotaDestinada(params: {
     if (params.fisica === 'aguardando_movimentacao' || params.fisica === 'finalizada') {
       return 'aguardando_mesa';
     }
-    const otimizaAberto = params.chamados.some(chamadoEmAndamento);
+    const otimizaAberto = params.chamados.some((chamado) =>
+      chamadoPendenteDeEntrada(chamado, {
+        idDocumento: params.idDocumento,
+        temPedido: params.temPedido === true,
+      }),
+    );
     if (
       otimizaAberto &&
       (params.conferencia === 'pendente' || params.conferencia === 'conferida')
@@ -445,6 +476,7 @@ export function montarLinhaDestinada(params: {
       conferencia,
       fisica: params.fisica,
       manifestacao: params.manifestacao,
+      temPedido: pedidos.length > 0,
       chamados,
     }),
     situacao: situacaoNotaDestinada({

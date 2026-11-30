@@ -10,7 +10,12 @@ import {
   type LinhaDestinada,
 } from '../../api/gestaoEntradas';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
-import { imprimirPendenciasDestinadas } from './imprimirPendenciasDestinadas';
+import FiltroRelatorioPendenciasModal from './FiltroRelatorioPendenciasModal';
+import {
+  imprimirPendenciasDestinadas,
+  opcoesMotivoRelatorio,
+  type OpcaoMotivoRelatorio,
+} from './imprimirPendenciasDestinadas';
 
 const panelSurface =
   'rounded-2xl border border-slate-200/80 bg-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.05)] backdrop-blur-sm dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_40px_rgba(0,0,0,0.28)]';
@@ -314,6 +319,8 @@ export default function GestaoEntradasDestinadasPanel() {
   const [filtroMaterial, setFiltroMaterial] = useState<FiltroMaterial | null>(null);
   const [loading, setLoading] = useState(true);
   const [imprimindo, setImprimindo] = useState(false);
+  const [filtroRelatorioAberto, setFiltroRelatorioAberto] = useState(false);
+  const [opcoesRelatorio, setOpcoesRelatorio] = useState<OpcaoMotivoRelatorio[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoImpressao, setAvisoImpressao] = useState<string | null>(null);
   const [dados, setDados] = useState<GradeDestinadas | null>(null);
@@ -442,8 +449,22 @@ export default function GestaoEntradasDestinadasPanel() {
     void carregar(dataInicio, dataFim);
   }
 
-  async function imprimirRelatorio() {
+  function abrirImpressao() {
     if (!dados || dados.linhas.length === 0) return;
+    const opcoes = opcoesMotivoRelatorio(dados.linhas);
+    if (opcoes.length === 0) {
+      setAvisoImpressao('Não há pendências neste período.');
+      setErro(null);
+      return;
+    }
+    setAvisoImpressao(null);
+    setErro(null);
+    setOpcoesRelatorio(opcoes);
+    setFiltroRelatorioAberto(true);
+  }
+
+  async function imprimirRelatorio(motivos: string[]) {
+    if (!dados || dados.linhas.length === 0 || motivos.length === 0) return;
     setImprimindo(true);
     setAvisoImpressao(null);
     setErro(null);
@@ -452,6 +473,7 @@ export default function GestaoEntradasDestinadasPanel() {
         dataInicio: dados.dataInicio,
         dataFim: dados.dataFim,
         linhas: dados.linhas,
+        motivos,
       });
       if (resultado === 'vazio') {
         setAvisoImpressao('Não há pendências neste período.');
@@ -462,6 +484,7 @@ export default function GestaoEntradasDestinadasPanel() {
       setErro(e instanceof Error ? e.message : 'Não foi possível imprimir o relatório.');
     } finally {
       setImprimindo(false);
+      setFiltroRelatorioAberto(false);
     }
   }
 
@@ -514,7 +537,7 @@ export default function GestaoEntradasDestinadasPanel() {
           type="button"
           className={btnSecondary}
           disabled={loading || imprimindo || !dados || dados.linhas.length === 0}
-          onClick={() => void imprimirRelatorio()}
+          onClick={abrirImpressao}
         >
           {imprimindo ? 'Imprimindo…' : 'Imprimir relatório'}
         </button>
@@ -738,6 +761,15 @@ export default function GestaoEntradasDestinadasPanel() {
           />
         ) : null}
       </div>
+      <FiltroRelatorioPendenciasModal
+        aberto={filtroRelatorioAberto}
+        opcoes={opcoesRelatorio}
+        imprimindo={imprimindo}
+        onClose={() => {
+          if (!imprimindo) setFiltroRelatorioAberto(false);
+        }}
+        onImprimir={(motivos) => void imprimirRelatorio(motivos)}
+      />
     </div>
   );
 }

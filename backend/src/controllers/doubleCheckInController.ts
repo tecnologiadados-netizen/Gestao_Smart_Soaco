@@ -1271,7 +1271,8 @@ export async function putDoubleCheckInSolicitacaoOtimizaSemVinculo(
       });
       return;
     }
-    if (linhas.length > 0) {
+    const vinculadas = linhas.filter((linha) => !linha.semVinculoPedido);
+    if (vinculadas.length > 0) {
       res.status(400).json({
         error: 'O documento já possui vínculo com pedido de compra. Vincule o Otimiza à divergência correspondente.',
       });
