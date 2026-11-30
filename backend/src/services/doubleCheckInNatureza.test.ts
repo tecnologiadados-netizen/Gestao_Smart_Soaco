@@ -5,7 +5,7 @@ import {
 } from './doubleCheckInNatureza.js';
 
 describe('classificarNaturezaDivergencia', () => {
-  it('no peso, unitário maior na NF é benigno até 5% e real acima disso', () => {
+  it('no peso, unitário maior na NF é benigno até 2% e real acima disso', () => {
     expect(
       classificarNaturezaDivergencia({
         linha: { entradaPorPeso: true, valorUnitarioNF: 7.1089585, valorUnitarioPC: 7.1015 },
@@ -26,7 +26,13 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
     expect(
       classificarNaturezaDivergencia({
-        linha: { entradaPorPeso: true, valorUnitarioNF: 7.5, valorUnitarioPC: 7.0 },
+        linha: { entradaPorPeso: true, valorUnitarioNF: 7.14, valorUnitarioPC: 7.0 },
+        campo: 'valor_unitario',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { entradaPorPeso: true, valorUnitarioNF: 7.15, valorUnitarioPC: 7.0 },
         campo: 'valor_unitario',
       })
     ).toBe('real');
@@ -35,7 +41,7 @@ describe('classificarNaturezaDivergencia', () => {
         linha: { entradaPorPeso: true, valorUnitarioNF: 7.1089585, valorUnitarioPC: 7.1015 },
         campo: 'valor_unitario',
       })
-    ).toMatch(/dentro do limiar de 5%/i);
+    ).toMatch(/dentro do limiar de 2%/i);
   });
 
   it('em unidade, preço menor é benigno e preço maior é benigno até 10%', () => {

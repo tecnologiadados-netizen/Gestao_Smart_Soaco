@@ -53,7 +53,7 @@ export const OBS_PAGAMENTO_TOLERANCIA_ANTECIPACAO =
 export const LIMIAR_QTDE_PESO_PCT = 10;
 
 /** Acima deste percentual, o unitário por peso (NF > PC) vira divergência real. */
-export const LIMIAR_UNITARIO_PESO_PCT = 5;
+export const LIMIAR_UNITARIO_PESO_PCT = 2;
 
 /** Acima deste percentual, o unitário de unidade, peça e demais medidas (NF > PC) vira divergência real. */
 export const LIMIAR_UNITARIO_UNIDADE_PCT = 10;
@@ -357,7 +357,7 @@ export function observacaoNaturezaDivergencia(params: {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     });
-    return `Diferença de ${texto}% do preço unitário do pedido, dentro do limiar de 5%. O número da solicitação no Otimiza é opcional.`;
+    return `Diferença de ${texto}% do preço unitário do pedido, dentro do limiar de 2%. O número da solicitação no Otimiza é opcional.`;
   }
   if (
     params.campo === 'valor_unitario' &&
@@ -415,7 +415,7 @@ export function classificarNaturezaDivergencia(params: {
   const { linha, campo } = params;
   if (campo === 'valor_unitario') {
     if (linha.entradaPorPeso) {
-      // NF ≤ PC: benigna. NF > PC: benigna até 5%; acima disso, real.
+      // NF ≤ PC: benigna. NF > PC: benigna até 2%; acima disso, real.
       if (!unitarioExatoNfMaior(linha.valorUnitarioNF, linha.valorUnitarioPC)) return 'benigna';
       return unitarioPesoUltrapassaLimiar(linha) ? 'real' : 'benigna';
     }

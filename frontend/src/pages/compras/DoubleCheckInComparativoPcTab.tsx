@@ -1726,7 +1726,7 @@ export default function DoubleCheckInComparativoPcTab({
                   <strong className="font-semibold text-slate-700 dark:text-slate-200">líquido dos produtos não fechar</strong>,
                   a diferença de até 10% do preço do pedido fica{' '}
                   <strong className="font-semibold text-emerald-700 dark:text-emerald-300">benigna</strong>{' '}
-                  em unidade, peça e demais medidas que não são peso. No peso, o limite é 5%. Acima disso →{' '}
+                  em unidade, peça e demais medidas que não são peso. No peso, o limite é 2%. Acima disso →{' '}
                   <strong className="font-semibold text-rose-700 dark:text-rose-300">real</strong>.
                 </li>
               </ul>
