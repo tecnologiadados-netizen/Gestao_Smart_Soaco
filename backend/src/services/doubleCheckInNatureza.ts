@@ -43,6 +43,9 @@ export type LinhaClassificavel = {
 export const OBS_PAGAMENTO_AJUSTE_DIA_UTIL =
   'O Nomus empurrou o vencimento para o próximo dia útil (fim de semana ou feriado). A condição cadastral é a mesma.';
 
+export const OBS_PAGAMENTO_PC_SEM_DATA_BASE =
+  'O pedido de compra não tem a data base preenchida, então os dias do prazo não podem ser calculados. A divergência fica benigna.';
+
 /** Acima deste percentual, a quantidade por peso exige o número da solicitação no Otimiza. */
 export const LIMIAR_QTDE_PESO_PCT = 10;
 
@@ -136,6 +139,20 @@ function vencimentoParcela(
   const dias = Number.isFinite(parcela?.dias) ? Number(parcela?.dias) : diasFallback;
   if (!base || dias == null || !Number.isFinite(dias)) return null;
   return addDaysYmd(base, dias);
+}
+
+/**
+ * Pedido com parcela lançada, mas sem data base.
+ * Sem ela o vencimento não vira prazo em dias (a coluna Dias PC fica vazia).
+ */
+export function pcSemDataBasePreenchida(linha: LinhaClassificavel): boolean {
+  if (ymdValido(linha.dataBaseParcelasPC)) return false;
+  const doPc = (linha.parcelasPC ?? []).filter(
+    (p) => ymdValido(p.dataVencimento) || p.dataBase != null
+  );
+  if (doPc.length === 0) return false;
+  if (doPc.some((p) => ymdValido(p.dataBase))) return false;
+  return linha.dataBaseParcelasPC === null || doPc.some((p) => p.dataBase === null);
 }
 
 function umVencimentoEAjusteDiaUtilDoOutro(a: string, b: string): boolean {
@@ -256,6 +273,7 @@ export function observacaoNaturezaDivergencia(params: {
     return `Totais líquidos dos vínculos iguais (${totalTxt}). Desconto NF ${descNf} · PC ${descPc}. A diferença de unitário vem da forma de aplicar o desconto.`;
   }
   if (params.campo !== 'condicao_pagamento') return null;
+  if (pcSemDataBasePreenchida(params.linha)) return OBS_PAGAMENTO_PC_SEM_DATA_BASE;
   return ehAjusteDiaUtilPagamento(params.linha) ? OBS_PAGAMENTO_AJUSTE_DIA_UTIL : null;
 }
 
@@ -298,6 +316,7 @@ export function classificarNaturezaDivergencia(params: {
   }
 
   if (ehAjusteDiaUtilPagamento(linha)) return 'benigna';
+  if (pcSemDataBasePreenchida(linha)) return 'benigna';
 
   const diasNF = diasPagamento(linha.parcelasNF, linha.prazosDiasNF);
   const diasPC = diasPagamento(linha.parcelasPC, linha.prazosDiasPC);

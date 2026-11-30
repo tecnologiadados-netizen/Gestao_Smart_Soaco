@@ -11,6 +11,7 @@ import { textoContemUnidadePeso } from '../data/doubleCheckInPeso.js';
 import {
   classificarNaturezaDivergencia,
   justificativaIndicaDivergenciaBenigna,
+  type LinhaClassificavel,
   type NaturezaDivergencia,
 } from './doubleCheckInNatureza.js';
 import { DOUBLE_CHECKIN_CONFERENCIA_NF_PC_DESDE } from './doubleCheckInConferenciaPeriodo.js';
@@ -44,20 +45,7 @@ function codigoJustificativa(campo: CampoRelato): string | null {
 }
 
 function classificarCampoRelato(campo: CampoRelato, entradaPorPeso = false): NaturezaDivergencia {
-  const linha: {
-    valorUnitarioNF?: number;
-    valorUnitarioPC?: number;
-    entradaPorPeso?: boolean;
-    valorIpiNF?: number;
-    valorIpiPC?: number;
-    aliquotaIpiNF?: number;
-    aliquotaIpiPC?: number;
-    conferenciaIpi?: 'valor' | 'percentual';
-    qtdeNF?: number;
-    qtdePC?: number;
-    prazosDiasNF?: number[];
-    prazosDiasPC?: number[];
-  } = {};
+  const linha: LinhaClassificavel = {};
 
   if (campo.campo === 'valor_unitario') {
     linha.valorUnitarioNF = parseNumeroPtBr(campo.nf) ?? 1;
@@ -79,7 +67,22 @@ function classificarCampoRelato(campo: CampoRelato, entradaPorPeso = false): Nat
     linha.entradaPorPeso =
       textoContemUnidadePeso(campo.nf) || textoContemUnidadePeso(campo.pc);
   } else {
-    const prazos = campo.tabelaPrazos?.linhas ?? [];
+    const tabela = campo.tabelaPrazos;
+    const prazos = tabela?.linhas ?? [];
+    if (tabela) {
+      linha.dataBaseParcelasNF = tabela.dataBaseNF ?? null;
+      linha.dataBaseParcelasPC = tabela.dataBasePC ?? null;
+      linha.parcelasNF = prazos.map((item) => ({
+        dias: Number.isFinite(item.diasNF) ? item.diasNF : null,
+        dataBase: item.dataBaseNF ?? tabela.dataBaseNF ?? null,
+        dataVencimento: item.vencimentoNF,
+      }));
+      linha.parcelasPC = prazos.map((item) => ({
+        dias: Number.isFinite(item.diasPC) ? item.diasPC : null,
+        dataBase: item.dataBasePC ?? tabela.dataBasePC ?? null,
+        dataVencimento: item.vencimentoPC,
+      }));
+    }
     linha.prazosDiasNF = prazos
       .map((item) => item.diasNF)
       .filter((dias): dias is number => Number.isFinite(dias));

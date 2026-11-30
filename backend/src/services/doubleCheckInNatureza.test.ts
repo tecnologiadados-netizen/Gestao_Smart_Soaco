@@ -252,6 +252,34 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
   });
 
+  it('classifica como benigna quando o pedido de compra não tem data base', () => {
+    const linha = {
+      dataBaseParcelasNF: '2026-11-26',
+      dataBaseParcelasPC: null,
+      prazosDiasNF: [21],
+      prazosDiasPC: [] as number[],
+      parcelasNF: [
+        { dias: 21, dataBase: '2026-11-26', dataVencimento: '2026-12-17' },
+      ],
+      parcelasPC: [{ dias: null, dataBase: null, dataVencimento: '2026-12-26' }],
+    };
+    expect(
+      classificarNaturezaDivergencia({
+        linha,
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('benigna');
+    expect(observacaoNaturezaDivergencia({ linha, campo: 'condicao_pagamento' })).toMatch(
+      /não tem a data base/i
+    );
+    expect(
+      classificarNaturezaDivergencia({
+        linha,
+        campo: 'qtde',
+      })
+    ).toBe('real');
+  });
+
   it('considera benigno quando todas as parcelas da NF vencem após o prazo do PC', () => {
     expect(
       classificarNaturezaDivergencia({

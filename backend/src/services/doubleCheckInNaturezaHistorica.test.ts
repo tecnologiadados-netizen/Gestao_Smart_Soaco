@@ -123,6 +123,37 @@ describe('natureza histórica do Double CheckIn', () => {
     expect(reclassificado.produtos[0]?.campos).toEqual([]);
   });
 
+  it('reclassifica como benigna a divergência quando o PC não tem data base', () => {
+    const reclassificado = reclassificarRelatoHistorico(
+      relato([
+        campo({
+          campo: 'condicao_pagamento',
+          nf: '28 dias (21d)',
+          pc: '30 dias',
+          condicaoPagamentoNF: '28 dias',
+          condicaoPagamentoPC: '30 dias',
+          tabelaPrazos: {
+            dataBaseNF: '2026-11-26',
+            dataBasePC: null,
+            linhas: [
+              {
+                numero: 1,
+                vencimentoNF: '2026-12-17',
+                diasNF: 21,
+                vencimentoPC: '2026-12-26',
+                diasPC: null,
+              },
+            ],
+          },
+        }),
+      ])
+    );
+    expect(reclassificado.totalDivergencias).toBe(1);
+    expect(reclassificado.totalDivergenciasReais).toBe(0);
+    expect(reclassificado.totalDivergenciasBenignas).toBe(1);
+    expect(reclassificado.produtos[0]?.campos[0]?.natureza).toBe('benigna');
+  });
+
   it('reclassifica como benigno o pagamento da NF integralmente posterior ao PC', () => {
     const reclassificado = reclassificarRelatoHistorico(
       relato([
