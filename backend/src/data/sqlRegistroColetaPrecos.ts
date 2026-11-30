@@ -1215,3 +1215,109 @@ export function buildEmpenhoLiquidoBatchSqlPorProduto(
   });
   return materializarBindsEmpenho(montarSelectEmpenhoLiquido(block), { ids, idsPais });
 }
+
+/** Quantidade de proposta injetada no empenho (id de produto + qtde). Valores entram como literais numéricos. */
+export type DemandaSinteticaEmpenhoSql = { idProduto: number; qtde: number };
+
+function sqlListaDemanda(linhas: DemandaSinteticaEmpenhoSql[]): string {
+  const validas = linhas.filter(
+    (l) => Number.isFinite(l.idProduto) && l.idProduto > 0 && Number.isFinite(l.qtde) && l.qtde > 0
+  );
+  if (validas.length === 0) return 'Select 0 As idProduto, 0 As qtde Where 1 = 0';
+  return validas
+    .map((l) => {
+      const id = Math.trunc(l.idProduto);
+      const qtde = Math.round(l.qtde * 1e6) / 1e6;
+      return `Select ${id} As idProduto, ${qtde} As qtde`;
+    })
+    .join(' Union All ');
+}
+
+function sqlJoinDemanda(alias: string, linhas: DemandaSinteticaEmpenhoSql[], onExpr: string): string {
+  return `
+    Left Join (
+      Select idProduto, Sum(qtde) As qtde
+      From (${sqlListaDemanda(linhas)}) ${alias}_src
+      Group By idProduto
+    ) ${alias} On ${alias}.idProduto = ${onExpr}`;
+}
+
+/**
+ * Soma (ou substitui) a demanda da proposta nos blocos `pab` (PA) e `pac` (venda direta do componente).
+ * `substituir` zera o pedido de venda e deixa só a proposta — piso por PA do escopo restrito.
+ */
+function injetarDemandaNoBlocoEmp(
+  block: string,
+  demandas: DemandaSinteticaEmpenhoSql[],
+  substituir: boolean
+): string {
+  if (!block.includes('Coalesce(pab.saldo, 0)') || !block.includes('Coalesce(pac.saldo, 0)')) {
+    throw new Error('[sqlRegistroColetaPrecos] Bloco emp sem pab/pac para a proposta.');
+  }
+  const pabExpr = substituir
+    ? 'Coalesce(sim_pab.qtde, 0)'
+    : '(Coalesce(pab.saldo, 0) + Coalesce(sim_pab.qtde, 0))';
+  const pacExpr = substituir
+    ? 'Coalesce(sim_pac.qtde, 0)'
+    : '(Coalesce(pac.saldo, 0) + Coalesce(sim_pac.qtde, 0))';
+  let out = block.split('Coalesce(pab.saldo, 0)').join(pabExpr);
+  out = out.split('Coalesce(pac.saldo, 0)').join(pacExpr);
+  const anchor = ') ec On ec.id = pq.idprodutopai';
+  if (!out.includes(anchor)) {
+    throw new Error('[sqlRegistroColetaPrecos] Falha ao inserir demanda da proposta no empenho.');
+  }
+  const joins =
+    sqlJoinDemanda('sim_pab', demandas, 'pq.idprodutopai') +
+    sqlJoinDemanda('sim_pac', demandas, 'pq.idProdutoComponente');
+  return out.replace(anchor, `${anchor}${joins}`);
+}
+
+function blocoEmpenhoGlobalFiltrado(considerarRequisicoes: boolean): string {
+  let block = buildEmpJoinSqlConsultaEstoque(considerarRequisicoes);
+  block = replaceEmpenhoOuFalhar(
+    block,
+    /Group By pq\.idProdutoComponente\) emp On emp\.idprod = p\.id/,
+    `    And pq.idProdutoComponente In (${TOKEN_EMPENHO_IDS})
+  Group By pq.idProdutoComponente) emp On emp.idprod = p.id`,
+    'filtro de componentes no join emp (simulador)'
+  );
+  block = replaceEmpenhoOuFalhar(
+    block,
+    /  From itempedido ip\r?\n    Left Join produto p On p\.id = ip\.idProduto\r?\n    left join pedido pd on pd\.id = ip\.idPedido\r?\n  Where ip\.status In \(2, 3\)([\s\S]*?)\r?\n  Group By p\.id\) empd On empd\.idprod = p\.id/,
+    `  From itempedido ip
+    Left Join produto p On p.id = ip.idProduto
+    left join pedido pd on pd.id = ip.idPedido
+  Where ip.status In (2, 3)$1
+    And p.id In (${TOKEN_EMPENHO_IDS})
+  Group By p.id) empd On empd.idprod = p.id`,
+    'filtro de produtos no join empd (simulador)'
+  );
+  return block;
+}
+
+/**
+ * Empenho líquido dos componentes no Simulador de Propostas.
+ * `substituirPedidos`: só a proposta, com piso por PA. Caso contrário, pedidos do sistema + proposta (piso global).
+ */
+export function buildEmpenhoLiquidoSimuladorComponentes(
+  considerarRequisicoes: boolean,
+  ids: number[],
+  opts: { substituirPedidos: boolean; demandas: DemandaSinteticaEmpenhoSql[] }
+): SqlComParams {
+  const blockBase = opts.substituirPedidos
+    ? buildBlocoEmpenhoConsultaEstoque(considerarRequisicoes, {})
+    : blocoEmpenhoGlobalFiltrado(considerarRequisicoes);
+  const block = injetarDemandaNoBlocoEmp(blockBase, opts.demandas, opts.substituirPedidos);
+  let sql = montarSelectEmpenhoLiquido(block);
+  const fallback = opts.substituirPedidos
+    ? 'Case When emp.idprod Is Null Then Coalesce(sim_outer.qtde, 0) Else 0 End'
+    : 'Case When emp.idprod Is Null Then Coalesce(empd.saldo, 0) + Coalesce(sim_outer.qtde, 0) Else 0 End';
+  const alvoFallback = 'Case When emp.idprod Is Null Then Coalesce(empd.saldo, 0) Else 0 End';
+  if (!sql.includes(alvoFallback)) {
+    throw new Error('[sqlRegistroColetaPrecos] Falha ao montar SQL de empenho: fallback de venda direta do simulador.');
+  }
+  sql = sql.replace(alvoFallback, fallback);
+  const joinOuter = sqlJoinDemanda('sim_outer', opts.demandas, 'p.id');
+  sql = sql.replace('From produto p\n', `From produto p\n${joinOuter}\n`);
+  return materializarBindsEmpenho(sql, { ids });
+}

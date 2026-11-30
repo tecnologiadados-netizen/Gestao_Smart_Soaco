@@ -312,6 +312,8 @@ export default function EmpenhoLiquidoPainel({
                         className={
                           chegada
                             ? 'border-b border-emerald-200 bg-emerald-50/80 dark:border-emerald-900 dark:bg-emerald-950/40'
+                            : l.rota === 'Proposta'
+                              ? 'border-b border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40'
                             : l.ruptura
                               ? `border-b ${RUPTURA_ROW_CLASS}`
                               : 'border-b border-slate-100 dark:border-slate-700'
@@ -350,7 +352,14 @@ export default function EmpenhoLiquidoPainel({
                     );
                   })
                 : linhasExibir.map((l, i) => (
-                    <tr key={`${l.pedido}-${i}`} className="border-b border-slate-100 dark:border-slate-700">
+                    <tr
+                      key={`${l.pedido}-${i}`}
+                      className={
+                        l.rota === 'Proposta'
+                          ? 'border-b border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40'
+                          : 'border-b border-slate-100 dark:border-slate-700'
+                      }
+                    >
                       <td className="py-1.5 pr-2 font-mono">{l.pedido || '—'}</td>
                       <td className="py-1.5 pr-2 tabular-nums">{fmtData(l.dataEntrega)}</td>
                       {!compacto && (

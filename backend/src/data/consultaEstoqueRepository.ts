@@ -705,7 +705,7 @@ async function mapChunksParallel<T>(
 /**
  * Empenho líquido em lote (mesma regra do Ressup/Coletas: abate PA pronto setores 5/24).
  */
-async function consultarEmpenhoLiquidoPorIds(
+export async function consultarEmpenhoLiquidoPorIds(
   ids: number[],
   considerarRequisicoes: boolean,
   opts?: {

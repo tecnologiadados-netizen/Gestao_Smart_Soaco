@@ -19,6 +19,12 @@ import {
   postConsultarEstoque,
   postProdutoFiltroTemBom,
 } from '../controllers/consultaEstoqueController.js';
+import {
+  getBuscarPropostasSimulador,
+  postConsultarSimuladorPropostas,
+  postContarSimuladorPropostas,
+  postEmpenhoSimuladorPropostas,
+} from '../controllers/simuladorPropostasController.js';
 import { postPainelCoberturaEstoque, getFamiliasCoberturaEstoque } from '../controllers/coberturaEstoqueController.js';
 import {
   getRegrasDataEntrega,
@@ -153,6 +159,27 @@ router.post(
   podeConsultaEstoque,
   async503(postProdutoFiltroTemBom)
 );
+router.get(
+  '/simulador-propostas/buscar',
+  podeConsultaEstoque,
+  async503(getBuscarPropostasSimulador)
+);
+router.post(
+  '/simulador-propostas/contar',
+  podeConsultaEstoque,
+  async503(postContarSimuladorPropostas)
+);
+router.post(
+  '/simulador-propostas/consultar',
+  podeConsultaEstoque,
+  async503(postConsultarSimuladorPropostas)
+);
+router.post(
+  '/simulador-propostas/empenho',
+  podeConsultaEstoque,
+  async503(postEmpenhoSimuladorPropostas)
+);
+
 router.post('/consulta-estoque/contar', podeConsultaEstoque, async503(postContarConsultaEstoque));
 router.post('/consulta-estoque/consultar', podeConsultaEstoque, async503(postConsultarEstoque));
 router.post('/cobertura-estoque/painel', podeCoberturaEstoque, async503(postPainelCoberturaEstoque));
