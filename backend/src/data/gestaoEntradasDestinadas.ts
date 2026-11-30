@@ -5,6 +5,7 @@
  */
 
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
+import { palavraConsultavelNoOtimiza } from './otimizaLookupChamado.js';
 import {
   ehTipoPreEntrada,
   materialPreEntradaDeTipo,
@@ -189,7 +190,7 @@ export function palavrasDaNota(numeroNf: string | null, numerosDocumento: Array<
   const vistos = new Set<string>();
   for (const bruto of [numeroNf, ...numerosDocumento]) {
     const texto = String(bruto ?? '').trim();
-    if (texto.length < 4 || texto.length > 80) continue;
+    if (!palavraConsultavelNoOtimiza(texto)) continue;
     const chave = texto.toUpperCase();
     if (vistos.has(chave)) continue;
     vistos.add(chave);

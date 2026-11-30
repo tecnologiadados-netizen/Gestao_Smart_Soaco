@@ -54,8 +54,11 @@ describe('situação da nota destinada', () => {
     expect(erroPeriodoDestinadas('2026-09-01', '2026-11-27')).toMatch(/62/);
   });
 
-  it('ignora número curto demais para o Otimiza', () => {
-    expect(palavrasDaNota('448', ['DE1', 'DE40522'])).toEqual(['DE40522']);
+  it('consulta NF de 3 dígitos e ignora código curto demais para o Otimiza', () => {
+    expect(palavrasDaNota('448', ['DE1', 'DE40522'])).toEqual(['448', 'DE40522']);
+    expect(palavrasDaNota('348', [null])).toEqual(['348']);
+    expect(palavrasDaNota('9', ['DE1'])).toEqual([]);
+    expect(palavrasDaNota('12', [])).toEqual([]);
   });
 
   it('mantém o chamado em cada nota que ele menciona, mesmo sem documento', () => {

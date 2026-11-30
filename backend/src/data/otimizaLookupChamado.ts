@@ -172,12 +172,23 @@ async function postLookup(
   }
 }
 
+/**
+ * NF só com dígitos entra a partir de 3 (348, 448).
+ * 1 ou 2 dígitos misturariam outros chamados. Texto com letra, como DE1, continua fora.
+ */
+export function palavraConsultavelNoOtimiza(bruto: string | null | undefined): boolean {
+  const texto = String(bruto ?? '').trim();
+  if (!texto || texto.length > 80) return false;
+  if (/^\d+$/.test(texto)) return texto.length >= 3;
+  return texto.length >= 4;
+}
+
 function palavrasUnicas(keywords: string[]): string[] {
   const unicos: string[] = [];
   const vistos = new Set<string>();
   for (const bruto of keywords) {
     const texto = bruto.trim();
-    if (texto.length < 4 || texto.length > 80) continue;
+    if (!palavraConsultavelNoOtimiza(texto)) continue;
     const chave = texto.toUpperCase();
     if (vistos.has(chave)) continue;
     vistos.add(chave);
