@@ -95,7 +95,7 @@ describe('relato da conferência NF × PC', () => {
   const mua = linha({
     idItemDocumentoEstoque: 2,
     codigoProduto: 'MUA 0215',
-    valorUnitarioNF: 17.58,
+    valorUnitarioNF: 18.8,
     valorUnitarioPC: 17.07,
     valorUnitarioBrutoNF: 17.58,
     valorUnitarioBrutoPC: 17.58,
@@ -190,7 +190,7 @@ describe('relato da conferência NF × PC', () => {
           prazosDiasNF: [24],
           prazosDiasPC: [30],
           parcelasNF: [
-            { numero: 1, dataBase: '2026-09-25', dataVencimento: '2026-10-20', dias: 24 },
+            { numero: 1, dataBase: '2026-09-25', dataVencimento: '2026-10-15', dias: 24 },
           ],
           parcelasPC: [
             { numero: 1, dataBase: '2026-09-22', dataVencimento: '2026-10-22', dias: 30 },
