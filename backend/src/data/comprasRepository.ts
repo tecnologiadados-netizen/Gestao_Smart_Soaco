@@ -1135,6 +1135,33 @@ export async function listarEmpenhoRessupDetalhePorProduto(
   }
 }
 
+/** Demanda que não é pedido de venda (proposta do simulador). idSintetico é negativo. */
+export type EmpenhoPedidoSintetico = {
+  idSintetico: number;
+  nome: string;
+  dataEntrega: string | null;
+  /** Quantidade em aberto do produto acabado que consome o componente. */
+  abertoPorPa: { idPa: number; open: number }[];
+  /** Venda direta do próprio componente, sem explosão. */
+  vendaDireta: number;
+};
+
+export type EmpenhoPaAusenteSintetico = {
+  idPa: number;
+  codigo: string;
+  descricao: string;
+  qtdeNec: number;
+  estoquePa: number;
+};
+
+export type EmpenhoSinteticoOpts = {
+  pedidos: EmpenhoPedidoSintetico[];
+  /** Quando true, a lista traz só as demandas sintéticas (escopo "somente destas propostas"). */
+  somenteSinteticos?: boolean;
+  /** PAs da proposta que o detalhe SQL não trouxe (sem pedido aberto e sem estoque). */
+  pasAusentes?: EmpenhoPaAusenteSintetico[];
+};
+
 /** Linha (analítica) do empenho do Ressup agrupada por pedido de venda. */
 export interface RessupEmpenhoPedidoLinha {
   pedido: string;
@@ -1189,7 +1216,9 @@ export async function listarEmpenhoRessupPorPedido(
   modoNaoAlmox = false,
   idPedidoFiltro?: number,
   /** Escopo "somente do item filtrado": só pedidos que contêm estes produtos. */
-  idsProdutosPaiEscopo?: number[]
+  idsProdutosPaiEscopo?: number[],
+  /** Demandas de proposta. Omitir mantém Ressup e Consulta de Estoque. */
+  sintetico?: EmpenhoSinteticoOpts
 ): Promise<{ data: RessupEmpenhoPedidoResultado | null; erro?: string }> {
   const pool = getNomusPool();
   if (!pool) return { data: null, erro: 'NOMUS_DB_URL não configurado' };
@@ -1236,6 +1265,17 @@ export async function listarEmpenhoRessupPorPedido(
       for (const idPa of [...porPa.keys()]) {
         if (!escopoPorPa.has(idPa)) porPa.delete(idPa);
       }
+    }
+    for (const pa of sintetico?.pasAusentes ?? []) {
+      if (pa.idPa <= 0 || pa.qtdeNec <= 0 || porPa.has(pa.idPa)) continue;
+      if (escopoPorPa && !escopoPorPa.has(pa.idPa)) continue;
+      porPa.set(pa.idPa, {
+        idPa: pa.idPa,
+        qtdeNecPa: pa.qtdeNec,
+        estoquePa: pa.estoquePa > 0 ? pa.estoquePa : 0,
+        codigo: pa.codigo,
+        descricao: pa.descricao,
+      });
     }
     const paIds = [...porPa.keys()];
 
@@ -1308,17 +1348,45 @@ export async function listarEmpenhoRessupPorPedido(
       diretoPorPedido.set(idPedido, (diretoPorPedido.get(idPedido) ?? 0) + q);
     }
 
+    const sintPorId = new Map<number, EmpenhoPedidoSintetico>();
+    if (sintetico?.somenteSinteticos) {
+      openPorPa.clear();
+      diretoPorPedido.clear();
+      pedidoNome.clear();
+    }
+    for (const ped of sintetico?.pedidos ?? []) {
+      if (!Number.isFinite(ped.idSintetico) || ped.idSintetico >= 0) continue;
+      sintPorId.set(ped.idSintetico, ped);
+      pedidoNome.set(ped.idSintetico, ped.nome);
+      for (const a of ped.abertoPorPa) {
+        if (a.idPa <= 0 || a.open <= 0 || !porPa.has(a.idPa)) continue;
+        const arr = openPorPa.get(a.idPa) ?? [];
+        arr.push({ idPedido: ped.idSintetico, pedido: ped.nome, open: a.open });
+        openPorPa.set(a.idPa, arr);
+      }
+      if ((ped.vendaDireta ?? 0) > 0 && contaVendaDireta) {
+        diretoPorPedido.set(
+          ped.idSintetico,
+          (diretoPorPedido.get(ped.idSintetico) ?? 0) + ped.vendaDireta
+        );
+      }
+    }
+
     // Previsão (data de entrega + rota + romaneio) por pedido — também ordena o waterfall.
-    const linhasPrev = [...pedidoNome.entries()].map(([idPedido, pedido]) => ({ idPedido, pedido }));
+    const linhasPrev = [...pedidoNome.entries()]
+      .filter(([idPedido]) => idPedido > 0)
+      .map(([idPedido, pedido]) => ({ idPedido, pedido }));
     const idsPedido = linhasPrev.map((l) => l.idPedido);
     const [previsao, metaPorId] = await Promise.all([
       lookupPrevisaoPorPedidos(pool, linhasPrev),
       lookupMetaPedidoEmpenho(pool, idsPedido),
     ]);
     const infoDe = (idPedido: number) => previsao.get((pedidoNome.get(idPedido) ?? '').toUpperCase());
-    const dataDe = (idPedido: number) => infoDe(idPedido)?.dataBase ?? null;
-    const rotaDe = (idPedido: number) => infoDe(idPedido)?.rota ?? '';
-    const temRomaneioDe = (idPedido: number) => infoDe(idPedido)?.temRomaneio ?? false;
+    const dataDe = (idPedido: number) =>
+      idPedido < 0 ? (sintPorId.get(idPedido)?.dataEntrega ?? null) : (infoDe(idPedido)?.dataBase ?? null);
+    const rotaDe = (idPedido: number) => (idPedido < 0 ? 'Proposta' : (infoDe(idPedido)?.rota ?? ''));
+    const temRomaneioDe = (idPedido: number) =>
+      idPedido < 0 ? true : (infoDe(idPedido)?.temRomaneio ?? false);
 
     const chaveSort = (idPedido: number) => ({
       pedido: pedidoNome.get(idPedido) || '',
@@ -1340,7 +1408,8 @@ export async function listarEmpenhoRessupPorPedido(
 
     // Waterfall global: estoque em PA (Σ estoque×BOM / explosão) cobre entregas mais próximas.
     // Empenho líquido = max(0, bruto BOM − estoque PA) + venda direta (igual à grade).
-    const pisoPorPa = escopoPorPa != null || idPedidoFiltro != null;
+    const pisoPorPa =
+      escopoPorPa != null || idPedidoFiltro != null || sintetico?.somenteSinteticos === true;
     if (pisoPorPa) {
       // Escopo restrito (item filtrado ou um PD): o piso é por PA — o estoque de um PA não abate a demanda de outro.
       for (const [idPa, pedidos] of openPorPa) {

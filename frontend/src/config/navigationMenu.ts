@@ -47,6 +47,7 @@ export const PCP_MENU: NavMenuEntry[] = [
       { kind: 'link', to: '/pedidos/ressup-almox', label: 'Ressuprimento Almox' },
       { kind: 'link', to: '/pedidos/ressup-nao-almox', label: 'Ressup Não Almox' },
       { kind: 'link', to: '/pedidos/consulta-estoque', label: 'Consulta de Estoque' },
+      { kind: 'link', to: '/pedidos/simulador-propostas', label: 'Simulador de Propostas' },
     ],
   },
   {
@@ -259,6 +260,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/pedidos/ressup-almox': 'Ressup Almox',
   '/pedidos/ressup-nao-almox': 'Ressup Não Almox',
   '/pedidos/consulta-estoque': 'Consulta de Estoque',
+  '/pedidos/simulador-propostas': 'Simulador de Propostas',
   '/pedidos/cobertura-estoque': 'Cobertura de Estoque',
   '/kpis/gestao-entradas/painel': 'Gestão entradas',
   '/kpis/grupo-economico': 'KPIs › Grupo Econômico',
@@ -566,7 +568,7 @@ export function filterPcpMenuChildren(
       hasPermission(PERMISSOES.PEDIDOS_VER);
     return entry.children.filter((c) => {
       if (c.kind !== 'link') return true;
-      if (c.to === '/pedidos/consulta-estoque') {
+      if (c.to === '/pedidos/consulta-estoque' || c.to === '/pedidos/simulador-propostas') {
         return (
           hasPermission(PERMISSOES.PCP_CONSULTA_ESTOQUE_VER) || hasPermission(PERMISSOES.PCP_TOTAL)
         );
