@@ -45,6 +45,8 @@ export type LinhaPendenciaRelatorio = {
   responsavel: string;
   atraso: string;
   atrasoDias: number | null;
+  /** Nota com reconhecimento já cumprido e outra pendência na mesma linha. */
+  destaque: boolean;
 };
 
 export type BlocoPendenciaRelatorio = {
@@ -93,10 +95,30 @@ function fmtDataBr(ymd: string): string {
   return `${d}/${m}/${y}`;
 }
 
-function linhaRelatorio(
-  linha: LinhaDestinada,
-  chamado: LinhaDestinada['chamados'][number] | null,
-): LinhaPendenciaRelatorio {
+type ChamadoNota = LinhaDestinada['chamados'][number];
+
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Reconhecimento é a etapa de achar a NF e criar o documento. */
+function ehReconhecimento(etapa: string | null): boolean {
+  return semAcento(etapa ?? '').toLocaleLowerCase('pt-BR').includes('reconhecimento');
+}
+
+function documentoVinculadoAoPedido(linha: LinhaDestinada): boolean {
+  return linha.idDocumento != null && linha.idDocumento > 0 && linha.pedidos.length > 0;
+}
+
+/**
+ * O reconhecimento deixa de ser pendência de entrada quando o documento já existe
+ * e está ligado ao pedido. A análise, ou a nota que ainda não tem documento, continua.
+ */
+function reconhecimentoJaCumprido(linha: LinhaDestinada, chamado: ChamadoNota): boolean {
+  return chamadoAberto(chamado.status) && documentoVinculadoAoPedido(linha) && ehReconhecimento(chamado.etapa);
+}
+
+function linhaRelatorio(linha: LinhaDestinada, chamado: ChamadoNota | null): LinhaPendenciaRelatorio {
   return {
     nf: linha.numero,
     fornecedor: linha.nomeFornecedor?.trim() || '—',
@@ -106,7 +128,56 @@ function linhaRelatorio(
     responsavel: chamado?.responsavel?.trim() || '—',
     atraso: chamado ? textoAtraso(chamado.atrasoDias) : '—',
     atrasoDias: chamado?.atrasoDias ?? null,
+    destaque: false,
   };
+}
+
+function porAtraso(a: ChamadoNota, b: ChamadoNota): number {
+  return (b.atrasoDias ?? -1) - (a.atrasoDias ?? -1);
+}
+
+/** Uma linha só: a pendência de hoje e, em seguida, o reconhecimento que não conta nesta nota. */
+function linhaComReconhecimento(
+  linha: LinhaDestinada,
+  chamados: ChamadoNota[],
+  historicos: ChamadoNota[],
+): LinhaPendenciaRelatorio {
+  const atuais = chamados.filter((chamado) => !historicos.includes(chamado)).sort(porAtraso);
+  const antigos = [...historicos].sort(porAtraso);
+  const principal = atuais.find((chamado) => chamadoAberto(chamado.status)) ?? null;
+  const ordenados = [...atuais, ...antigos];
+  const nomeCurto = (responsavel: string | null): string => {
+    const limpo = responsavel?.trim();
+    if (!limpo) return '—';
+    if (ehSetor(limpo)) return nomeProprio(limpo);
+    return nomeProprio(limpo.split(/\s+/)[0] ?? limpo);
+  };
+  return {
+    nf: linha.numero,
+    fornecedor: linha.nomeFornecedor?.trim() || '—',
+    motivo: motivoPendencia(linha, principal),
+    otimiza: ordenados
+      .map((chamado) => (antigos.includes(chamado) ? `${chamado.numero} · não conta` : String(chamado.numero)))
+      .join('\n'),
+    etapa: ordenados.map((chamado) => chamado.etapa?.trim() || '—').join('\n'),
+    responsavel: ordenados.map((chamado) => nomeCurto(chamado.responsavel)).join('\n'),
+    atraso: (atuais.length > 0 ? atuais : antigos)
+      .map((chamado) => (antigos.includes(chamado) ? '—' : textoAtraso(chamado.atrasoDias)))
+      .join('\n'),
+    atrasoDias: principal?.atrasoDias ?? null,
+    destaque: true,
+  };
+}
+
+function linhasDaNota(
+  linha: LinhaDestinada,
+  chamados: Array<ChamadoNota | null>,
+): LinhaPendenciaRelatorio[] {
+  const reais = chamados.filter((chamado): chamado is ChamadoNota => chamado != null);
+  if (reais.length === 0) return [linhaRelatorio(linha, null)];
+  const historicos = reais.filter((chamado) => reconhecimentoJaCumprido(linha, chamado));
+  if (historicos.length === 0) return reais.map((chamado) => linhaRelatorio(linha, chamado));
+  return [linhaComReconhecimento(linha, reais, historicos)];
 }
 
 function ordenar(linhas: LinhaPendenciaRelatorio[]): LinhaPendenciaRelatorio[] {
@@ -163,7 +234,7 @@ export function montarResumoOtimiza(linhas: LinhaDestinada[]): ResumoOtimizaRela
   const porNumero = new Map<number, { etapa: string | null; responsavel: string | null }>();
   for (const linha of linhas) {
     for (const chamado of linha.chamados) {
-      if (!chamadoAberto(chamado.status)) continue;
+      if (!chamadoAberto(chamado.status) || reconhecimentoJaCumprido(linha, chamado)) continue;
       const atual = porNumero.get(chamado.numero);
       if (!atual) {
         porNumero.set(chamado.numero, { etapa: chamado.etapa, responsavel: chamado.responsavel });
@@ -203,15 +274,15 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
     const abertos = linha.chamados.filter((chamado) => chamadoAberto(chamado.status));
     if (ETAPAS_PRE_ENTRADA.has(linha.etapa) && linha.materialPreEntrada === 'disponivel') {
       const chamados = linha.chamados.length > 0 ? linha.chamados : [null];
-      for (const chamado of chamados) naEmpresa.push(linhaRelatorio(linha, chamado));
+      naEmpresa.push(...linhasDaNota(linha, chamados));
       continue;
     }
     if (ETAPAS_PRE_ENTRADA.has(linha.etapa) && linha.materialPreEntrada !== 'disponivel' && abertos.length > 0) {
-      for (const chamado of abertos) aCaminho.push(linhaRelatorio(linha, chamado));
+      aCaminho.push(...linhasDaNota(linha, abertos));
       continue;
     }
     if (linha.etapa === 'sem_documento' && abertos.length > 0) {
-      for (const chamado of abertos) semDocumento.push(linhaRelatorio(linha, chamado));
+      semDocumento.push(...linhasDaNota(linha, abertos));
     }
   }
 
@@ -423,9 +494,9 @@ function montarPdf(
       alternateRowStyles: { fillColor: ZEBRADO },
       columnStyles: {
         0: { cellWidth: 24, fontStyle: 'bold', halign: 'center' },
-        1: { cellWidth: 62 },
+        1: { cellWidth: 50 },
         2: { cellWidth: 56 },
-        3: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 34, halign: 'center' },
         4: { cellWidth: 46 },
         5: { cellWidth: 41 },
         6: { cellWidth: 22, halign: 'center' },
@@ -436,9 +507,15 @@ function montarPdf(
           data.cell.styles.valign = 'middle';
           return;
         }
-        if (data.section !== 'body' || data.column.index !== 6) return;
+        if (data.section !== 'body') return;
+        const bruto = Array.isArray(data.row.raw) ? data.row.raw.map(String).join('\n') : '';
+        if (bruto.includes('não conta')) {
+          data.cell.styles.fillColor = [255, 243, 214];
+          data.cell.styles.valign = 'top';
+        }
+        if (data.column.index !== 6) return;
         const texto = String(data.cell.raw ?? '');
-        if (texto.endsWith('dias') || texto === '1 dia') {
+        if (!texto.includes('\n') && (texto.endsWith('dias') || texto === '1 dia')) {
           data.cell.styles.fontStyle = 'bold';
           data.cell.styles.textColor = ATRASO;
         }
