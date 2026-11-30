@@ -311,6 +311,7 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
   const naEmpresa: LinhaPendenciaRelatorio[] = [];
   const aCaminho: LinhaPendenciaRelatorio[] = [];
   const semDocumento: LinhaPendenciaRelatorio[] = [];
+  let semDocumentoNaGrade = 0;
 
   for (const linha of linhas) {
     const abertos = linha.chamados.filter((chamado) => chamadoAberto(chamado.status));
@@ -323,10 +324,19 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
       aCaminho.push(...linhasDaNota(linha, abertos));
       continue;
     }
-    if (linha.etapa === 'sem_documento' && queContam.length > 0) {
-      semDocumento.push(...linhasDaNota(linha, abertos));
+    if (linha.etapa === 'sem_documento') {
+      semDocumentoNaGrade += 1;
+      if (queContam.length > 0) semDocumento.push(...linhasDaNota(linha, abertos));
     }
   }
+
+  const semDocumentoOrdenado = ordenar(semDocumento);
+  const semDocumentoAqui = notasDe(semDocumentoOrdenado);
+  const semDocumentoSoNaGrade = Math.max(0, semDocumentoNaGrade - semDocumentoAqui);
+  const detalheSemDocumento =
+    semDocumentoSoNaGrade > 0
+      ? `Com Otimiza em aberto · Na grade: ${semDocumentoNaGrade} = ${semDocumentoAqui} aqui + ${semDocumentoSoNaGrade} sem Otimiza`
+      : 'Nota sem pré-entrada e com Otimiza em aberto';
 
   return [
     {
@@ -341,8 +351,8 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
     },
     {
       titulo: '3. Sem documento',
-      detalhe: 'Nota sem pré-entrada e com Otimiza em aberto',
-      linhas: ordenar(semDocumento),
+      detalhe: detalheSemDocumento,
+      linhas: semDocumentoOrdenado,
     },
   ];
 }
