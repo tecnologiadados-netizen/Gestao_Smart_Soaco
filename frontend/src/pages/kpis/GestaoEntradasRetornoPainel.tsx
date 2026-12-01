@@ -13,8 +13,6 @@ import type { GestaoEntradasRetorno, SituacaoRetornoNota } from '../../api/gesta
 
 const COR_ANDAMENTO = '#FBBF24';
 const COR_CONCLUIDO = '#34D399';
-const COR_CANCELADO = '#94A3B8';
-const COR_SEM_STATUS = '#A78BFA';
 const COR_LEAD = '#5C92D6';
 
 const SITUACAO_LABEL: Record<SituacaoRetornoNota, string> = {
@@ -25,8 +23,6 @@ const SITUACAO_LABEL: Record<SituacaoRetornoNota, string> = {
 
 type ListaAberta =
   | { tipo: 'situacao'; situacao: SituacaoRetornoNota; titulo: string }
-  | { tipo: 'campo'; campo: string; titulo: string }
-  | { tipo: 'faixa'; chave: string; titulo: string }
   | { tipo: 'lead'; chave: string; titulo: string };
 
 function fmtNum(n: number | null | undefined, digitos = 0): string {
@@ -128,13 +124,7 @@ function ListaNotas({
   const linhasOtimiza =
     lista.tipo === 'lead'
       ? []
-      : lista.retorno.notas.filter((nota) => {
-          if (lista.tipo === 'situacao') return nota.situacao === lista.situacao;
-          if (lista.tipo === 'campo') return nota.campos.includes(lista.campo);
-          if (lista.chave === '1') return nota.chamadosDistintos <= 1;
-          if (lista.chave === '2') return nota.chamadosDistintos === 2;
-          return nota.chamadosDistintos >= 3;
-        });
+      : lista.retorno.notas.filter((nota) => nota.situacao === lista.situacao);
   const linhasLead =
     lista.tipo === 'lead' ? lista.retorno.leadTime.notas.filter((nota) => nota.faixa === lista.chave) : [];
   const qtde = lista.tipo === 'lead' ? linhasLead.length : linhasOtimiza.length;
@@ -237,8 +227,6 @@ function ListaNotas({
 
 export default function GestaoEntradasRetornoPainel({ retorno }: { retorno: GestaoEntradasRetorno }) {
   const [lista, setLista] = useState<ListaAberta | null>(null);
-  const campos = retorno.porCampo.filter((campo) => campo.chamados > 0);
-  const alturaCampos = Math.max(220, campos.length * 52 + 36);
   const temLead = retorno.leadTime.amostras > 0;
 
   return (
@@ -246,10 +234,8 @@ export default function GestaoEntradasRetornoPainel({ retorno }: { retorno: Gest
       <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
         <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Retorno para ajustar a entrada</h2>
         <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
-          Cada barra é um campo com chamado vigente no Otimiza. Em andamento é a entrada que ainda não fecha por causa
-          daquela divergência. Concluído é o chamado que já voltou. O mesmo número copiado para outro campo conta de
-          novo no campo e uma vez só na nota. Um segundo chamado no mesmo campo substitui o anterior. A conta das notas
-          destinadas, pela emissão da NF, e o campo escrito no chamado ficam na guia Destinadas.
+          Em andamento é a entrada que ainda não fecha por causa da divergência. Concluído é o chamado que já voltou.
+          A conta das notas destinadas, pela emissão da NF, e o campo escrito no chamado ficam na guia Destinadas.
         </p>
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <ResumoClicavel
@@ -283,161 +269,6 @@ export default function GestaoEntradasRetornoPainel({ retorno }: { retorno: Gest
               setLista({ tipo: 'situacao', situacao: 'finalizada', titulo: 'Notas que voltaram e foram conferidas' })
             }
           />
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
-          <div className="lg:col-span-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Campos que seguraram a entrada</h3>
-            {campos.length === 0 ? (
-              <p className="py-16 text-center text-sm text-slate-400">Nenhum chamado do Otimiza no período.</p>
-            ) : (
-              <div style={{ height: alturaCampos }}>
-                <ResponsiveContainer>
-                  <BarChart
-                    data={campos}
-                    layout="vertical"
-                    margin={{ top: 12, right: 12, left: 8, bottom: 0 }}
-                  >
-                    <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.16)" />
-                    <XAxis
-                      type="number"
-                      allowDecimals={false}
-                      tick={{ fontSize: 11, fill: '#94a3b8' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="label"
-                      width={148}
-                      tick={{ fontSize: 12, fill: '#94a3b8' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      itemStyle={{ color: '#f8fafc' }}
-                      formatter={(value, name) => [fmtNum(Number(value)), String(name)]}
-                    />
-                    <Bar
-                      dataKey="emAndamento"
-                      name="Em andamento"
-                      stackId="campo"
-                      fill={COR_ANDAMENTO}
-                      cursor="pointer"
-                      onClick={(row) => {
-                        const campo = linhaDoClique<{ campo?: string; label?: string }>(row);
-                        if (!campo.campo) return;
-                        setLista({ tipo: 'campo', campo: campo.campo, titulo: campo.label || campo.campo });
-                      }}
-                    />
-                    <Bar
-                      dataKey="concluidos"
-                      name="Concluídos"
-                      stackId="campo"
-                      fill={COR_CONCLUIDO}
-                      cursor="pointer"
-                      onClick={(row) => {
-                        const campo = linhaDoClique<{ campo?: string; label?: string }>(row);
-                        if (!campo.campo) return;
-                        setLista({ tipo: 'campo', campo: campo.campo, titulo: campo.label || campo.campo });
-                      }}
-                    />
-                    <Bar
-                      dataKey="cancelados"
-                      name="Cancelados"
-                      stackId="campo"
-                      fill={COR_CANCELADO}
-                      cursor="pointer"
-                      onClick={(row) => {
-                        const campo = linhaDoClique<{ campo?: string; label?: string }>(row);
-                        if (!campo.campo) return;
-                        setLista({ tipo: 'campo', campo: campo.campo, titulo: campo.label || campo.campo });
-                      }}
-                    />
-                    <Bar
-                      dataKey="semStatus"
-                      name="Status não consultado"
-                      stackId="campo"
-                      fill={COR_SEM_STATUS}
-                      radius={[0, 6, 6, 0]}
-                      cursor="pointer"
-                      onClick={(row) => {
-                        const campo = linhaDoClique<{ campo?: string; label?: string }>(row);
-                        if (!campo.campo) return;
-                        setLista({ tipo: 'campo', campo: campo.campo, titulo: campo.label || campo.campo });
-                      }}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-            <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full" style={{ background: COR_ANDAMENTO }} />
-                Em andamento
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full" style={{ background: COR_CONCLUIDO }} />
-                Concluído
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full" style={{ background: COR_CANCELADO }} />
-                Cancelado
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full" style={{ background: COR_SEM_STATUS }} />
-                Status não consultado
-              </span>
-            </div>
-          </div>
-          <div className="lg:col-span-2">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-              Chamados distintos por nota
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-500">Quantas vezes a nota precisou comunicar um ajuste.</p>
-            <div className="h-56">
-              <ResponsiveContainer>
-                <BarChart data={retorno.faixasPorNota} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.16)" />
-                  <XAxis
-                    dataKey="label"
-                    interval={0}
-                    tick={{ fontSize: 11, fill: '#94a3b8' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    width={32}
-                    tick={{ fontSize: 11, fill: '#94a3b8' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    itemStyle={{ color: '#f8fafc' }}
-                    formatter={(value) => [`${fmtNum(Number(value))} notas`, 'Notas']}
-                  />
-                  <Bar
-                    dataKey="notas"
-                    name="Notas"
-                    fill="#FB923C"
-                    radius={[8, 8, 0, 0]}
-                    cursor="pointer"
-                    onClick={(row) => {
-                      const faixa = linhaDoClique<{ chave?: string; label?: string }>(row);
-                      if (!faixa.chave) return;
-                      setLista({
-                        tipo: 'faixa',
-                        chave: faixa.chave,
-                        titulo: `Notas com ${faixa.label?.toLowerCase() ?? 'chamado'}`,
-                      });
-                    }}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
         </div>
       </div>
 
