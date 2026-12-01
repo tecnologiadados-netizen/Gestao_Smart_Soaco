@@ -151,6 +151,14 @@ const SECOES: SecaoAjuda[] = [
       'Família Padrão → Padrão. Família Projeto → Não padrão. Qualquer outra família (ou vazia) → Indefinido. A mesma classificação vai na exportação Excel (Exportar Grade e planilha completa), na última coluna visível da grade exportada.',
   },
   {
+    id: 'saldo-faturar',
+    titulo: 'Saldo a faturar e à vista',
+    oQueE:
+      'Saldo a faturar real é a quantidade ainda em aberto vezes o valor unitário com IPI. À vista até 10 dias usa essa base quando a primeira parcela é de até 10 dias.',
+    comoLe:
+      'Se a quantidade atendida no Nomus passar da pedida, a conta para em zero. Saldo a faturar real, quantidade pendente real e valor à vista não ficam negativos. A devolução entra no saldo antes desse corte. O valor romaneado continua a quantidade vinculada no romaneio.',
+  },
+  {
     id: 'datas',
     titulo: 'Filtrar por datas',
     oQueE:
