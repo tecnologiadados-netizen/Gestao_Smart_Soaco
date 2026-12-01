@@ -412,6 +412,8 @@ export type ExcessoQtdeRomaneadaCanon = {
 /**
  * Detecta PD+item cuja soma de Qtde Romaneada (todas as carradas) excede o Pendente do item.
  * Datas diferentes por carrada são válidas (override por rota); excesso de quantidade não.
+ * Soma romaneada ≤ 0 não entra: item fora de romaneio de expedição não bloqueia a conclusão,
+ * mesmo quando o Pendente (saldo a faturar) está negativo.
  */
 export function detectarExcessoQtdeRomaneadaCanon(
   linhas: Record<string, unknown>[]
@@ -452,6 +454,9 @@ export function detectarExcessoQtdeRomaneadaCanon(
   const TOL = 1e-6;
   const conflitos: ExcessoQtdeRomaneadaCanon[] = [];
   for (const [canon, acc] of porCanon) {
+    // Sem quantidade vinculada a romaneio não há excesso a bloquear.
+    // Pendente negativo (atendido acima do pedido) com romaneado 0 não é conflito.
+    if (acc.somaRomaneada <= TOL) continue;
     if (acc.somaRomaneada <= acc.pendente + TOL) continue;
     conflitos.push({
       canon,
