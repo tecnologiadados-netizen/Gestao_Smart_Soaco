@@ -60,6 +60,11 @@ const SECOES: SecaoAjuda[] = [
           'O modal de uma despesa lista os lançamentos Nomus e Shop9 daquela conta e daquele mês. O total, sem filtro na grade do modal, deve bater com o valor da célula. O rodapé mostra o valor da grade para conferir. Quando o lançamento tem nota ou documento de entrada com itens, clique na linha para abrir produto, grupo, quantidade e valor logo abaixo.',
       },
       {
+        titulo: 'Devoluções de venda /2',
+        texto:
+          'Entram somente devoluções cuja venda de origem compõe a receita da DRE. Devoluções originadas dos movimentos “VENDA DE PROD DO ESTABELECIMENTO CONS FINAL/2” (44) e “VENDA DE PRODUÇÃO DO ESTABELECIMENTO CONTRIBUINTE/2” (150) não são deduzidas, pois essas vendas também não são reconhecidas no faturamento da DRE.',
+      },
+      {
         titulo: 'Detalhe de devoluções',
         texto:
           'Clique na célula de devoluções para abrir uma linha por nota: data, NF (número da NF-e e, abaixo, o documento Nomus), pedido de origem, cliente, movimentação e valor. Clique na nota para expandir os produtos, com grupo, quantidade e valor. A soma dos valores da nota é a soma dos produtos, e o total do modal continua igual à célula da grade.',
