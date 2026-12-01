@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
 import type { EtapaDestinada, LinhaDestinada } from '../../api/gestaoEntradas';
 import { imageUrlToDataUrl } from '../../utils/imageDataUrl';
 
@@ -47,6 +48,9 @@ export type LinhaPendenciaRelatorio = {
   atrasoDias: number | null;
   /** Nota com reconhecimento já cumprido e outra pendência na mesma linha. */
   destaque: boolean;
+  /** Documento cuja análise de divergência abre no Double Check. */
+  idDocumento: number | null;
+  linkDivergencia: string | null;
 };
 
 export type BlocoPendenciaRelatorio = {
@@ -128,6 +132,23 @@ function reconhecimentoJaCumprido(linha: LinhaDestinada, chamado: ChamadoNota): 
   return chamadoAberto(chamado.status) && documentoVinculadoAoPedido(linha) && ehReconhecimento(chamado.etapa);
 }
 
+function ehAnaliseDivergencia(etapa: string | null): boolean {
+  const texto = semAcento(etapa ?? '').toLocaleLowerCase('pt-BR');
+  return texto.includes('analise') && texto.includes('diverg');
+}
+
+/** Só a análise em andamento tem divergência para abrir no Double Check. */
+function documentoDaAnalise(linha: LinhaDestinada, chamados: ChamadoNota[]): number | null {
+  if (linha.idDocumento == null || linha.idDocumento <= 0) return null;
+  const temAnalise = chamados.some(
+    (chamado) =>
+      chamadoAberto(chamado.status) &&
+      !reconhecimentoJaCumprido(linha, chamado) &&
+      ehAnaliseDivergencia(chamado.etapa),
+  );
+  return temAnalise ? linha.idDocumento : null;
+}
+
 function linhaRelatorio(linha: LinhaDestinada, chamado: ChamadoNota | null): LinhaPendenciaRelatorio {
   return {
     nf: linha.numero,
@@ -139,6 +160,8 @@ function linhaRelatorio(linha: LinhaDestinada, chamado: ChamadoNota | null): Lin
     atraso: chamado ? textoAtraso(chamado.atrasoDias) : '—',
     atrasoDias: chamado?.atrasoDias ?? null,
     destaque: false,
+    idDocumento: chamado ? documentoDaAnalise(linha, [chamado]) : null,
+    linkDivergencia: null,
   };
 }
 
@@ -180,6 +203,8 @@ function linhaComReconhecimento(
     atraso: juntar(acima.atraso, abaixo?.atraso),
     atrasoDias: principal?.atrasoDias ?? null,
     destaque: historicos.length > 0,
+    idDocumento: documentoDaAnalise(linha, atuais),
+    linkDivergencia: null,
   };
 }
 
@@ -514,7 +539,7 @@ function montarPdf(
       tableWidth: larguraUtil,
       theme: 'grid',
       rowPageBreak: 'avoid',
-      head: [['NF', 'Fornecedor', 'Por que está parado', 'Otimiza', 'Etapa', 'Responsável', 'Atraso']],
+      head: [['NF', 'Fornecedor', 'Por que está parado', 'Otimiza', 'Etapa', 'Responsável', 'Atraso', 'Link']],
       body: bloco.linhas.map((linha) => [
         linha.nf,
         linha.fornecedor,
@@ -523,6 +548,7 @@ function montarPdf(
         linha.etapa,
         linha.responsavel,
         linha.atraso,
+        linha.linkDivergencia ? 'Abrir' : '—',
       ]),
       styles: {
         font: 'helvetica',
@@ -546,13 +572,14 @@ function montarPdf(
       },
       alternateRowStyles: { fillColor: ZEBRADO },
       columnStyles: {
-        0: { cellWidth: 24, fontStyle: 'bold', halign: 'center' },
-        1: { cellWidth: 42 },
-        2: { cellWidth: 56 },
-        3: { cellWidth: 38, halign: 'center' },
-        4: { cellWidth: 52 },
-        5: { cellWidth: 39 },
-        6: { cellWidth: 22, halign: 'center' },
+        0: { cellWidth: 22, fontStyle: 'bold', halign: 'center' },
+        1: { cellWidth: 38 },
+        2: { cellWidth: 52 },
+        3: { cellWidth: 36, halign: 'center' },
+        4: { cellWidth: 48 },
+        5: { cellWidth: 36 },
+        6: { cellWidth: 20, halign: 'center' },
+        7: { cellWidth: 21, halign: 'center', fontStyle: 'bold' },
       },
       didParseCell: (data) => {
         if (data.section === 'head') {
@@ -566,6 +593,11 @@ function montarPdf(
           data.cell.styles.fillColor = [255, 243, 214];
           data.cell.styles.valign = 'top';
         }
+        if (data.column.index === 7 && String(data.cell.raw ?? '') === 'Abrir') {
+          data.cell.styles.textColor = [29, 78, 216];
+          data.cell.styles.fontStyle = 'bold';
+          return;
+        }
         if (data.column.index !== 6) return;
         const texto = String(data.cell.raw ?? '');
         if (!texto.includes('\n') && (texto.endsWith('dias') || texto === '1 dia')) {
@@ -574,7 +606,12 @@ function montarPdf(
         }
       },
       didDrawCell: (data) => {
-        if (data.section !== 'body' || data.column.index < 3) return;
+        if (data.section === 'body' && data.column.index === 7) {
+          const url = bloco.linhas[data.row.index]?.linkDivergencia;
+          if (url) doc.link(data.cell.x, data.cell.y, data.cell.width, data.cell.height, { url });
+          return;
+        }
+        if (data.section !== 'body' || data.column.index < 3 || data.column.index > 6) return;
         const linhas = data.cell.text ?? [];
         const vao = linhas.findIndex((linha) => linha.trim() === '');
         if (vao < 0) return;
@@ -722,6 +759,58 @@ function montarPdf(
   return doc;
 }
 
+function urlNoNavegador(url: string): string {
+  try {
+    return `${window.location.origin}${new URL(url).pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+/** Gera o endereço da divergência só para as linhas de análise que entraram no PDF. */
+async function preencherLinksDivergencia(
+  blocos: BlocoPendenciaRelatorio[],
+  origem: LinhaDestinada[],
+): Promise<void> {
+  const porDocumento = new Map<number, LinhaDestinada>();
+  for (const linha of origem) {
+    if (linha.idDocumento != null && linha.idDocumento > 0 && !porDocumento.has(linha.idDocumento)) {
+      porDocumento.set(linha.idDocumento, linha);
+    }
+  }
+  const ids = new Set<number>();
+  for (const bloco of blocos) {
+    for (const linha of bloco.linhas) {
+      if (linha.idDocumento != null) ids.add(linha.idDocumento);
+    }
+  }
+  const urls = new Map<number, string>();
+  await Promise.all(
+    [...ids].map(async (id) => {
+      const nota = porDocumento.get(id);
+      if (!nota) return;
+      try {
+        const resultado = await criarLinkEvidenciaDoubleCheck({
+          idDocumento: id,
+          numeroDocumentoFiscal: nota.numeroDocumento,
+          numeroNfe: nota.numero,
+          dataEntrada: nota.dataEntrada,
+          dataEmissao: nota.dataEmissao,
+          nomeParceiro: nota.nomeFornecedor,
+        });
+        if (resultado.url) urls.set(id, urlNoNavegador(resultado.url));
+      } catch {
+        /* a célula fica com traço e as outras linhas seguem com o link */
+      }
+    }),
+  );
+  for (const bloco of blocos) {
+    for (const linha of bloco.linhas) {
+      linha.linkDivergencia = linha.idDocumento != null ? urls.get(linha.idDocumento) ?? null : null;
+    }
+  }
+}
+
 /** Abre o PDF para impressão. Se o navegador bloquear a janela, baixa o arquivo. */
 export async function imprimirPendenciasDestinadas(params: {
   dataInicio: string;
@@ -740,6 +829,7 @@ export async function imprimirPendenciasDestinadas(params: {
   const linhasResumo = escolhidos ? params.linhas.filter((linha) => nfs.has(linha.numero)) : params.linhas;
   const resumoOtimiza = montarResumoOtimiza(linhasResumo);
   if (blocos.every((bloco) => bloco.linhas.length === 0) && resumoOtimiza.total === 0) return 'vazio';
+  await preencherLinksDivergencia(blocos, params.linhas);
   const logo = await imageUrlToDataUrl(LOGO_URL);
   const doc = montarPdf(params.dataInicio, params.dataFim, blocos, resumoOtimiza, logo);
   const blob = doc.output('blob');

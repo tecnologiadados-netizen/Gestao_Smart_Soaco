@@ -6,6 +6,7 @@ import {
 } from '../utils/recebimentoPermissoes';
 import {
   podeAcessarDoubleCheckIn,
+  podeAcessarTarefasDoubleCheck,
   podeVerMenuCompras,
 } from '../utils/doubleCheckInPermissoes';
 import {
@@ -459,6 +460,9 @@ export function buildComprasMenuForUser(hasPermission: HasPermission): NavMenuEn
     if (entry.kind === 'link') {
       if (entry.to === '/compras/double-checkin') {
         if (podeAcessarDoubleCheckIn(hasPermission)) filtered.push(entry);
+        else if (podeAcessarTarefasDoubleCheck(hasPermission)) {
+          filtered.push({ ...entry, label: 'Tarefas da NF' });
+        }
         continue;
       }
       if (entry.to === '/compras/materiais-a-chegar') {

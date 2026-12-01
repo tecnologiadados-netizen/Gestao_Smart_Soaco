@@ -16,6 +16,10 @@ export const PERMISSOES = {
   COMPRAS_DOUBLE_CHECKIN_JUSTIFICATIVAS: 'compras.double_checkin.justificativas',
   /** Double Check NFe — parâmetros, destinatários, cadastros e critérios de divergência. */
   COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES: 'compras.double_checkin.configuracoes',
+  /** Double Check NFe — consultar tarefas do financeiro (pendentes e concluídas). */
+  COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER: 'compras.double_checkin.tarefas.ver',
+  /** Double Check NFe — cadastrar tarefa e enviar o e-mail de orientação. */
+  COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR: 'compras.double_checkin.tarefas.criar',
   /** Divergências — reabrir uma conferência já concluída para exigir novas decisões. */
   DIVERGENCIAS_REABRIR_CONFERENCIA: 'divergencias.reabrir_conferencia',
   /** Pendências compras — editar prioridade fixa do Comprador 1. */
@@ -228,6 +232,8 @@ export const TODAS_PERMISSOES: CodigoPermissao[] = [
   PERMISSOES.COMPRAS_DOUBLE_CHECKIN,
   PERMISSOES.COMPRAS_DOUBLE_CHECKIN_JUSTIFICATIVAS,
   PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES,
+  PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER,
+  PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR,
   PERMISSOES.DIVERGENCIAS_REABRIR_CONFERENCIA,
   PERMISSOES.COMPRAS_PENDENCIAS_PRIORIDADE_COMPRADOR_1,
   PERMISSOES.COMPRAS_PENDENCIAS_PRIORIDADE_COMPRADOR_2,
@@ -414,6 +420,8 @@ export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
   [PERMISSOES.COMPRAS_DOUBLE_CHECKIN_JUSTIFICATIVAS]:
     'Double Check NFe — cadastrar motivos de divergência',
   [PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES]: 'Double Check NFe — configurações',
+  [PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER]: 'Double Check NFe — ver tarefas',
+  [PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR]: 'Double Check NFe — criar tarefas',
   [PERMISSOES.DIVERGENCIAS_REABRIR_CONFERENCIA]:
     'Reabrir conferência e exigir novas decisões',
   [PERMISSOES.COMPRAS_PENDENCIAS_PRIORIDADE_COMPRADOR_1]:

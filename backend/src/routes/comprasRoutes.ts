@@ -51,6 +51,12 @@ import {
   putDoubleCheckInParametros,
 } from '../controllers/doubleCheckInController.js';
 import {
+  getDoubleCheckInTarefas,
+  getDoubleCheckInTarefaSugestoes,
+  getDoubleCheckInTarefaUsuarios,
+  postDoubleCheckInTarefa,
+} from '../controllers/doubleCheckInTarefaController.js';
+import {
   getDatasEntregaAtualizar,
   getDatasEntregaForaJanelaBusca,
   postDatasEntregaForcar,
@@ -749,6 +755,29 @@ router.post(
   '/double-checkin/sincronizar',
   requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN),
   async503(postDoubleCheckInSincronizar)
+);
+router.get(
+  '/double-checkin/tarefas',
+  requirePermission(
+    PERMISSOES.COMPRAS_DOUBLE_CHECKIN,
+    PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER
+  ),
+  async503(getDoubleCheckInTarefas)
+);
+router.get(
+  '/double-checkin/tarefas/usuarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(getDoubleCheckInTarefaUsuarios)
+);
+router.get(
+  '/double-checkin/tarefas/sugestoes',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(getDoubleCheckInTarefaSugestoes)
+);
+router.post(
+  '/double-checkin/tarefas',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(postDoubleCheckInTarefa)
 );
 
 export default router;

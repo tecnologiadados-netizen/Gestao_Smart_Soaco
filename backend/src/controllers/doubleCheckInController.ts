@@ -98,6 +98,11 @@ import {
   type RegimeConferenciaDoubleCheck,
 } from '../services/doubleCheckInConferenciaPeriodo.js';
 import { conferenciaDoubleCheckLiberadaParaMesa } from '../services/mesaDoubleCheckGate.js';
+import { anexarTarefaFinanceiraNasNotas } from '../data/doubleCheckInTarefaRepository.js';
+import {
+  baixarTarefaFinanceiraNaConferencia,
+  gateTarefaFinanceiraNaConferencia,
+} from './doubleCheckInTarefaController.js';
 import {
   consultarStatusesOtimiza,
   consultarStatusSolicitacaoOtimiza,
@@ -557,7 +562,9 @@ export async function getDoubleCheckInNotas(req: Request, res: Response): Promis
     res.status(503).json({ notas: [], erro, error: erro });
     return;
   }
-  const notasComConf = await enriquecerNotasComConferencia(notas);
+  const notasComConf = await anexarTarefaFinanceiraNasNotas(
+    await enriquecerNotasComConferencia(notas)
+  );
   res.json({ notas: notasComConf, dataInicio, dataFim });
 }
 
@@ -1796,6 +1803,16 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
     const ja = await getDocumentoConferido(idDocumento);
     const reconferenciaSolicitada = Boolean(req.body?.reconferencia);
     if (regimeConferencia === 'simples') {
+      const vaiGravar = !(ja && !reconferenciaSolicitada);
+      let tarefaItemIds: number[] = [];
+      if (vaiGravar) {
+        const gate = await gateTarefaFinanceiraNaConferencia(idDocumento);
+        if (!gate.ok) {
+          res.status(gate.status).json({ error: gate.error });
+          return;
+        }
+        tarefaItemIds = gate.itemIds;
+      }
       const simples =
         ja && !reconferenciaSolicitada
           ? ja
@@ -1805,6 +1822,12 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
               usuarioLogin: usuario.login,
               renovar: Boolean(ja && reconferenciaSolicitada),
             });
+      if (vaiGravar) {
+        await baixarTarefaFinanceiraNaConferencia(idDocumento, tarefaItemIds, {
+          id: usuario.id,
+          login: usuario.login,
+        });
+      }
       await atualizarClassificacaoHistoricaConferencia({
         idDocumentoEstoque: idDocumento,
         totalReais: 0,
@@ -1886,11 +1909,21 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
       return;
     }
 
+    const gateTarefa = await gateTarefaFinanceiraNaConferencia(idDocumento);
+    if (!gateTarefa.ok) {
+      res.status(gateTarefa.status).json({ error: gateTarefa.error });
+      return;
+    }
+
     const created = await marcarDocumentoConferido({
       idDocumentoEstoque: idDocumento,
       usuarioId: usuario.id,
       usuarioLogin: usuario.login,
       renovar: Boolean(ja && reconferenciaSolicitada),
+    });
+    await baixarTarefaFinanceiraNaConferencia(idDocumento, gateTarefa.itemIds, {
+      id: usuario.id,
+      login: usuario.login,
     });
 
     const conferidoPor = await nomeConferidor(created.usuarioId, created.usuarioLogin);
@@ -2191,7 +2224,9 @@ export async function postDoubleCheckInSincronizar(req: Request, res: Response):
     }
   }
 
-  const notasComConf = await enriquecerNotasComConferencia(notas);
+  const notasComConf = await anexarTarefaFinanceiraNasNotas(
+    await enriquecerNotasComConferencia(notas)
+  );
 
   res.json({
     notas: notasComConf,

@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import DoubleCheckInComparativoPcTab, {
   contarPendentesComparativo,
 } from './DoubleCheckInComparativoPcTab';
-import { AlertTriangle, CalendarRange, ChevronDown, ClipboardCheck, Eye, History, Library, Link2, Maximize2, Minimize2, RefreshCw, RotateCcw, Settings2, SlidersHorizontal, Users } from 'lucide-react';
+import { AlertTriangle, CalendarRange, ChevronDown, ClipboardCheck, ClipboardList, Eye, History, Library, Link2, Maximize2, Minimize2, RefreshCw, RotateCcw, Settings2, SlidersHorizontal, Users } from 'lucide-react';
+import DoubleCheckInTarefasPanel from './DoubleCheckInTarefasPanel';
 import DoubleCheckInHistoricoModal from './DoubleCheckInHistoricoModal';
 import DoubleCheckInJustificativasModal from './DoubleCheckInJustificativasModal';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
@@ -317,6 +318,9 @@ function resumoFiltroNotas(lista: DoubleCheckInNota[]) {
 
 export default function DoubleCheckInPage() {
   const { isMaster, hasPermission } = useAuth();
+  const podeConferencia = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN);
+  const podeVerTarefas = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER);
+  const podeCriarTarefas = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR);
   const podeConfiguracoes = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES);
   const podeReabrirConferencia =
     hasPermission(PERMISSOES.DIVERGENCIAS_REABRIR_CONFERENCIA) ||
@@ -360,6 +364,7 @@ export default function DoubleCheckInPage() {
   const [configAberto, setConfigAberto] = useState(false);
   const [paramAberto, setParamAberto] = useState(false);
   const [cadastrosAberto, setCadastrosAberto] = useState(false);
+  const [vistaTarefas, setVistaTarefas] = useState(false);
   const [divergAberto, setDivergAberto] = useState(false);
   const [criteriosDraft, setCriteriosDraft] = useState<CriteriosDivergenciaDoubleCheck>(
     CRITERIOS_DIVERGENCIA_PADRAO
@@ -452,6 +457,7 @@ export default function DoubleCheckInPage() {
   }, [dataInicio, dataFim, sincronizar, limparCachesGrade]);
 
   useEffect(() => {
+    if (!podeConferencia) return;
     void carregarParametros();
     void filtrar();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carga inicial
@@ -887,6 +893,7 @@ export default function DoubleCheckInPage() {
                 temDivergenciaBenignaAtual,
                 temDivergenciaRealHistorica,
                 totalDivergenciasReaisHistorica,
+                tarefaFinanceiro: null,
               }
             : n
         )
@@ -904,6 +911,7 @@ export default function DoubleCheckInPage() {
               temDivergenciaBenignaAtual,
               temDivergenciaRealHistorica,
               totalDivergenciasReaisHistorica,
+              tarefaFinanceiro: null,
             }
           : prev
       );
@@ -918,6 +926,10 @@ export default function DoubleCheckInPage() {
     const regimeConferencia = regimeDaNota(modalNota);
     if (regimeConferencia === 'nao_aplicada') {
       setCompBloqueioMsg('A conferência não se aplica a entradas até 18/09/2026.');
+      return;
+    }
+    if (modalNota.tarefaFinanceiro?.bloqueio) {
+      setCompBloqueioMsg(modalNota.tarefaFinanceiro.bloqueio);
       return;
     }
 
@@ -1058,6 +1070,30 @@ export default function DoubleCheckInPage() {
       destMatch(u.telefone ?? '')
   );
 
+  if (!podeConferencia || vistaTarefas) {
+    return (
+      <div className="relative min-w-0 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-200">Tarefas da NF</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Orientação do financeiro para gerar ou não contas a pagar na pré-entrada.
+            </p>
+          </div>
+          {podeConferencia ? (
+            <button type="button" className={btnSecondary} onClick={() => setVistaTarefas(false)}>
+              Voltar à conferência
+            </button>
+          ) : null}
+        </div>
+        <DoubleCheckInTarefasPanel
+          podeListar={podeConferencia || podeVerTarefas}
+          podeCriar={podeCriarTarefas}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-w-0 space-y-4">
       <CarregandoInformacoesOverlay show={loading || syncing} mode="contained" />
@@ -1169,6 +1205,10 @@ export default function DoubleCheckInPage() {
             disabled={loading || syncing}
           >
             Filtrar
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => setVistaTarefas(true)}>
+            <ClipboardList className="h-4 w-4" />
+            Tarefas
           </button>
           <button
             type="button"
@@ -1370,6 +1410,18 @@ export default function DoubleCheckInPage() {
                         ) : null}
                       </div>
                       <div className="text-xs tabular-nums text-slate-400">NF-e {n.numeroNfe ?? '—'}</div>
+                      {n.tarefaFinanceiro ? (
+                        <div
+                          className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                            n.tarefaFinanceiro.bloqueio
+                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
+                              : 'bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
+                          }`}
+                          title={n.tarefaFinanceiro.observacao ?? undefined}
+                        >
+                          Financeiro: {n.tarefaFinanceiro.gerarContasPagar ? 'gerar contas' : 'não gerar contas'}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="overflow-hidden px-4 py-3.5" title={n.tipoMovimentacao ?? undefined}>
                       <div className="truncate text-slate-700 dark:text-slate-200">
@@ -1636,6 +1688,31 @@ export default function DoubleCheckInPage() {
                   </button>
                 </div>
               </div>
+              {modalNota.tarefaFinanceiro ? (
+                <div
+                  className={`border-b px-5 py-3 text-sm ${
+                    modalNota.tarefaFinanceiro.bloqueio
+                      ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100'
+                      : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100'
+                  }`}
+                  role="status"
+                >
+                  <p className="font-semibold">
+                    Financeiro: {modalNota.tarefaFinanceiro.gerarContasPagar ? 'gerar contas a pagar' : 'não gerar contas a pagar'}
+                  </p>
+                  <p className="mt-1">
+                    {modalNota.tarefaFinanceiro.observacao?.trim() || 'Sem observação.'}
+                  </p>
+                  <p className="mt-1 text-xs opacity-80">
+                    Orientação de {modalNota.tarefaFinanceiro.criadoPor}. A conferência só fecha se a flag do documento estiver de acordo.
+                  </p>
+                  {modalNota.tarefaFinanceiro.bloqueio ? (
+                    <p className="mt-2 font-medium">{modalNota.tarefaFinanceiro.bloqueio}</p>
+                  ) : (
+                    <p className="mt-2">A flag do documento já está de acordo com a orientação.</p>
+                  )}
+                </div>
+              ) : null}
               <div className="relative min-h-[12rem] flex-1 overflow-auto p-4">
                 <CarregandoInformacoesOverlay show={compLoading} mode="contained" />
                 {compBloqueioMsg && (
@@ -1757,7 +1834,9 @@ export default function DoubleCheckInPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-600 dark:bg-slate-900/40">
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {regimeDaNota(modalNota) === 'nao_aplicada' ? (
+                  {modalNota.tarefaFinanceiro?.bloqueio ? (
+                    <span>{modalNota.tarefaFinanceiro.bloqueio}</span>
+                  ) : regimeDaNota(modalNota) === 'nao_aplicada' ? (
                     <span>
                       Conferência não aplicada para entradas até 18/09/2026.
                     </span>
@@ -1819,6 +1898,7 @@ export default function DoubleCheckInPage() {
                     className={btnPrimary}
                     disabled={
                       Boolean(modalNota.conferido) ||
+                      Boolean(modalNota.tarefaFinanceiro?.bloqueio) ||
                       regimeDaNota(modalNota) === 'nao_aplicada' ||
                       compLoading ||
                       faturaXmlBloqueiaConferencia(compLinhas, compCriterios, compCamposLancados) ||

@@ -22,7 +22,9 @@ import {
 import {
   ehTipoPreEntrada,
   RECEBIMENTO_IDS_TIPO_PRE_ENTRADA,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL,
 } from './recebimentoNomusRepository.js';
+import { normalizarNumeroNf } from '../utils/doubleCheckInTarefaNf.js';
 import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
 import { resolverPagamentoPreEntradaLote } from './doubleCheckInPagamentoXmlRepository.js';
 import type { PagamentoPreEntradaResolvido } from './nfeXmlParcelas.js';
@@ -50,6 +52,9 @@ export type DoubleCheckInNota = {
   nomeCriador: string | null;
   /** Tipo de movimentação vigente do documento no Nomus. */
   tipoMovimentacao: string | null;
+  idTipoMovimentacao: number | null;
+  /** 0 = não gera contas a pagar. Ausente no Nomus conta como 1. */
+  geraAgendamentoFinanceiro: number;
   /** Pedidos de compra ligados aos itens da nota, sem repetir o mesmo pedido. */
   pedidosVinculados: Array<{ id: number; nome: string }>;
   qtdeItens: number;
@@ -109,6 +114,8 @@ SELECT
   pe.nome AS nomeParceiro,
   MAX(NULLIF(TRIM(uc.nome), '')) AS nomeCriador,
   MAX(NULLIF(TRIM(tp.nome), '')) AS tipoMovimentacao,
+  de.idTipoMovimentacao AS idTipoMovimentacao,
+  IFNULL(de.geraAgendamentoFinanceiro, 1) AS geraAgendamentoFinanceiro,
   COUNT(ide.id) AS qtdeItens
 FROM itemdocumentoestoque ide
 LEFT JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
@@ -127,7 +134,9 @@ GROUP BY
   DATE(de.dataEntrada),
   DATE(de.dataEmissao),
   de.idParceiro,
-  pe.nome
+  pe.nome,
+  de.idTipoMovimentacao,
+  de.geraAgendamentoFinanceiro
 ORDER BY DATE(de.dataEntrada) DESC, de.id DESC
 LIMIT 2000
 `.trim();
@@ -283,6 +292,11 @@ export async function queryDoubleCheckInNotas(params: {
       nomeParceiro: strOrNull(r.nomeParceiro ?? r['nomeParceiro']),
       nomeCriador: strOrNull(r.nomeCriador ?? r['nomeCriador']),
       tipoMovimentacao: strOrNull(r.tipoMovimentacao ?? r['tipoMovimentacao']),
+      idTipoMovimentacao:
+        r.idTipoMovimentacao != null ? toInt(r.idTipoMovimentacao ?? r['idTipoMovimentacao']) : null,
+      geraAgendamentoFinanceiro: toInt(
+        r.geraAgendamentoFinanceiro ?? r['geraAgendamentoFinanceiro'] ?? 1
+      ),
       pedidosVinculados: [],
       qtdeItens: toInt(r.qtdeItens ?? r['qtdeItens']),
     }));
@@ -322,6 +336,123 @@ export async function queryDoubleCheckInDataEntrada(
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[doubleCheckInRepository] queryDoubleCheckInDataEntrada:', msg);
     return { dataEntrada: null, erro: msg };
+  }
+}
+
+const SQL_CONTEXTO_TAREFA = `
+SELECT
+  nfe.numero AS numeroNfe,
+  de.idTipoMovimentacao AS idTipoMovimentacao,
+  IFNULL(de.geraAgendamentoFinanceiro, 1) AS geraAgendamentoFinanceiro
+FROM documentoestoque de
+LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.id = ?
+LIMIT 1
+`.trim();
+
+const SQL_PRE_ENTRADA_MESMA_NF = `
+SELECT de.id AS idDocumento, nfe.numero AS numeroNfe
+FROM documentoestoque de
+INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.id <> ?
+  AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+  AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  AND nfe.numero IS NOT NULL
+  AND (
+    nfe.numero = ?
+    OR TRIM(LEADING '0' FROM TRIM(nfe.numero)) = ?
+    OR nfe.numero LIKE ?
+  )
+LIMIT 30
+`.trim();
+
+/** Cabeçalho usado para cruzar a orientação do financeiro com a flag do documento. */
+export async function queryContextoTarefaDocumento(idDocumento: number): Promise<{
+  documento: {
+    numeroNfe: string | null;
+    idTipoMovimentacao: number | null;
+    geraAgendamentoFinanceiro: number;
+    existeOutraPreEntradaDaMesmaNf: boolean;
+  } | null;
+  erro?: string;
+}> {
+  if (!isNomusEnabled()) {
+    return { documento: null, erro: 'NOMUS_DB_URL não configurado' };
+  }
+  const pool = getNomusPool();
+  if (!pool) return { documento: null, erro: 'NOMUS_DB_URL não configurado' };
+
+  try {
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, SQL_CONTEXTO_TAREFA, [
+      idDocumento,
+    ]);
+    const row = Array.isArray(rows) ? rows[0] : undefined;
+    if (!row) return { documento: null };
+    const numeroNfe = strOrNull(row.numeroNfe);
+    const norm = normalizarNumeroNf(numeroNfe);
+    let existeOutraPreEntradaDaMesmaNf = false;
+    if (norm) {
+      const [irmas] = await nomusQueryWithRetry<Record<string, unknown>[]>(
+        pool,
+        SQL_PRE_ENTRADA_MESMA_NF,
+        [idDocumento, numeroNfe, norm, `%${norm}%`]
+      );
+      const lista = Array.isArray(irmas) ? irmas : [];
+      existeOutraPreEntradaDaMesmaNf = lista.some(
+        (irma) => normalizarNumeroNf(strOrNull(irma.numeroNfe)) === norm
+      );
+    }
+    return {
+      documento: {
+        numeroNfe,
+        idTipoMovimentacao: row.idTipoMovimentacao != null ? toInt(row.idTipoMovimentacao) : null,
+        geraAgendamentoFinanceiro: toInt(row.geraAgendamentoFinanceiro ?? 1),
+        existeOutraPreEntradaDaMesmaNf,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[doubleCheckInRepository] queryContextoTarefaDocumento:', msg);
+    return { documento: null, erro: msg };
+  }
+}
+
+/** Normas de NF que já têm pré-entrada no Nomus, para não pendurar a orientação na entrada efetivada. */
+export async function normasComPreEntradaNomus(normas: string[]): Promise<Set<string>> {
+  const unicas = [...new Set(normas.map((n) => n.trim()).filter(Boolean))].slice(0, 40);
+  const encontradas = new Set<string>();
+  if (unicas.length === 0 || !isNomusEnabled()) return encontradas;
+  const pool = getNomusPool();
+  if (!pool) return encontradas;
+  const clausulas = unicas
+    .map(() => `(nfe.numero = ? OR TRIM(LEADING '0' FROM TRIM(nfe.numero)) = ? OR nfe.numero LIKE ?)`)
+    .join(' OR ');
+  const params: string[] = [];
+  for (const norm of unicas) {
+    params.push(norm, norm, `%${norm}%`);
+  }
+  const sql = `
+SELECT nfe.numero AS numeroNfe
+FROM documentoestoque de
+INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+  AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  AND nfe.numero IS NOT NULL
+  AND (${clausulas})
+LIMIT 80
+`.trim();
+  try {
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, sql, params);
+    const lista = Array.isArray(rows) ? rows : [];
+    for (const row of lista) {
+      const norm = normalizarNumeroNf(strOrNull(row.numeroNfe));
+      if (norm && unicas.includes(norm)) encontradas.add(norm);
+    }
+    return encontradas;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[doubleCheckInRepository] normasComPreEntradaNomus:', msg);
+    return encontradas;
   }
 }
 

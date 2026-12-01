@@ -422,6 +422,62 @@ model DoubleCheckInComparativoObsHist {
   @@map("double_checkin_comparativo_obs_hist")
 }
 
+/// Lote enviado pelo financeiro: orientação de gerar ou não contas a pagar, com e-mail.
+model DoubleCheckInTarefa {
+  id             Int      @id @default(autoincrement())
+  criadoPorId    Int
+  criadoPorLogin String
+  criadoPorNome  String?
+  criadoEm       DateTime @default(now())
+  enviadoEm      DateTime @default(now())
+
+  itens         DoubleCheckInTarefaItem[]
+  destinatarios DoubleCheckInTarefaDestinatario[]
+
+  @@index([criadoEm])
+  @@map("double_checkin_tarefa")
+}
+
+/// Uma nota do lote. Pendente até a conferência da pré-entrada atender a orientação.
+model DoubleCheckInTarefaItem {
+  id                 Int       @id @default(autoincrement())
+  tarefaId           Int
+  numeroNf           String
+  numeroNfNorm       String
+  nomeFornecedor     String?
+  valorTotal         Float?
+  gerarContasPagar   Boolean
+  observacao         String?
+  /// pendente | concluida
+  status             String    @default("pendente")
+  idDocumentoEstoque Int?
+  concluidoEm        DateTime?
+  concluidoPorId     Int?
+  concluidoPorLogin  String?
+
+  tarefa DoubleCheckInTarefa @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
+
+  @@index([numeroNfNorm, status])
+  @@index([tarefaId])
+  @@map("double_checkin_tarefa_item")
+}
+
+/// Destinatário do e-mail da tarefa, gravado no momento do envio.
+model DoubleCheckInTarefaDestinatario {
+  id        Int     @id @default(autoincrement())
+  tarefaId  Int
+  usuarioId Int
+  nome      String?
+  email     String
+  /// para | copia
+  papel     String  @default("para")
+
+  tarefa DoubleCheckInTarefa @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
+
+  @@index([tarefaId])
+  @@map("double_checkin_tarefa_destinatario")
+}
+
 /// Resposta do conferente quando a pré-entrada não tem fatura no XML da NF.
 model DoubleCheckInPagamentoXml {
   id                 Int      @id @default(autoincrement())

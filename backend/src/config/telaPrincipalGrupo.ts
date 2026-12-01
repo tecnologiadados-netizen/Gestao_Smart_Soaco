@@ -12,6 +12,7 @@ export const TELA_PRINCIPAL_KEYS = [
   'coleta_precos',
   'pre_compra',
   'double_checkin',
+  'double_checkin_tarefas',
   'materiais_a_chegar',
   'solicitacoes_compra',
   'gestao_mesa',
@@ -96,6 +97,14 @@ export const TELA_PRINCIPAL_MAP: Record<
     path: '/compras/double-checkin',
     label: 'Double Check NFe',
     requiredAny: [PERMISSOES.COMPRAS_DOUBLE_CHECKIN],
+  },
+  double_checkin_tarefas: {
+    path: '/compras/double-checkin',
+    label: 'Tarefas da NF',
+    requiredAny: [
+      PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER,
+      PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR,
+    ],
   },
   materiais_a_chegar: {
     path: '/compras/materiais-a-chegar',

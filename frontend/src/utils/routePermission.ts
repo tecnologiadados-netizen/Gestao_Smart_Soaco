@@ -29,7 +29,10 @@ import {
   PERMISSOES_ACESSO_GESTAO_MESA,
   PERMISSOES_ACESSO_RECEBIMENTO,
 } from './recebimentoPermissoes';
-import { PERMISSOES_ACESSO_DOUBLE_CHECKIN } from './doubleCheckInPermissoes';
+import {
+  PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+  PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
+} from './doubleCheckInPermissoes';
 import { PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR } from './materiaisAChegarPermissoes';
 import { PERMISSOES_ACESSO_SOLICITACOES_COMPRA } from './solicitacoesCompraPermissoes';
 import { PERMISSOES_ACESSO_QUALIDADE } from './qualidadePermissoes';
@@ -102,6 +105,7 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
   '/compras': [
     PERMISSOES.COMPRAS_VER,
     ...PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+    ...PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
     ...PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR,
     ...PERMISSOES_ACESSO_SOLICITACOES_COMPRA,
   ],
@@ -109,7 +113,10 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
   '/compras/coletas-precos': [PERMISSOES.COMPRAS_VER],
   '/compras/pre-compra': [PERMISSOES.COMPRAS_VER],
   '/compras/painel-rupturas': [PERMISSOES.COMPRAS_VER],
-  '/compras/double-checkin': PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+  '/compras/double-checkin': [
+    ...PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+    ...PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
+  ],
   '/compras/rotina/pendencias': [PERMISSOES.COMPRAS_VER],
   '/compras/rotina/solicitacoes': PERMISSOES_ACESSO_SOLICITACOES_COMPRA,
   '/compras/materiais-a-chegar': PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR,

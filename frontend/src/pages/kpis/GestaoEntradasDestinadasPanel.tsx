@@ -3,6 +3,7 @@ import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalho
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
+import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
 import {
   fetchGestaoEntradasDestinadas,
   type EtapaDestinada,
@@ -136,6 +137,74 @@ function tomStatusOtimiza(status: ChamadoDestinadaLinha['status']): 'amber' | 'e
   return 'amber';
 }
 
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function ehAnaliseDivergencia(etapa: string | null): boolean {
+  const texto = semAcento(etapa ?? '').toLocaleLowerCase('pt-BR');
+  return texto.includes('analise') && texto.includes('diverg');
+}
+
+function chamadoEmAndamento(status: ChamadoDestinadaLinha['status']): boolean {
+  return status === 'in_progress' || status == null;
+}
+
+function urlNoNavegador(url: string): string {
+  try {
+    return `${window.location.origin}${new URL(url).pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function LinkDivergenciaOtimiza({ linha }: { linha: LinhaDestinada }) {
+  const [abrindo, setAbrindo] = useState(false);
+  const [falha, setFalha] = useState(false);
+
+  async function abrir() {
+    if (abrindo || linha.idDocumento == null || linha.idDocumento <= 0) return;
+    setAbrindo(true);
+    setFalha(false);
+    try {
+      const resultado = await criarLinkEvidenciaDoubleCheck({
+        idDocumento: linha.idDocumento,
+        numeroDocumentoFiscal: linha.numeroDocumento,
+        numeroNfe: linha.numero,
+        dataEntrada: linha.dataEntrada,
+        dataEmissao: linha.dataEmissao,
+        nomeParceiro: linha.nomeFornecedor,
+      });
+      if (!resultado.url) {
+        setFalha(true);
+        return;
+      }
+      window.open(urlNoNavegador(resultado.url), '_blank', 'noopener,noreferrer');
+    } catch {
+      setFalha(true);
+    } finally {
+      setAbrindo(false);
+    }
+  }
+
+  return (
+    <span className="basis-full">
+      <button
+        type="button"
+        className="text-[11px] font-semibold text-sky-700 underline decoration-sky-700/40 hover:text-sky-900 disabled:opacity-60 dark:text-sky-300 dark:hover:text-sky-100"
+        onClick={(evento) => {
+          evento.stopPropagation();
+          void abrir();
+        }}
+        disabled={abrindo}
+      >
+        {abrindo ? 'Abrindo…' : 'Ver divergência'}
+      </button>
+      {falha ? <span className="ml-1 text-[11px] text-rose-600 dark:text-rose-300">não abriu</span> : null}
+    </span>
+  );
+}
+
 function textoOtimizaChamado(item: ChamadoDestinadaLinha): string {
   const responsavel = item.responsavel?.trim();
   const etapa = item.etapa?.trim();
@@ -250,6 +319,12 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
               </span>
               {etapa ? (
                 <span className="basis-full text-[11px] leading-4 text-slate-500 dark:text-slate-400">{etapa}</span>
+              ) : null}
+              {ehAnaliseDivergencia(etapa ?? null) &&
+              chamadoEmAndamento(item.status) &&
+              linha.idDocumento != null &&
+              linha.idDocumento > 0 ? (
+                <LinkDivergenciaOtimiza linha={linha} />
               ) : null}
             </li>
           );
