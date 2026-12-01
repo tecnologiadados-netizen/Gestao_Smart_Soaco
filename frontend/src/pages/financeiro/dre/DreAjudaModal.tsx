@@ -29,6 +29,11 @@ const SECOES: SecaoAjuda[] = [
         texto:
           'Cada bloco (Só Aço, Só Móveis, Refrigeração, RN Marques) só entra na grade quando a empresa correspondente está selecionada no filtro. Assim você compara o faturamento de cada operação sem misturar o que não quer ver.',
       },
+      {
+        titulo: 'Detalhe do faturamento',
+        texto:
+          'Clique na célula de receita para abrir uma linha por nota: data, NF (número da NF-e e, abaixo, o documento Nomus), pedido, cliente, movimentação e valor. Clique na nota para expandir os produtos, com grupo, quantidade e valor. No indireto, a expansão também mostra unitário, MKP %, bruto e valor indireto. A soma dos produtos da nota é o valor da linha, e o total do modal continua igual à célula da grade.',
+      },
     ],
   },
   {

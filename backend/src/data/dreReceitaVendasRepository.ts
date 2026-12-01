@@ -26,6 +26,7 @@ export type DreReceitaVendasAgregadoRow = {
 
 export type DreReceitaVendasDetalheRow = {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -44,6 +45,8 @@ export type DreReceitaVendasDetalheRow = {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
 };
 
 const PSM_PEDIDO_EMISAO_MIN = '2024-01-01';
@@ -152,6 +155,7 @@ export async function queryDreReceitaVendasDetalhe(params: {
     const detalhes = slice
       .map((r) => ({
       idItemDocumentoEstoque: toInt(r.idItemDocumentoEstoque),
+      idDocumentoEstoque: toInt(r.idDocumentoEstoque),
       idItemPedido: r.idItemPedido != null ? toInt(r.idItemPedido) : null,
       pedido: r.pedido != null ? String(r.pedido) : null,
       idItemPedidoSM: String(r.idItemPedidoSM ?? ID_ITEM_PEDIDO_SM_SO_ACO),
@@ -170,6 +174,8 @@ export async function queryDreReceitaVendasDetalhe(params: {
       mes: toInt(r.mes),
       ano: toInt(r.ano),
       numeroDocumentoFiscal: r.numeroDocumentoFiscal != null ? toInt(r.numeroDocumentoFiscal) : null,
+      numeroNfe: r.numeroNfe != null ? String(r.numeroNfe).trim() || null : null,
+      cliente: r.cliente != null ? String(r.cliente).trim() || null : null,
     }))
       .filter((r) => r.idItemPedidoSM === ID_ITEM_PEDIDO_SM_SO_ACO);
     return { detalhes, truncado: truncado || undefined };

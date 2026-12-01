@@ -2,6 +2,7 @@
 -- Parâmetros: psm (1,2), período de.dataEmissao (3,4), idEmpresaSaida (5), LIMIT (6).
 SELECT
   base.idItemDocumentoEstoque,
+  base.idDocumentoEstoque,
   base.idItemPedido,
   base.pedido,
   base.idItemPedidoSM,
@@ -19,10 +20,13 @@ SELECT
   base.familiaProduto,
   base.mes,
   base.ano,
-  base.numeroDocumentoFiscal
+  base.numeroDocumentoFiscal,
+  base.numeroNfe,
+  base.cliente
 FROM (
   SELECT
     ide.id AS idItemDocumentoEstoque,
+    de.id AS idDocumentoEstoque,
     ip.id AS idItemPedido,
     pd.nome AS pedido,
     IF(psm.idItemPedido IS NOT NULL, 'So Moveis', 'So Aco') AS idItemPedidoSM,
@@ -56,11 +60,14 @@ FROM (
     fp.nome AS familiaProduto,
     MONTH(de.dataEmissao) AS mes,
     YEAR(de.dataEmissao) AS ano,
-    de.numeroDocumentoFiscal AS numeroDocumentoFiscal
+    de.numeroDocumentoFiscal AS numeroDocumentoFiscal,
+    nfe.numero AS numeroNfe,
+    parc.nome AS cliente
   FROM itemdocumentoestoque ide
   LEFT JOIN tipomovimentacao tm ON ide.idTipoMovimentacao = tm.id
   LEFT JOIN documentoestoque de ON ide.idDocumentoEstoque = de.id
   LEFT JOIN nfe nfe ON nfe.idDocumentoEstoque = de.id
+  LEFT JOIN pessoa parc ON parc.id = de.idParceiro
   LEFT JOIN produto p ON p.id = ide.idProduto
   LEFT JOIN grupoproduto gp ON p.idGrupoProduto = gp.id
   LEFT JOIN familiaproduto fp ON p.idFamiliaProduto = fp.id
@@ -103,6 +110,7 @@ FROM (
     AND TRIM(CAST(de.numeroDocumentoFiscal AS CHAR)) <> ''
   GROUP BY
     ide.id,
+    de.id,
     ide.idProduto,
     p.nome,
     ip.id,
@@ -110,6 +118,8 @@ FROM (
     DATE(de.dataEmissao),
     tm.nome,
     nfe.status,
+    nfe.numero,
+    parc.nome,
     ide.qtde,
     ide.valorUnitario,
     COALESCE(gp.nome, 'Outros'),

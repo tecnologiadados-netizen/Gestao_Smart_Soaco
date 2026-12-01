@@ -912,6 +912,7 @@ export async function fetchDreCpvSoAco(params: {
 
 export interface DreReceitaVendasDetalheLinha {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -930,6 +931,8 @@ export interface DreReceitaVendasDetalheLinha {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
 }
 
 export async function fetchDreReceitaVendasDetalhe(params: {
@@ -1011,6 +1014,7 @@ export async function fetchDreReceitaIndiretaProdutos(params: {
 
 export interface DreReceitaIndiretaDetalheLinha {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -1029,6 +1033,8 @@ export interface DreReceitaIndiretaDetalheLinha {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
   percMarkup: number;
   valorIndireto: number;
 }
