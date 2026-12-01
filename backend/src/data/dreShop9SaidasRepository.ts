@@ -15,13 +15,16 @@ import {
   type Shop9LinhaEmpresa,
 } from './dfcShop9Empresa.js';
 import { formatSqlDateYmd } from './dfcDateUtils.js';
-import { resolverPathKeyDreSaidasShop9 } from './drePlanoContasMap.js';
+import { pathKeyDrePorCodigo, resolverPathKeyDreSaidasShop9 } from './drePlanoContasMap.js';
 import { resolverPathKeyInssPoolAgregacao } from './dreInssRateio.js';
 import type { DreSaidasSoAcoAgregado, DreSaidasSoAcoNaoMapeado } from './dreSaidasSoAcoRepository.js';
 import {
   limparNomePlanoShop9Dre,
   deduplicarLinhasShop9SaidasDre,
-  ehPlanoSimplesNacionalShop9Dre,
+  ehLancamentoSimplesNacionalShop9Dre,
+  ehPlanoDividaFederalShop9Dre,
+  forcarPathKeySimplesNacionalShop9Dre,
+  descricaoTemParcelamentoSimplesShop9Dre,
 } from './dreShop9SaidasUtils.js';
 import type { DfcAgendamentoDetalheRow, DfcAgendamentoGranularidade } from './dfcAgendamentoRepository.js';
 import { aplicarLimiteDetalhe, LIMITE_DETALHE_MODAL } from './detalheLimite.js';
@@ -131,8 +134,13 @@ export function agregarLinhasShop9SaidasDre(
     const periodo = granularidade === 'mes' ? ymd.slice(0, 7) : ymd;
 
     const nomePlano = row.nomePlanoContas.trim();
-    const pathKeyInss = resolverPathKeyInssPoolAgregacao(nomePlano, row.ordemPlanoContas3, 'shop9');
-    const pathKey = pathKeyInss ?? resolverPathKeyDreSaidasShop9(row.ordemPlanoContas3, nomePlano);
+    const descricao = row.descricaoLancamento;
+    // Simples Nacional migrado no Shop9 para Dívida Federal: só entra na DRE (4.14)
+    // quando a descrição/observação traz PARCELAMENTO SIMPLES.
+    const pathKey = forcarPathKeySimplesNacionalShop9Dre(nomePlano, descricao)
+      ? pathKeyDrePorCodigo('4.14')
+      : (resolverPathKeyInssPoolAgregacao(nomePlano, row.ordemPlanoContas3, 'shop9') ??
+        resolverPathKeyDreSaidasShop9(row.ordemPlanoContas3, nomePlano));
 
     if (!pathKey) {
       const k = `${row.ordemPlanoContas3 ?? 0}\t${nomePlano}`;
@@ -153,7 +161,7 @@ export function agregarLinhasShop9SaidasDre(
     agregado.set(aggKey, (agregado.get(aggKey) ?? 0) + valor);
 
     if (
-      ehPlanoSimplesNacionalShop9Dre(nomePlano) &&
+      ehLancamentoSimplesNacionalShop9Dre(nomePlano, descricao) &&
       row.ordemFilial === SHOP9_FILIAL_RN_MARQUES_DRE
     ) {
       simplesNacionalFilial6PorPeriodo[periodo] =
@@ -280,9 +288,11 @@ export async function queryDreShop9RateioFornecedorTotais(params: {
     const totaisFiltro = new Map<string, number>();
     for (const row of rows) {
       const nomePlano = row.nomePlanoContas.trim();
-      const pk =
-        resolverPathKeyInssPoolAgregacao(nomePlano, row.ordemPlanoContas3, 'shop9') ??
-        resolverPathKeyDreSaidasShop9(row.ordemPlanoContas3, nomePlano);
+      const descricao = row.descricaoLancamento;
+      const pk = forcarPathKeySimplesNacionalShop9Dre(nomePlano, descricao)
+        ? pathKeyDrePorCodigo('4.14')
+        : (resolverPathKeyInssPoolAgregacao(nomePlano, row.ordemPlanoContas3, 'shop9') ??
+          resolverPathKeyDreSaidasShop9(row.ordemPlanoContas3, nomePlano));
       if (pk !== pathKey) continue;
 
       if (!linhaPassaFornecedoresRateio(row.nomeCliFor, nomes)) continue;
@@ -427,6 +437,16 @@ export async function queryDreShop9SaidasDetalhe(params: {
     for (const row of rows) {
       const idPlano = row.ordemPlanoContas3;
       if (idPlano == null || (!todasContas && !idsSet.has(idPlano))) continue;
+
+      // Dívida Federal só entra no detalhe do Simples (ids de 4.14) com PARCELAMENTO SIMPLES.
+      // Em todasContas (export) mantém todos os títulos da conta.
+      if (
+        !todasContas &&
+        ehPlanoDividaFederalShop9Dre(row.nomePlanoContas) &&
+        !descricaoTemParcelamentoSimplesShop9Dre(row.descricaoLancamento)
+      ) {
+        continue;
+      }
 
       const valor = Math.abs(row.valorBase);
       if (valor <= 0) continue;

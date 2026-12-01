@@ -45,6 +45,11 @@ const SECOES: SecaoAjuda[] = [
           'ICMS s/ vendas, substituição tributária e guia de antecipação ficam no grupo 4.1 ICMS. O valor do grupo é a soma das três. Clique nele para abrir os lançamentos juntos; expanda se quiser ver cada parte. ICMS Difal continua em linha própria.',
       },
       {
+        titulo: 'Simples Nacional (Shop9)',
+        texto:
+          'Além da conta de plano com “Simples” no nome, a DRE traz para 4.14 Imposto – Simples Nacional os títulos Shop9 em Dívida Federal cuja descrição/observação contenha PARCELAMENTO SIMPLES. Os demais lançamentos de Dívida Federal não entram nessa linha.',
+      },
+      {
         titulo: 'Detalhe de lançamentos',
         texto:
           'O modal de uma despesa lista os lançamentos Nomus e Shop9 daquela conta e daquele mês. O total, sem filtro na grade do modal, deve bater com o valor da célula. O rodapé mostra o valor da grade para conferir. Quando o lançamento tem nota ou documento de entrada com itens, clique na linha para abrir produto, grupo, quantidade e valor logo abaixo.',
