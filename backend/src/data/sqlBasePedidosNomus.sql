@@ -88,7 +88,12 @@ then 'Teresina' else
 	((ip.qtde - ip.qtdeAtendida)+coalesce(devol.qtdDevolvida,0)))  as 'Valor Pendente',
 	((((round((ip.valorTotalComDesconto * ifnull(t.aliquotaIPI/100,0)),2))+ifnull(ip.valorTotalComDesconto,0))/ip.qtde) * 
 	 ifnull(prm.qtdeVinculada,0)) as 'Valor Romaneado',
-	(ifnull(max(nfef.valorTotalComDesconto),0)+ifnull(max(t.valorIPI),0)) as 'Valor Faturado Entrega Futura + IPI do item do Pedido',
+	case
+		when ifnull(max(nfef.numerosNf), '') <> ''
+		then ifnull(max(nfef.valorTotalComDesconto), 0) + ifnull(max(t.valorIPI), 0)
+		else 0
+	end as 'Valor Faturado Entrega Futura + IPI do item do Pedido',
+	ifnull(max(nfef.numerosNf), '') as 'NF vinculada',
 	ifnull(max(ef_base.datasBaseEF), '') as 'Data base entrega futura',
 	emp.opcao as 'Venda por qual empresa?',
 	vr.nome as 'Vendedor/Representante',
@@ -321,13 +326,19 @@ END AS StatusPedido
 	left join
 	(select
 	ideipv.idItemPedidoVenda,
-	sum(ifnull(ide.valorTotalComDesconto,0)) as valorTotalComDesconto
+	sum(ifnull(ide.valorTotalComDesconto,0)) as valorTotalComDesconto,
+	group_concat(
+	  distinct trim(cast(nfe_nf.numero as char))
+	  order by trim(cast(nfe_nf.numero as char))
+	  separator ', '
+	) as numerosNf
 	from itemdocumentoestoque_itempedidovenda ideipv
 	left join itemdocumentoestoque ide on ide.id = ideipv.idItemDocumentoEstoque
 	left join documentoestoque de_nf on de_nf.id = ide.idDocumentoEstoque
 	left join nfe nfe_nf on nfe_nf.idDocumentoEstoque = de_nf.id
 	where de_nf.idTipoMovimentacao in (/*PCP_EF_TIPOS_IN*/)
 	  and nfe_nf.status in (/*PCP_EF_NFE_STATUS_IN*/)
+	  and nullif(trim(cast(nfe_nf.numero as char)), '') is not null
 	group by ideipv.idItemPedidoVenda) nfef on nfef.idItemPedidoVenda = ip.id
 	left join
 	(select

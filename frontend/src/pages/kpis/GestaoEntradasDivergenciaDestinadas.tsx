@@ -1,0 +1,689 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type { LinhaDestinada } from '../../api/gestaoEntradas';
+import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
+import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalhoBtn';
+import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
+import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
+
+const COR_ANDAMENTO = '#FBBF24';
+const COR_CONCLUIDO = '#34D399';
+const COR_CANCELADO = '#94A3B8';
+const COR_SEM_STATUS = '#A78BFA';
+
+const ROTULO: Record<string, string> = {
+  valor_unitario: 'Valor unitário',
+  qtde: 'Quantidade',
+  ipi: 'IPI',
+  condicao_pagamento: 'Condição de pagamento',
+  cnpj: 'CNPJ',
+  sem_vinculo_pedido: 'Sem vínculo com pedido',
+  pedido_nao_liberado: 'Pedido não foi liberado',
+};
+
+const ORDEM = [
+  'valor_unitario',
+  'qtde',
+  'ipi',
+  'condicao_pagamento',
+  'cnpj',
+  'sem_vinculo_pedido',
+];
+
+type StatusChamado = LinhaDestinada['chamados'][number]['status'];
+type ChamadoLinha = LinhaDestinada['chamados'][number];
+type ItemLista = { linha: LinhaDestinada; chamados: ChamadoLinha[] };
+type ColunaLista = {
+  id:
+    | 'nf'
+    | 'fornecedor'
+    | 'chamado'
+    | 'quantidade'
+    | 'reconhecimento'
+    | 'nenhum'
+    | 'campo'
+    | 'double_check';
+  label: string;
+};
+type StatusCampo = 'emAndamento' | 'concluidos' | 'cancelados' | 'semStatus';
+
+type ListaAberta =
+  | { tipo: 'com'; titulo: string }
+  | { tipo: 'sem'; titulo: string }
+  | { tipo: 'andamento'; titulo: string }
+  | { tipo: 'media'; titulo: string }
+  | { tipo: 'campo'; campo: string; status: StatusCampo; titulo: string };
+
+const tooltipStyle = {
+  borderRadius: 12,
+  border: '1px solid rgba(148,163,184,0.25)',
+  background: '#161822',
+  color: '#f8fafc',
+  boxShadow: '0 12px 30px rgba(0,0,0,0.3)',
+};
+
+export function rotuloCampoDivergencia(chave: string): string {
+  return ROTULO[chave] ?? chave;
+}
+
+export function rotulosCamposDivergencia(campos: string[] | undefined): string {
+  return (campos ?? [])
+    .filter((campo) => campo !== 'nao_descrito')
+    .map(rotuloCampoDivergencia)
+    .join(' · ');
+}
+
+function chamadosDeDivergencia(linha: LinhaDestinada): ChamadoLinha[] {
+  return linha.chamados.filter((chamado) => chamado.trilha?.divergencia === true);
+}
+
+function chamadosDeReconhecimento(linha: LinhaDestinada): ChamadoLinha[] {
+  return linha.chamados.filter((chamado) => {
+    const texto = [
+      chamado.trilha?.tipo,
+      chamado.etapa,
+      ...(chamado.trilha?.caminho ?? []),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLocaleLowerCase('pt-BR');
+    return texto.includes('reconhecimento');
+  });
+}
+
+function quantidadeChamados(chamados: ChamadoLinha[]): number {
+  return new Set(chamados.map((chamado) => chamado.numero)).size;
+}
+
+function statusMaisAberto(atual: StatusChamado | undefined, proximo: StatusChamado): StatusChamado {
+  const peso = (status: StatusChamado) => {
+    if (status === 'in_progress') return 0;
+    if (status == null) return 1;
+    if (status === 'completed') return 2;
+    return 3;
+  };
+  if (atual === undefined || peso(proximo) < peso(atual)) return proximo;
+  return atual;
+}
+
+function labelStatus(status: StatusChamado): string {
+  if (status === 'completed') return 'Concluído';
+  if (status === 'cancelled') return 'Cancelado';
+  if (status === 'in_progress') return 'Em andamento';
+  return 'Sem status';
+}
+
+function chamadoNoStatusCampo(chamado: ChamadoLinha, status: StatusCampo): boolean {
+  if (status === 'emAndamento') return chamado.status === 'in_progress';
+  if (status === 'concluidos') return chamado.status === 'completed';
+  if (status === 'cancelados') return chamado.status === 'cancelled';
+  return chamado.status == null;
+}
+
+function campoDoGrafico(campo: string): string {
+  return campo === 'pedido_nao_liberado' ? 'sem_vinculo_pedido' : campo;
+}
+
+function chamadoPertenceAoCampo(chamado: ChamadoLinha, campo: string): boolean {
+  return (chamado.trilha?.campos ?? []).some((item) => campoDoGrafico(item) === campo);
+}
+
+function textoChamados(chamados: ChamadoLinha[]): string {
+  return chamados.map((chamado) => `${chamado.numero} · ${labelStatus(chamado.status)}`).join(' | ') || '—';
+}
+
+function textoObservacoes(chamados: ChamadoLinha[]): string {
+  return chamados.map((chamado) => chamado.trilha?.observacao).filter(Boolean).join(' · ') || '—';
+}
+
+function textoCelulaLista(item: ItemLista, coluna: ColunaLista['id']): string {
+  if (coluna === 'nf') {
+    return [item.linha.numero, item.linha.numeroDocumento].filter(Boolean).join(' · ');
+  }
+  if (coluna === 'fornecedor') return item.linha.nomeFornecedor || '—';
+  if (coluna === 'chamado' || coluna === 'reconhecimento') return textoChamados(item.chamados);
+  if (coluna === 'quantidade') return String(quantidadeChamados(item.chamados));
+  if (coluna === 'nenhum') return item.linha.chamados.length === 0 ? 'Sem chamado' : '—';
+  if (coluna === 'campo') {
+    return (
+      item.chamados
+        .flatMap((chamado) => chamado.trilha?.campos ?? [])
+        .map(rotuloCampoDivergencia)
+        .filter((campo, indice, todos) => todos.indexOf(campo) === indice)
+        .join(' · ') || '—'
+    );
+  }
+  if (coluna === 'double_check') {
+    return item.linha.idDocumento != null && item.linha.idDocumento > 0
+      ? 'Abrir'
+      : textoObservacoes(item.chamados);
+  }
+  return '—';
+}
+
+function urlNoNavegador(url: string): string {
+  try {
+    return `${window.location.origin}${new URL(url).pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function LinkDocumentoDoubleCheck({
+  linha,
+  textoFallback,
+}: {
+  linha: LinhaDestinada;
+  textoFallback?: string | null;
+}) {
+  const [abrindo, setAbrindo] = useState(false);
+  const [falha, setFalha] = useState(false);
+  const temDocumento = linha.idDocumento != null && linha.idDocumento > 0;
+
+  async function abrir() {
+    if (abrindo || !temDocumento || linha.idDocumento == null) return;
+    setAbrindo(true);
+    setFalha(false);
+    try {
+      const resultado = await criarLinkEvidenciaDoubleCheck({
+        idDocumento: linha.idDocumento,
+        numeroDocumentoFiscal: linha.numeroDocumento,
+        numeroNfe: linha.numero,
+        dataEntrada: linha.dataEntrada,
+        dataEmissao: linha.dataEmissao,
+        nomeParceiro: linha.nomeFornecedor,
+      });
+      if (!resultado.url) {
+        setFalha(true);
+        return;
+      }
+      window.open(urlNoNavegador(resultado.url), '_blank', 'noopener,noreferrer');
+    } catch {
+      setFalha(true);
+    } finally {
+      setAbrindo(false);
+    }
+  }
+
+  if (!temDocumento) return <span className="text-slate-500">{textoFallback || '—'}</span>;
+  return (
+    <span>
+      <button
+        type="button"
+        className="font-semibold text-sky-700 underline decoration-sky-700/40 hover:text-sky-900 disabled:opacity-60 dark:text-sky-300 dark:hover:text-sky-100"
+        onClick={() => void abrir()}
+        disabled={abrindo}
+      >
+        {abrindo ? 'Abrindo…' : 'Abrir'}
+      </button>
+      {falha ? (
+        <span className="ml-1 text-rose-600 dark:text-rose-300">{textoFallback || 'não abriu'}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function renderCelulaLista(item: ItemLista, coluna: ColunaLista['id']) {
+  if (coluna === 'nf') {
+    return (
+      <>
+        {item.linha.numero}
+        {item.linha.numeroDocumento ? (
+          <span className="mt-0.5 block font-normal text-slate-500">{item.linha.numeroDocumento}</span>
+        ) : null}
+      </>
+    );
+  }
+  if (coluna === 'fornecedor') return item.linha.nomeFornecedor || '—';
+  if (coluna === 'chamado' || coluna === 'reconhecimento') {
+    return item.chamados.length > 0
+      ? item.chamados.map((chamado) => (
+          <span key={chamado.numero} className="block">
+            {chamado.numero} · {labelStatus(chamado.status)}
+          </span>
+        ))
+      : '—';
+  }
+  if (coluna === 'quantidade') {
+    return <span className="font-semibold tabular-nums">{quantidadeChamados(item.chamados)}</span>;
+  }
+  if (coluna === 'nenhum') {
+    return item.linha.chamados.length === 0 ? <span className="font-medium">Sem chamado</span> : '—';
+  }
+  if (coluna === 'campo') {
+    return item.chamados.length > 0
+      ? item.chamados.map((chamado) => (
+          <span key={chamado.numero} className="block">
+            {(chamado.trilha?.campos ?? []).map(rotuloCampoDivergencia).join(' · ') || '—'}
+          </span>
+        ))
+      : '—';
+  }
+  if (coluna === 'double_check') {
+    return (
+      <LinkDocumentoDoubleCheck
+        linha={item.linha}
+        textoFallback={textoObservacoes(item.chamados)}
+      />
+    );
+  }
+  return '—';
+}
+
+function linhaDoClique<T extends { chave?: string; campo?: string; label?: string }>(row: unknown): T {
+  if (!row || typeof row !== 'object') return {} as T;
+  const obj = row as T & { payload?: T };
+  return obj.payload?.campo || obj.payload?.chave ? obj.payload : obj;
+}
+
+function ListaNotas({
+  linhas,
+  lista,
+  onClose,
+}: {
+  linhas: LinhaDestinada[];
+  lista: ListaAberta;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', aoTeclar);
+    return () => window.removeEventListener('keydown', aoTeclar);
+  }, [onClose]);
+
+  const itens = useMemo(() => {
+    if (lista.tipo === 'sem') {
+      return linhas
+        .filter((linha) => chamadosDeDivergencia(linha).length === 0)
+        .map((linha) => ({ linha, chamados: chamadosDeReconhecimento(linha) }));
+    }
+    const com = linhas
+      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
+      .filter((item) => item.chamados.length > 0);
+    if (lista.tipo === 'com' || lista.tipo === 'media') return com;
+    if (lista.tipo === 'andamento') {
+      return com
+        .map((item) => ({
+          ...item,
+          chamados: item.chamados.filter((chamado) => chamado.status === 'in_progress'),
+        }))
+        .filter((item) => item.chamados.length > 0);
+    }
+    if (lista.tipo === 'campo') {
+      return com
+        .map((item) => ({
+          ...item,
+          chamados: item.chamados.filter(
+            (chamado) =>
+              chamadoPertenceAoCampo(chamado, lista.campo) &&
+              chamadoNoStatusCampo(chamado, lista.status)
+          ),
+        }))
+        .filter((item) => item.chamados.length > 0);
+    }
+    return com;
+  }, [linhas, lista]);
+
+  const colunas = useMemo<ColunaLista[]>(
+    () =>
+      lista.tipo === 'sem'
+        ? [
+            { id: 'nf', label: 'NF' },
+            { id: 'fornecedor', label: 'Fornecedor' },
+            { id: 'reconhecimento', label: 'Chamado de reconhecimento' },
+            { id: 'nenhum', label: 'Nenhum chamado' },
+            { id: 'double_check', label: 'Double Check' },
+          ]
+        : lista.tipo === 'media'
+          ? [
+              { id: 'nf', label: 'NF' },
+              { id: 'fornecedor', label: 'Fornecedor' },
+              { id: 'quantidade', label: 'Quantidade de chamados' },
+              { id: 'chamado', label: 'Chamados' },
+              { id: 'double_check', label: 'Double Check' },
+            ]
+        : [
+            { id: 'nf', label: 'NF' },
+            { id: 'fornecedor', label: 'Fornecedor' },
+            { id: 'chamado', label: 'Chamado' },
+            { id: 'campo', label: 'Divergência' },
+            { id: 'double_check', label: 'Double Check' },
+          ],
+    [lista.tipo]
+  );
+  const getCellText = useCallback(
+    (item: ItemLista, coluna: string) => textoCelulaLista(item, coluna as ColunaLista['id']),
+    []
+  );
+  const valueForSort = useCallback(
+    (item: ItemLista, coluna: string) =>
+      coluna === 'quantidade' ? quantidadeChamados(item.chamados) : getCellText(item, coluna),
+    [getCellText]
+  );
+  const grade = useGradeFiltrosExcel<ItemLista>({
+    rows: itens,
+    columnIds: colunas.map((coluna) => coluna.id),
+    getCellText,
+    valueForSort,
+  });
+  const exibidos = grade.rowsExibidas;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/55 p-4 sm:p-8" onClick={onClose}>
+      <div
+        className="w-full max-w-6xl rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#12141c]"
+        onClick={(evento) => evento.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="divergencia-destinadas-titulo"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 id="divergencia-destinadas-titulo" className="text-sm font-semibold text-slate-900 dark:text-white">
+              {lista.titulo}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {exibidos.length} {exibidos.length === 1 ? 'nota' : 'notas'}
+              {exibidos.length !== itens.length ? ` de ${itens.length}` : ''}
+              {lista.tipo === 'sem'
+                ? ` · ${itens.filter((item) => item.chamados.length > 0).length} com reconhecimento · ${
+                    itens.filter((item) => item.linha.chamados.length === 0).length
+                  } sem nenhum chamado`
+                : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {grade.temFiltrosOuOrdem ? (
+              <button
+                type="button"
+                className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-white/10"
+                onClick={() => grade.limparFiltrosGrade()}
+              >
+                Limpar filtros
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
+              onClick={onClose}
+            >
+              Fechar
+            </button>
+          </div>
+        </div>
+        <div ref={grade.tableScrollRef} className="mt-3 max-h-[70vh] overflow-auto">
+          <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
+            <thead className="text-[11px] uppercase tracking-wide text-slate-500">
+              <tr>
+                {colunas.map((coluna) => {
+                  const sortAtivo =
+                    grade.sortState?.key === coluna.id ||
+                    grade.sortLevels.some((nivel) => nivel.id === coluna.id);
+                  return (
+                    <th
+                      key={coluna.id}
+                      className="sticky top-0 z-10 border-b border-slate-200 bg-white px-2 py-2 font-medium dark:border-white/10 dark:bg-[#12141c]"
+                    >
+                      <div className="flex min-w-0 items-center justify-between gap-1">
+                        <span className="min-w-0 truncate">{coluna.label}</span>
+                        <GradeFiltroCabecalhoBtn
+                          ativo={grade.colunaComFiltroAtivo(coluna.id) || sortAtivo}
+                          onClick={(evento) => grade.abrirFiltroExcel(coluna.id, evento)}
+                        />
+                      </div>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {exibidos.length === 0 ? (
+                <tr>
+                  <td colSpan={colunas.length} className="px-3 py-8 text-center text-slate-500">
+                    Nenhuma nota com os filtros da grade.
+                  </td>
+                </tr>
+              ) : (
+                exibidos.map((item, indice) => (
+                  <tr
+                    key={item.linha.idDestinada}
+                    className={indice % 2 === 0 ? 'bg-slate-50 dark:bg-white/[0.03]' : 'bg-slate-100 dark:bg-white/[0.06]'}
+                  >
+                    {colunas.map((coluna, colunaIndice) => (
+                      <td
+                        key={coluna.id}
+                        className={`border-b border-slate-200 px-2 py-2 align-top text-slate-700 dark:border-white/10 dark:text-slate-200 ${
+                          colunaIndice === 0 ? 'font-medium text-slate-900 dark:text-white' : ''
+                        } ${coluna.id === 'double_check' ? 'whitespace-nowrap' : ''}`}
+                      >
+                        {renderCelulaLista(item, coluna.id)}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {grade.colunaFiltroAberta && grade.filtroAbertoRect ? (
+          <GradeFiltroExcelPortal
+            colunaAberta={grade.colunaFiltroAberta}
+            rect={grade.filtroAbertoRect}
+            dropdownRef={grade.filtroDropdownRef}
+            excelFilterDrafts={grade.excelFilterDrafts}
+            setExcelFilterDrafts={grade.setExcelFilterDrafts}
+            valoresUnicosPorColuna={grade.valoresUnicosPorColuna}
+            onSortAsc={(coluna) => {
+              grade.setSortState({ key: coluna, direction: 'asc' });
+              grade.setSortLevels([]);
+              grade.fecharFiltroExcel();
+            }}
+            onSortDesc={(coluna) => {
+              grade.setSortState({ key: coluna, direction: 'desc' });
+              grade.setSortLevels([]);
+              grade.fecharFiltroExcel();
+            }}
+            onAplicar={grade.aplicarFiltroExcel}
+            onCancelar={grade.fecharFiltroExcel}
+          />
+        ) : null}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas: LinhaDestinada[] }) {
+  const [lista, setLista] = useState<ListaAberta | null>(null);
+  const resumo = useMemo(() => {
+    const com = linhas
+      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
+      .filter((item) => item.chamados.length > 0);
+    const porCampo = new Map<string, { emAndamento: number; concluidos: number; cancelados: number; semStatus: number }>();
+    for (const item of com) {
+      const statusPorCampo = new Map<string, StatusChamado>();
+      for (const chamado of item.chamados) {
+        for (const campo of chamado.trilha?.campos ?? []) {
+          const grupo = campoDoGrafico(campo);
+          statusPorCampo.set(grupo, statusMaisAberto(statusPorCampo.get(grupo), chamado.status));
+        }
+      }
+      for (const [campo, status] of statusPorCampo) {
+        const atual = porCampo.get(campo) ?? { emAndamento: 0, concluidos: 0, cancelados: 0, semStatus: 0 };
+        if (status === 'in_progress') atual.emAndamento += 1;
+        else if (status === 'completed') atual.concluidos += 1;
+        else if (status === 'cancelled') atual.cancelados += 1;
+        else atual.semStatus += 1;
+        porCampo.set(campo, atual);
+      }
+    }
+    const campos = [...porCampo.entries()]
+      .map(([campo, contagem]) => ({
+        campo,
+        label: rotuloCampoDivergencia(campo),
+        ...contagem,
+        notas: contagem.emAndamento + contagem.concluidos + contagem.cancelados + contagem.semStatus,
+      }))
+      .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
+    return {
+      total: linhas.length,
+      com: com.length,
+      sem: linhas.length - com.length,
+      emAndamento: com.filter((item) =>
+        item.chamados.some((chamado) => chamado.status === 'in_progress')
+      ).length,
+      mediaChamados:
+        com.length > 0
+          ? com.reduce((total, item) => total + quantidadeChamados(item.chamados), 0) / com.length
+          : 0,
+      campos,
+    };
+  }, [linhas]);
+
+  const altura = Math.max(220, resumo.campos.length * 48 + 28);
+
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
+      <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Divergência nas notas destinadas</h2>
+      <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
+        Das notas destinadas no período, quantas abriram chamado de divergência de PC × NF. A barra mostra
+        somente campos classificados como divergência real no Double Check; divergências benignas ficam de fora.
+        Reconhecimento de NF destinada não entra nesta conta.
+      </p>
+      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_0.8fr]">
+        <div className="grid min-h-[108px] grid-cols-2 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="px-3 py-2.5 text-left">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Notas destinadas</span>
+            <span className="mt-1 block text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{resumo.total}</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Total do período</span>
+          </div>
+          <button
+            type="button"
+            className="border-l border-slate-200/80 px-3 py-2.5 text-left transition hover:bg-white dark:border-white/10 dark:hover:bg-white/[0.06]"
+            onClick={() => setLista({ tipo: 'sem', titulo: 'Notas sem chamado de divergência' })}
+          >
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Sem divergência</span>
+            <span className="mt-1 block text-2xl font-semibold tabular-nums text-slate-400">{resumo.sem}</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Reconhecimento ou nenhum chamado</span>
+          </button>
+        </div>
+        <div className="grid min-h-[108px] grid-cols-2 overflow-hidden rounded-xl border border-amber-300/70 bg-amber-50/60 dark:border-amber-500/25 dark:bg-amber-500/[0.05]">
+          <button
+            type="button"
+            className="px-3 py-2.5 text-left transition hover:bg-amber-50 dark:hover:bg-amber-500/[0.1]"
+            onClick={() => setLista({ tipo: 'com', titulo: 'Notas com chamado de divergência' })}
+          >
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Com divergência</span>
+            <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.com}</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Chamado de PC × NF</span>
+          </button>
+          <button
+            type="button"
+            className="border-l border-amber-300/70 px-3 py-2.5 text-left transition hover:bg-amber-50 dark:border-amber-500/25 dark:hover:bg-amber-500/[0.1]"
+            onClick={() =>
+              setLista({ tipo: 'andamento', titulo: 'Notas com chamado de divergência em andamento' })
+            }
+          >
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Em andamento</span>
+            <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.emAndamento}</span>
+            <span className="mt-0.5 block text-xs text-slate-500">NFs com chamado aberto</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          className="flex min-h-[108px] flex-col justify-center rounded-xl border border-orange-300/70 bg-orange-50/70 px-4 py-2.5 text-center transition hover:border-orange-400 hover:bg-orange-50 dark:border-orange-500/20 dark:bg-orange-500/[0.06] dark:hover:bg-orange-500/[0.1]"
+          onClick={() =>
+            setLista({ tipo: 'media', titulo: 'Quantidade de chamados de divergência por NF' })
+          }
+        >
+          <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
+            Média de chamados por NF
+          </span>
+          <span className="mt-1 block text-3xl font-semibold tabular-nums text-orange-500">
+            {resumo.mediaChamados.toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
+          </span>
+          <span className="mt-0.5 block text-xs text-slate-500">Clique para ver cada nota</span>
+        </button>
+      </div>
+      <div className="mt-4">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Campo apontado no chamado</h3>
+          {resumo.campos.length === 0 ? (
+            <p className="py-16 text-center text-sm text-slate-400">Nenhum chamado de divergência no período.</p>
+          ) : (
+            <div style={{ height: altura }}>
+              <ResponsiveContainer>
+                <BarChart data={resumo.campos} layout="vertical" margin={{ top: 12, right: 12, left: 8, bottom: 0 }}>
+                  <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.16)" />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="label" width={168} tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#f8fafc' }} formatter={(value, name) => [Number(value).toLocaleString('pt-BR'), String(name)]} />
+                  {([
+                    ['emAndamento', 'Em andamento', COR_ANDAMENTO, false],
+                    ['concluidos', 'Concluídos', COR_CONCLUIDO, false],
+                    ['cancelados', 'Cancelados', COR_CANCELADO, false],
+                    ['semStatus', 'Sem status', COR_SEM_STATUS, true],
+                  ] as const).map(([chave, nome, cor, ultima]) => (
+                    <Bar
+                      key={chave}
+                      dataKey={chave}
+                      name={nome}
+                      stackId="campo"
+                      fill={cor}
+                      radius={ultima ? [0, 6, 6, 0] : undefined}
+                      cursor="pointer"
+                      onClick={(row) => {
+                        const campo = linhaDoClique<{ campo?: string; label?: string }>(row);
+                        if (!campo.campo) return;
+                        setLista({
+                          tipo: 'campo',
+                          campo: campo.campo,
+                          status: chave,
+                          titulo: `${campo.label || rotuloCampoDivergencia(campo.campo)} · ${nome}`,
+                        });
+                      }}
+                    />
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_ANDAMENTO }} />Em andamento</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_CONCLUIDO }} />Concluído</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_CANCELADO }} />Cancelado</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_SEM_STATUS }} />Sem status</span>
+          </div>
+        </div>
+      </div>
+      {lista ? (
+        <ListaNotas
+          key={`${lista.tipo}-${
+            lista.tipo === 'campo'
+              ? `${lista.campo}-${lista.status}`
+              : ''
+          }`}
+          linhas={linhas}
+          lista={lista}
+          onClose={() => setLista(null)}
+        />
+      ) : null}
+    </section>
+  );
+}

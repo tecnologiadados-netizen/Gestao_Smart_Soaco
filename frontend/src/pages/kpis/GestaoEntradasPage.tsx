@@ -25,7 +25,9 @@ import GestaoEntradasCompradorModal from './GestaoEntradasCompradorModal';
 import GestaoEntradasAjudaModal from './GestaoEntradasAjudaModal';
 import GestaoEntradasConferenciaFisicaPanel from './GestaoEntradasConferenciaFisicaPanel';
 import GestaoEntradasDestinadasPanel from './GestaoEntradasDestinadasPanel';
+import GestaoEntradasDivergenciaPainel from './GestaoEntradasDivergenciaPainel';
 import GestaoEntradasCardModal, { type RecorteGestaoEntrada } from './GestaoEntradasCardModal';
+import GestaoEntradasRetornoPainel from './GestaoEntradasRetornoPainel';
 import GestaoEntradasDiaModal, {
   GestaoEntradasRankingModal,
   type FiltroRankingGestao,
@@ -532,7 +534,7 @@ export default function GestaoEntradasPage() {
                 ? 'Eficiência da conferência física por data de destinação'
                 : guia === 'destinadas'
                   ? 'Notas destinadas à Só Aço Industrial, a etapa do documento e o status do Otimiza'
-                  : 'Acuracidade das notas de entrada por data de entrada'}
+                  : 'Painel de gestão das notas de entrada por data de entrada'}
             </p>
             <div className="mt-2 inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-black/25">
               <button
@@ -544,7 +546,7 @@ export default function GestaoEntradasPage() {
                 }`}
                 onClick={() => setGuia('acuracidade')}
               >
-                Acuracidade
+                Painel gestão
               </button>
               <button
                 type="button"
@@ -854,6 +856,12 @@ export default function GestaoEntradasPage() {
                   )}
                 </div>
             </div>
+
+            {painel.retorno ? <GestaoEntradasRetornoPainel retorno={painel.retorno} /> : null}
+            <GestaoEntradasDivergenciaPainel
+              dataInicio={painel.dataInicio}
+              dataFim={painel.dataFim}
+            />
 
             <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
               <GraficoSemDivergencia

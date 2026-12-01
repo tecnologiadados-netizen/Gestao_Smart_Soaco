@@ -66,6 +66,18 @@ export type ChamadoDestinada = {
   etapa: string | null;
   /** Dias além do prazo da etapa atual no Otimiza. */
   atrasoDias: number | null;
+  /** Etapas percorridas e o texto da divergência desta nota, quando o contexto responde. */
+  trilha?: TrilhaChamadoOtimiza | null;
+};
+
+export type TrilhaChamadoOtimiza = {
+  tipo: string | null;
+  caminho: string[];
+  observacao: string | null;
+  tratativa: string | null;
+  resolvida: string | null;
+  campos: string[];
+  divergencia: boolean;
 };
 
 export type ConferenciaDoubleCheckDestinada = 'sem_documento' | 'pendente' | 'conferida' | 'nao_aplicada';

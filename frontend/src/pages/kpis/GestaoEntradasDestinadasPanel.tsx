@@ -760,7 +760,7 @@ export default function GestaoEntradasDestinadasPanel() {
           <p className="px-4 py-10 text-center text-sm text-slate-500">Nenhuma nota neste indicador.</p>
         ) : null}
         {linhas.length > 0 ? (
-          <div ref={grade.tableScrollRef} className="overflow-auto">
+          <div ref={grade.tableScrollRef} className="max-h-[72vh] overflow-auto overscroll-contain">
             <table className="w-full min-w-[980px] border-separate border-spacing-0 text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-white">
                 <tr className="bg-primary-600">

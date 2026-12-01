@@ -6,7 +6,10 @@
 import { prisma } from '../config/prisma.js';
 import { getNomusPool, isNomusEnabled, nomusQueryWithRetry } from '../config/nomusDb.js';
 import { formatSqlDateYmd } from './dfcDateUtils.js';
-import { listarDocumentosConferidos } from './doubleCheckInLocalRepository.js';
+import {
+  DOUBLE_CHECKIN_CAMPOS,
+  listarDocumentosConferidos,
+} from './doubleCheckInLocalRepository.js';
 import { consultarStatusesOtimiza } from './doubleCheckInOtimiza.js';
 import {
   chamadosPorPalavra,
@@ -27,6 +30,13 @@ import {
   type StatusChamadoDestinada,
 } from './gestaoEntradasDestinadas.js';
 import { consultarChamadosPorPalavra, type ChamadoOtimizaKeyword } from './otimizaLookupChamado.js';
+import { carregarTrilhasOtimiza, chaveTrilhaOtimiza } from './otimizaContextoCache.js';
+import { completarCamposDivergencia } from './otimizaCamposDivergencia.js';
+import {
+  carregarPrimeirasLeituras,
+  type PrimeiraLeituraDocumento,
+} from './doubleCheckInDivergenciaApontada.js';
+import { classificarNaturezaDivergencia } from '../services/doubleCheckInNatureza.js';
 import { listarConferenciasPorDocumentos } from './recebimentoConferenciaRepository.js';
 import {
   RECEBIMENTO_ID_EMPRESA_SO_ACO,
@@ -271,6 +281,34 @@ async function queryPedidos(ids: number[]): Promise<Map<number, PedidoDestinada[
   return saida;
 }
 
+export function campoGravadoEhDivergenciaReal(
+  leitura: PrimeiraLeituraDocumento | undefined,
+  item: {
+    idItemDocumentoEstoque: number;
+    idItemPedidoCompra: number;
+    campo: string;
+  }
+): boolean {
+  const apontado = leitura?.campos.find(
+    (campo) =>
+      campo.idItemDocumentoEstoque === item.idItemDocumentoEstoque &&
+      campo.idItemPedidoCompra === item.idItemPedidoCompra &&
+      campo.campo === item.campo
+  );
+  if (!apontado) return false;
+  const campoComparativo = DOUBLE_CHECKIN_CAMPOS.find((campo) => campo === item.campo);
+  const retrato = leitura?.retratos.find(
+    (linha) =>
+      linha.idItemDocumentoEstoque === item.idItemDocumentoEstoque &&
+      linha.idItemPedidoCompra === item.idItemPedidoCompra
+  );
+  if (!campoComparativo || !retrato) return apontado.natureza === 'real';
+  return classificarNaturezaDivergencia({
+    linha: retrato,
+    campo: campoComparativo,
+  }) === 'real';
+}
+
 export async function queryGestaoEntradasDestinadas(params: {
   dataInicio: string;
   dataFim: string;
@@ -299,18 +337,36 @@ export async function queryGestaoEntradasDestinadas(params: {
   }
   const listaIds = [...ids];
 
-  const [pedidos, conferidos, solicitacoes, fisicas] = await Promise.all([
+  const [pedidos, conferidos, solicitacoes, fisicas, primeirasLeituras] = await Promise.all([
     queryPedidos(listaIds),
     listarDocumentosConferidos(listaIds),
     prisma.doubleCheckInSolicitacaoOtimiza.findMany({
       where: { idDocumentoEstoque: { in: listaIds.length > 0 ? listaIds : [-1] } },
-      select: { idDocumentoEstoque: true, numero: true, status: true },
+      select: {
+        idDocumentoEstoque: true,
+        idItemDocumentoEstoque: true,
+        idItemPedidoCompra: true,
+        numero: true,
+        status: true,
+        campo: true,
+      },
     }),
     listarConferenciasPorDocumentos(listaIds),
+    carregarPrimeirasLeituras(listaIds),
   ]);
 
   const gravadosPorDoc = new Map<number, ChamadoDestinada[]>();
+  const camposReaisGravados = new Map<string, string[]>();
   for (const row of solicitacoes) {
+    const campoReal =
+      row.campo === 'sem_vinculo_pedido' ||
+      campoGravadoEhDivergenciaReal(primeirasLeituras.get(row.idDocumentoEstoque), row);
+    if (campoReal) {
+      const chave = `${row.idDocumentoEstoque}|${row.numero}`;
+      const campos = camposReaisGravados.get(chave) ?? [];
+      if (!campos.includes(row.campo)) campos.push(row.campo);
+      camposReaisGravados.set(chave, campos);
+    }
     const lista = gravadosPorDoc.get(row.idDocumentoEstoque) ?? [];
     if (!lista.some((item) => item.numero === row.numero)) {
       lista.push({
@@ -385,7 +441,7 @@ export async function queryGestaoEntradasDestinadas(params: {
     }
   }
 
-  const linhas: LinhaDestinada[] = notas.map((nota) => {
+  const montadas = notas.map((nota) => {
     const irmaoBruto = nota.origem.numeroDocumentoFiscal
       ? efetivados.get(chaveFiscal(nota.origem.numeroDocumentoFiscal, nota.origem.idParceiro, nota.idEmpresa)) ?? null
       : null;
@@ -407,7 +463,9 @@ export async function queryGestaoEntradasDestinadas(params: {
       nota.origem.numeroDocumentoFiscal,
       exibido.numeroDocumentoFiscal,
     ]).flatMap((palavra) => porPalavra.get(palavra.toUpperCase()) ?? []);
-    return montarLinhaDestinada({
+    return {
+      idsLinha,
+      linha: montarLinhaDestinada({
       idDestinada: nota.idDestinada,
       numero: nota.numero,
       serie: nota.serie,
@@ -432,8 +490,35 @@ export async function queryGestaoEntradasDestinadas(params: {
         fisicaDeStatus(fisicaAtual?.status)
       ),
       chamados: fundirChamadosDestinada(porNome, gravados),
-    });
+    }),
+    };
   });
+  const linhas: LinhaDestinada[] = montadas.map((item) => item.linha);
+
+  const trilhas = await carregarTrilhasOtimiza(
+    linhas.flatMap((linha) =>
+      linha.chamados.map((chamado) => ({
+        numero: chamado.numero,
+        status: chamado.status,
+        numeroNota: linha.numero,
+        numeroDocumento: linha.numeroDocumento,
+      }))
+    )
+  );
+  for (const { linha, idsLinha } of montadas) {
+    linha.chamados = linha.chamados.map((chamado) => {
+      const gravados = idsLinha.flatMap(
+        (id) => camposReaisGravados.get(`${id}|${chamado.numero}`) ?? []
+      );
+      return {
+        ...chamado,
+        trilha: completarCamposDivergencia(
+          trilhas.get(chaveTrilhaOtimiza(chamado.numero, linha.numero, linha.numeroDocumento)) ?? null,
+          gravados
+        ),
+      };
+    });
+  }
 
   return {
     data: {

@@ -17,7 +17,7 @@ import {
   resolverDataProducaoExibicaoGerenciador,
 } from './dataProducaoGerenciador';
 import { LABEL_CARRADA_EM_FORMACAO, normalizePdLabelForCompare } from './rotaCarrada';
-import { linhaEstaFaturada, statusPrincipalPedido } from './statusPedidoBadges';
+import { juntarNfsVinculadas, linhaEstaFaturada, statusPrincipalPedido, textoNfVinculada } from './statusPedidoBadges';
 
 /** Valor de célula na exportação: `null` = célula vazia real no Excel (não string ""). */
 export type ExportCellValue = string | number | Date | null;
@@ -133,6 +133,7 @@ const EXPORT_COLUMNS_CONFIG: { key: string; hidden: boolean }[] = [
   { key: 'Valor Pendente', hidden: false },
   { key: 'Valor Romaneado', hidden: true },
   { key: 'Valor Faturado Entrega Futura + IPI do item do Pedido', hidden: true },
+  { key: 'NF vinculada', hidden: false },
   { key: 'Data base entrega futura', hidden: false },
   { key: 'Venda por qual empresa?', hidden: true },
   { key: 'Vendedor/Representante', hidden: true },
@@ -202,6 +203,7 @@ export const GRADE_EXPORT_COLUMNS = [
   'Previsão anterior',
   'Previsão atual',
   'Data base entrega futura',
+  'NF vinculada',
   'Card',
   'Produto padrão',
 ] as const;
@@ -413,6 +415,7 @@ export const DIR_FINANCEIRA_EXPORT_COLUMNS = [
   'Previsão Confiável',
   'Atrasado',
   'Disponível',
+  'NF vinculada',
   'Faturado',
 ] as const;
 
@@ -479,6 +482,8 @@ function linhaDirFinanceiraItem(p: Pedido, dataFormacao: string): Record<string,
       row[key] = textoAtrasadoExport(p);
     } else if (key === 'Disponível') {
       row[key] = textoDisponivelExport(p);
+    } else if (key === 'NF vinculada') {
+      row[key] = textoNfVinculada(p) || null;
     } else if (key === 'Faturado') {
       row[key] = textoFaturadoExport(p);
     } else if (key === 'Valor Pedido Total') {
@@ -600,6 +605,8 @@ function agregarGrupoDirFinanceira(linhas: Record<string, ExportCellValue>[]): R
       out[key] = agregarPrevisaoAtual(vals);
     } else if (key === 'Previsão Confiável') {
       out[key] = agregarPrevisaoConfiavel(vals);
+    } else if (key === 'NF vinculada') {
+      out[key] = juntarNfsVinculadas(vals) || null;
     } else if (key === 'Atrasado' || key === 'Disponível' || key === 'Faturado') {
       out[key] = agregarFlagStatus(vals);
     } else if (key === 'Data base entrega futura') {
@@ -682,6 +689,8 @@ export async function downloadPedidosDirFinanceiraXlsx(
       for (let r = 2; r <= lastRow; r++) {
         ws.getCell(r, colNum).numFmt = DATE_FORMAT_EXCEL;
       }
+    } else if (key === 'NF vinculada') {
+      ws.getColumn(colNum).width = 22;
     } else if (isValorColumn(key)) {
       ws.getColumn(colNum).width = Math.max(18, key.length + 2);
       for (let r = 2; r <= lastRow; r++) {

@@ -43,6 +43,14 @@ import {
   type MundoCompradorGestao,
   type RankingCompradorGestao,
 } from './gestaoEntradasComprador.js';
+import {
+  montarRetornoGestaoEntradas,
+  type ConferenciaRetornoEntrada,
+  type GestaoEntradasRetorno,
+  type InicioEntradaRetorno,
+  type SolicitacaoRetornoEntrada,
+  type StatusRetornoOtimiza,
+} from './gestaoEntradasRetorno.js';
 
 const TIPOS_IN = DOUBLE_CHECKIN_TIPOS_MOV.join(', ');
 
@@ -50,12 +58,17 @@ const SQL_DOCS = `
 SELECT
   de.id AS idDocumento,
   DATE(de.dataEntrada) AS dataEntrada,
+  MAX(DATE_FORMAT(de.dataEntrada, '%Y-%m-%d %H:%i:%s')) AS dataHoraEntrada,
+  MAX(DATE_FORMAT(de.dataCriacao, '%Y-%m-%d %H:%i:%s')) AS dataHoraCriacao,
+  MAX(de.numeroDocumentoFiscal) AS numeroDocumentoFiscal,
+  MAX(pe.nome) AS nomeParceiro,
   tp.id AS idTipoMovimentacao,
   tp.nome AS nomeTipo,
   COUNT(ide.id) AS itens
 FROM itemdocumentoestoque ide
 INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
 INNER JOIN tipomovimentacao tp ON tp.id = de.idTipoMovimentacao
+LEFT JOIN pessoa pe ON pe.id = de.idParceiro
 WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_IN})
@@ -70,6 +83,53 @@ function toInt(v: unknown): number {
 function strOrEmpty(v: unknown): string {
   if (v == null) return '';
   return String(v).trim();
+}
+
+function strOrNull(v: unknown): string | null {
+  const s = strOrEmpty(v);
+  return s || null;
+}
+
+function statusRetorno(v: unknown): StatusRetornoOtimiza {
+  if (v === 'in_progress' || v === 'completed' || v === 'cancelled') return v;
+  return null;
+}
+
+async function carregarRetornoEntrada(inicios: InicioEntradaRetorno[]): Promise<GestaoEntradasRetorno> {
+  const solicitacoes: SolicitacaoRetornoEntrada[] = [];
+  const conferencias: ConferenciaRetornoEntrada[] = [];
+  const ids = inicios.map((row) => row.idDocumento);
+  for (const parte of chunk(ids, 800)) {
+    const [sols, confs] = await Promise.all([
+      prisma.doubleCheckInSolicitacaoOtimiza.findMany({
+        where: { idDocumentoEstoque: { in: parte } },
+        select: { idDocumentoEstoque: true, campo: true, numero: true, status: true },
+      }),
+      prisma.doubleCheckInConferido.findMany({
+        where: {
+          idDocumentoEstoque: { in: parte },
+          conferidoEm: { gte: DOUBLE_CHECKIN_CONFERENCIA_NF_PC_DESDE },
+          reabertoEm: null,
+        },
+        select: { idDocumentoEstoque: true, conferidoEm: true },
+      }),
+    ]);
+    for (const row of sols) {
+      solicitacoes.push({
+        idDocumentoEstoque: row.idDocumentoEstoque,
+        campo: row.campo,
+        numero: row.numero,
+        status: statusRetorno(row.status),
+      });
+    }
+    for (const row of confs) {
+      conferencias.push({
+        idDocumento: row.idDocumentoEstoque,
+        conferidoEm: row.conferidoEm.toISOString(),
+      });
+    }
+  }
+  return montarRetornoGestaoEntradas({ inicios, solicitacoes, conferencias });
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -165,6 +225,7 @@ function decisoesDoDocumento(
 export type GestaoEntradasPainelResponse = GestaoEntradasPainel & {
   compradoresApontados: RankingCompradorGestao[];
   compradoresAceitos: RankingCompradorGestao[];
+  retorno: GestaoEntradasRetorno;
 };
 
 export async function queryGestaoEntradasPainel(params: {
@@ -183,6 +244,7 @@ export async function queryGestaoEntradasPainel(params: {
     ]);
     const list = Array.isArray(rows) ? rows : [];
     const docs: DocGestaoEntrada[] = [];
+    const inicios: InicioEntradaRetorno[] = [];
     for (const r of list) {
       const idDocumento = toInt(r.idDocumento ?? r['idDocumento']);
       const dataEntrada = formatSqlDateYmd(r.dataEntrada ?? r['dataEntrada']);
@@ -193,6 +255,14 @@ export async function queryGestaoEntradasPainel(params: {
         idTipoMovimentacao: toInt(r.idTipoMovimentacao ?? r['idTipoMovimentacao']),
         nomeTipo: strOrEmpty(r.nomeTipo ?? r['nomeTipo']),
         itens: toInt(r.itens ?? r['itens']),
+      });
+      inicios.push({
+        idDocumento,
+        dataEntrada,
+        dataHoraEntrada: strOrNull(r.dataHoraEntrada ?? r['dataHoraEntrada']),
+        dataHoraCriacao: strOrNull(r.dataHoraCriacao ?? r['dataHoraCriacao']),
+        numeroDocumentoFiscal: strOrNull(r.numeroDocumentoFiscal ?? r['numeroDocumentoFiscal']),
+        nomeParceiro: strOrNull(r.nomeParceiro ?? r['nomeParceiro']),
       });
     }
 
@@ -248,6 +318,7 @@ export async function queryGestaoEntradasPainel(params: {
       idsComDivergenciaAtual,
       decisoes: decisoesNoEscopo,
     });
+    const retorno = await carregarRetornoEntrada(inicios);
     return {
       data: {
         ...painel,
@@ -257,6 +328,7 @@ export async function queryGestaoEntradasPainel(params: {
         compradoresAceitos: agregarRankingComprador(
           linhasComprador.filter((linha) => linha.mundo === 'aceita')
         ),
+        retorno,
       },
     };
   } catch (err) {

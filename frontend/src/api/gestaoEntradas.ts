@@ -45,6 +45,59 @@ export type GestaoEntradasPainel = {
   }>;
   compradoresApontados: RankingCompradorGestao[];
   compradoresAceitos: RankingCompradorGestao[];
+  retorno?: GestaoEntradasRetorno;
+};
+
+export type SituacaoRetornoNota = 'em_andamento' | 'aguardando_conferencia' | 'finalizada';
+
+export type GestaoEntradasRetorno = {
+  porCampo: Array<{
+    campo: string;
+    label: string;
+    chamados: number;
+    documentos: number;
+    emAndamento: number;
+    concluidos: number;
+    cancelados: number;
+    semStatus: number;
+  }>;
+  notasComChamado: number;
+  notasEmAndamento: number;
+  notasAguardandoConferencia: number;
+  notasFinalizadas: number;
+  faixasPorNota: Array<{ chave: string; label: string; notas: number }>;
+  notas: Array<{
+    idDocumento: number;
+    dataEntrada: string;
+    numeroDocumentoFiscal: string | null;
+    nomeParceiro: string | null;
+    chamadosDistintos: number;
+    campos: string[];
+    campoLabels: string[];
+    emAndamento: number;
+    concluidos: number;
+    cancelados: number;
+    semStatus: number;
+    situacao: SituacaoRetornoNota;
+    conferida: boolean;
+    leadTimeHoras: number | null;
+  }>;
+  leadTime: {
+    origemInicio: 'entrada' | 'criacao' | 'mista' | null;
+    amostras: number;
+    medianaHoras: number | null;
+    mediaHoras: number | null;
+    faixas: Array<{ chave: string; label: string; notas: number }>;
+    notas: Array<{
+      idDocumento: number;
+      dataEntrada: string;
+      numeroDocumentoFiscal: string | null;
+      nomeParceiro: string | null;
+      leadTimeHoras: number;
+      faixa: string;
+      conferidoEm: string;
+    }>;
+  };
 };
 
 export type RankingCompradorGestao = {
@@ -433,6 +486,15 @@ export type LinhaDestinada = {
     processo: string | null;
     etapa: string | null;
     atrasoDias: number | null;
+    trilha?: {
+      tipo: string | null;
+      caminho: string[];
+      observacao: string | null;
+      tratativa: string | null;
+      resolvida: string | null;
+      campos: string[];
+      divergencia: boolean;
+    } | null;
   }>;
   situacao: SituacaoDestinada;
   etapa: EtapaDestinada;

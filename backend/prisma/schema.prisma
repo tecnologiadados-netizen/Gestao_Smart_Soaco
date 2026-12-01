@@ -329,6 +329,16 @@ model DoubleCheckInSolicitacaoOtimiza {
   @@map("double_checkin_solicitacao_otimiza")
 }
 
+/// Contexto do chamado no Otimiza (etapas e formulário). Concluído fica em cache.
+model OtimizaChamadoContexto {
+  numero       Int      @id
+  status       String?
+  payloadJson  String
+  consultadoEm DateTime @default(now())
+
+  @@map("otimiza_chamado_contexto")
+}
+
 /// Formulário de divergência anexado no aceite. Opcional. O mesmo arquivo pode valer para várias divergências.
 model DoubleCheckInFormularioDivergencia {
   id                     Int      @id @default(autoincrement())

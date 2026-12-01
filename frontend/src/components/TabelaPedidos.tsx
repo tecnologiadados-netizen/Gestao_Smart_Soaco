@@ -22,6 +22,7 @@ import {
   linhaEstaFaturada,
   statusFlagsPedido,
   statusPrincipalPedido,
+  textoNfVinculada,
 } from '../utils/statusPedidoBadges';
 import { formatDataCurta } from './sequenciamento-carradas/simulacaoCarradas';
 import { classificarProdutoPadrao, classeBadgeProdutoPadrao } from '../utils/produtoPadrao';
@@ -60,6 +61,7 @@ const COLUMNS: Array<{
     getValue: (p) => resolverDataProducaoExibicaoGerenciador(p).dataExibicao,
   },
   { id: 'data_base_entrega_futura', label: 'Data base entrega futura', keys: ['Data base entrega futura'] },
+  { id: 'nf_vinculada', label: 'NF vinculada', keys: ['NF vinculada'] },
   { id: 'status', label: 'Status', keys: [] },
   { id: 'historico', label: 'Histórico', keys: [] },
   {
@@ -896,7 +898,10 @@ export default function TabelaPedidos({
                           </span>
                         )}
                         {linhaEstaFaturada(p) && (
-                          <span className={`${BADGE_GRADE_CLASS} bg-violet-500/20 text-violet-400`}>
+                          <span
+                            className={`${BADGE_GRADE_CLASS} bg-violet-500/20 text-violet-400`}
+                            title={`NF ${textoNfVinculada(p)}`}
+                          >
                             Faturado
                           </span>
                         )}
@@ -1049,10 +1054,12 @@ export default function TabelaPedidos({
                   );
                 }
                 const textoLongo = COLUNAS_TEXTO_LONGO.has(col.id);
+                const ehNf = col.id === 'nf_vinculada';
                 return (
                   <td
                     key={col.id}
-                    className={`p-3 text-slate-700 dark:text-slate-200 ${isNum ? 'text-right tabular-nums' : ''} ${textoLongo ? 'max-w-[13rem]' : ''}`}
+                    className={`p-3 text-slate-700 dark:text-slate-200 ${isNum ? 'text-right tabular-nums' : ''} ${ehNf ? 'whitespace-nowrap tabular-nums' : ''} ${textoLongo ? 'max-w-[13rem]' : ''}`}
+                    title={ehNf && display !== '—' ? display : undefined}
                   >
                     {textoLongo ? (
                       <span className="line-clamp-2 block break-words leading-snug" title={display}>
