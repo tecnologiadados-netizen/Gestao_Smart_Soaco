@@ -179,7 +179,11 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
   /** Pesos relativos das colunas fixas; fornecedores recebem peso 8 cada. */
   const COL_PESOS_FIXOS = [
     4, 11, 4, 9, // código, descrição, und, observações
-    4, 3, 5, 5, 4, 5, 4, 4, 4, 5, 4, 6, 4, 3, 3, // demais (até Pré Compra)
+    // Qtde Emp, CM, Data Solicit., Data Necess., Qtd Solicit., Solicitante,
+    // Qtd Aprov, Estoq Atual, Qtde Ultm Comp, Data Ult Entrada, Qtde Antes Ultm Entr,
+    // Ultimo Fornecedor, Preço Ant, PC Pend, Pré Compra
+    // Datas (dd/mm/aaaa) precisam de peso >= 6 para não cortar o ano com table-fixed.
+    4, 3, 6, 6, 4, 5, 4, 4, 4, 7, 4, 6, 4, 3, 3,
   ] as const;
   const COL_PESO_FORNECEDOR = 8;
 
