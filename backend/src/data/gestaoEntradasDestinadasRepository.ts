@@ -31,7 +31,11 @@ import {
 } from './gestaoEntradasDestinadas.js';
 import { consultarChamadosPorPalavra, type ChamadoOtimizaKeyword } from './otimizaLookupChamado.js';
 import { carregarTrilhasOtimiza, chaveTrilhaOtimiza } from './otimizaContextoCache.js';
-import { completarCamposDivergencia, trilhaFallbackDaEtapa } from './otimizaCamposDivergencia.js';
+import {
+  completarCamposDivergencia,
+  enriquecerCamposDaObservacao,
+  trilhaFallbackDaEtapa,
+} from './otimizaCamposDivergencia.js';
 import {
   carregarPrimeirasLeituras,
   type PrimeiraLeituraDocumento,
@@ -525,7 +529,7 @@ export async function queryGestaoEntradasDestinadas(params: {
       return {
         ...chamado,
         trilha: completarCamposDivergencia(
-          doCache ?? trilhaFallbackDaEtapa(chamado.etapa),
+          enriquecerCamposDaObservacao(doCache) ?? trilhaFallbackDaEtapa(chamado.etapa),
           gravados
         ),
       };

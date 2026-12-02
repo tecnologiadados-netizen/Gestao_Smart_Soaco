@@ -153,6 +153,15 @@ function textoObservacoes(chamados: ChamadoLinha[]): string {
   return chamados.map((chamado) => chamado.trilha?.observacao).filter(Boolean).join(' · ') || '—';
 }
 
+function textoCampoChamado(chamado: ChamadoLinha): string {
+  const rotulos = (chamado.trilha?.campos ?? [])
+    .map(rotuloCampoDivergencia)
+    .filter((campo, indice, todos) => todos.indexOf(campo) === indice);
+  if (rotulos.length > 0) return rotulos.join(' · ');
+  const obs = chamado.trilha?.observacao?.trim();
+  return obs || '—';
+}
+
 function textoCelulaLista(item: ItemLista, coluna: ColunaLista['id']): string {
   if (coluna === 'nf') {
     return [item.linha.numero, item.linha.numeroDocumento].filter(Boolean).join(' · ');
@@ -164,9 +173,8 @@ function textoCelulaLista(item: ItemLista, coluna: ColunaLista['id']): string {
   if (coluna === 'campo') {
     return (
       item.chamados
-        .flatMap((chamado) => chamado.trilha?.campos ?? [])
-        .map(rotuloCampoDivergencia)
-        .filter((campo, indice, todos) => todos.indexOf(campo) === indice)
+        .map(textoCampoChamado)
+        .filter((texto, indice, todos) => texto !== '—' && todos.indexOf(texto) === indice)
         .join(' · ') || '—'
     );
   }
@@ -271,7 +279,7 @@ function renderCelulaLista(item: ItemLista, coluna: ColunaLista['id']) {
     return item.chamados.length > 0
       ? item.chamados.map((chamado) => (
           <span key={chamado.numero} className="block">
-            {(chamado.trilha?.campos ?? []).map(rotuloCampoDivergencia).join(' · ') || '—'}
+            {textoCampoChamado(chamado)}
           </span>
         ))
       : '—';

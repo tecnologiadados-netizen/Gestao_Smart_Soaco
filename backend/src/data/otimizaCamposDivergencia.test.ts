@@ -3,6 +3,7 @@ import {
   chamadoEhDivergencia,
   camposDaObservacao,
   completarCamposDivergencia,
+  enriquecerCamposDaObservacao,
   etapaIndicaDivergencia,
   trilhaFallbackDaEtapa,
 } from './otimizaCamposDivergencia.js';
@@ -106,5 +107,30 @@ describe('campos apontados no chamado de divergência', () => {
     expect(
       completarCamposDivergencia(trilhaFallbackDaEtapa('Análise de divergência'), [])?.divergencia
     ).toBe(true);
+  });
+
+  it('recupera o campo pela observação quando a trilha veio sem parse', () => {
+    expect(
+      enriquecerCamposDaObservacao({
+        tipo: 'Divergência de PC x NF',
+        caminho: ['Início', 'Análise de divergência'],
+        observacao: 'falta criar o pedido do ultimo item - sucata',
+        tratativa: null,
+        resolvida: null,
+        campos: [],
+        divergencia: true,
+      })?.campos
+    ).toEqual(['sem_vinculo_pedido']);
+    expect(
+      enriquecerCamposDaObservacao({
+        tipo: 'Divergência de PC x NF',
+        caminho: ['Início', 'Análise de divergência'],
+        observacao: 'solicitar liberação do PC 28411',
+        tratativa: null,
+        resolvida: null,
+        campos: [],
+        divergencia: true,
+      })?.campos
+    ).toEqual(['pedido_nao_liberado']);
   });
 });

@@ -265,7 +265,7 @@ async function postContexto(
 }
 
 /** Contexto de cada número. Número ausente na resposta não entra no mapa.
- * Lotes em série: concorrência alta gera 429 e a classificação de divergência some. */
+ * Lotes em série (evita 429). Falha de um lote não descarta os demais. */
 export async function consultarContextoOtimiza(numeros: number[]): Promise<Map<number, ContextoChamadoOtimiza>> {
   const { url, anonKey, apiKey } = configContexto();
   if (!anonKey || !apiKey) {
@@ -273,9 +273,21 @@ export async function consultarContextoOtimiza(numeros: number[]): Promise<Map<n
   }
   const unicos = [...new Set(numeros.filter((numero) => Number.isInteger(numero) && numero > 0))];
   const mapa = new Map<number, ContextoChamadoOtimiza>();
+  let falhas = 0;
   for (let i = 0; i < unicos.length; i += LOTE) {
-    const parte = await postContexto(url, anonKey, apiKey, unicos.slice(i, i + LOTE));
-    for (const contexto of parte) mapa.set(contexto.numero, contexto);
+    try {
+      const parte = await postContexto(url, anonKey, apiKey, unicos.slice(i, i + LOTE));
+      for (const contexto of parte) mapa.set(contexto.numero, contexto);
+    } catch (err) {
+      falhas += 1;
+      console.error('[otimiza] contexto lote falhou; seguindo com os demais', {
+        qtde: Math.min(LOTE, unicos.length - i),
+        motivo: err instanceof Error ? err.message : 'erro',
+      });
+    }
+  }
+  if (falhas > 0 && mapa.size === 0) {
+    throw new Error('Não foi possível consultar o contexto no Otimiza.');
   }
   return mapa;
 }

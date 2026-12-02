@@ -101,6 +101,15 @@ export function trilhaFallbackDaEtapa(etapa: string | null | undefined): TrilhaP
   };
 }
 
+/** Garante campos a partir da observação mesmo se a trilha veio sem parse. */
+export function enriquecerCamposDaObservacao(trilha: TrilhaParaCampos | null): TrilhaParaCampos | null {
+  if (!trilha) return null;
+  if (trilha.campos.length > 0 || !trilha.observacao) return trilha;
+  const campos = camposDaObservacao(trilha.observacao);
+  if (campos.length === 0) return trilha;
+  return { ...trilha, campos, divergencia: trilha.divergencia || chamadoEhDivergencia(trilha) };
+}
+
 function ordenarCampos(campos: string[]): CampoDivergenciaOtimiza[] {
   const unicos = [...new Set(campos.filter((campo) => CAMPOS.has(campo)))] as CampoDivergenciaOtimiza[];
   return unicos.sort((a, b) => (ORDEM.get(a) ?? 99) - (ORDEM.get(b) ?? 99));
