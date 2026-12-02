@@ -3,6 +3,8 @@ import {
   chamadoEhDivergencia,
   camposDaObservacao,
   completarCamposDivergencia,
+  etapaIndicaDivergencia,
+  trilhaFallbackDaEtapa,
 } from './otimizaCamposDivergencia.js';
 
 describe('campos apontados no chamado de divergência', () => {
@@ -93,6 +95,16 @@ describe('campos apontados no chamado de divergência', () => {
         { ...divergencia, observacao: null, campos: [], divergencia: false },
         ['valor_unitario']
       )?.divergencia
+    ).toBe(true);
+  });
+
+  it('usa a etapa do lookup quando o contexto completo não veio', () => {
+    expect(etapaIndicaDivergencia('Análise de divergência')).toBe(true);
+    expect(etapaIndicaDivergencia('Reconhecimento de PC')).toBe(false);
+    expect(trilhaFallbackDaEtapa('Análise de divergência')?.divergencia).toBe(true);
+    expect(trilhaFallbackDaEtapa('Reconhecimento de PC')).toBeNull();
+    expect(
+      completarCamposDivergencia(trilhaFallbackDaEtapa('Análise de divergência'), [])?.divergencia
     ).toBe(true);
   });
 });

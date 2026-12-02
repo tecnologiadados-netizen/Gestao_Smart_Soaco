@@ -31,7 +31,7 @@ import {
 } from './gestaoEntradasDestinadas.js';
 import { consultarChamadosPorPalavra, type ChamadoOtimizaKeyword } from './otimizaLookupChamado.js';
 import { carregarTrilhasOtimiza, chaveTrilhaOtimiza } from './otimizaContextoCache.js';
-import { completarCamposDivergencia } from './otimizaCamposDivergencia.js';
+import { completarCamposDivergencia, trilhaFallbackDaEtapa } from './otimizaCamposDivergencia.js';
 import {
   carregarPrimeirasLeituras,
   type PrimeiraLeituraDocumento,
@@ -520,10 +520,12 @@ export async function queryGestaoEntradasDestinadas(params: {
       const gravados = idsLinha.flatMap(
         (id) => camposReaisGravados.get(`${id}|${chamado.numero}`) ?? []
       );
+      const doCache =
+        trilhas.get(chaveTrilhaOtimiza(chamado.numero, linha.numero, linha.numeroDocumento)) ?? null;
       return {
         ...chamado,
         trilha: completarCamposDivergencia(
-          trilhas.get(chaveTrilhaOtimiza(chamado.numero, linha.numero, linha.numeroDocumento)) ?? null,
+          doCache ?? trilhaFallbackDaEtapa(chamado.etapa),
           gravados
         ),
       };

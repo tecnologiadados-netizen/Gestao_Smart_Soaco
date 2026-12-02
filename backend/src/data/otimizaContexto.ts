@@ -264,9 +264,8 @@ async function postContexto(
   }
 }
 
-const CONCORRENCIA_LOTES = 3;
-
-/** Contexto de cada número. Número ausente na resposta não entra no mapa. */
+/** Contexto de cada número. Número ausente na resposta não entra no mapa.
+ * Lotes em série: concorrência alta gera 429 e a classificação de divergência some. */
 export async function consultarContextoOtimiza(numeros: number[]): Promise<Map<number, ContextoChamadoOtimiza>> {
   const { url, anonKey, apiKey } = configContexto();
   if (!anonKey || !apiKey) {
@@ -274,21 +273,8 @@ export async function consultarContextoOtimiza(numeros: number[]): Promise<Map<n
   }
   const unicos = [...new Set(numeros.filter((numero) => Number.isInteger(numero) && numero > 0))];
   const mapa = new Map<number, ContextoChamadoOtimiza>();
-  const lotes: number[][] = [];
-  for (let i = 0; i < unicos.length; i += LOTE) lotes.push(unicos.slice(i, i + LOTE));
-  if (lotes.length === 0) return mapa;
-
-  const saida: ContextoChamadoOtimiza[][] = new Array(lotes.length);
-  let cursor = 0;
-  async function worker(): Promise<void> {
-    while (true) {
-      const idx = cursor++;
-      if (idx >= lotes.length) return;
-      saida[idx] = await postContexto(url, anonKey, apiKey, lotes[idx]!);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCORRENCIA_LOTES, lotes.length) }, () => worker()));
-  for (const parte of saida) {
+  for (let i = 0; i < unicos.length; i += LOTE) {
+    const parte = await postContexto(url, anonKey, apiKey, unicos.slice(i, i + LOTE));
     for (const contexto of parte) mapa.set(contexto.numero, contexto);
   }
   return mapa;

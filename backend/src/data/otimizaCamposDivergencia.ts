@@ -74,13 +74,31 @@ export function camposDaObservacao(texto: string | null | undefined): CampoDiver
   return ordenarCampos(campos);
 }
 
+/** Etapa atual do lookup (mesmo sem contexto completo) já indica análise de divergência. */
+export function etapaIndicaDivergencia(etapa: string | null | undefined): boolean {
+  const nome = semAcentoDivergencia(etapa ?? '');
+  return nome.includes('analise') && nome.includes('diverg');
+}
+
 export function chamadoEhDivergencia(trilha: { tipo: string | null; caminho: string[] } | null | undefined): boolean {
   if (!trilha) return false;
   if (semAcentoDivergencia(trilha.tipo ?? '').includes('diverg')) return true;
-  return trilha.caminho.some((etapa) => {
-    const nome = semAcentoDivergencia(etapa);
-    return nome.includes('analise') && nome.includes('diverg');
-  });
+  return trilha.caminho.some((etapa) => etapaIndicaDivergencia(etapa));
+}
+
+/** Quando o contexto do Otimiza falha, a etapa do lookup ainda identifica o chamado de divergência. */
+export function trilhaFallbackDaEtapa(etapa: string | null | undefined): TrilhaParaCampos | null {
+  if (!etapaIndicaDivergencia(etapa)) return null;
+  const nome = String(etapa).trim();
+  return {
+    tipo: 'Análise de divergência',
+    caminho: nome ? [nome] : [],
+    observacao: null,
+    tratativa: null,
+    resolvida: null,
+    campos: [],
+    divergencia: true,
+  };
 }
 
 function ordenarCampos(campos: string[]): CampoDivergenciaOtimiza[] {

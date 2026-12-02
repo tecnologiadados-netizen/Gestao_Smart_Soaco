@@ -82,8 +82,18 @@ export function rotulosCamposDivergencia(campos: string[] | undefined): string {
     .join(' · ');
 }
 
+function etapaIndicaDivergencia(etapa: string | null | undefined): boolean {
+  const nome = String(etapa ?? '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('pt-BR');
+  return nome.includes('analise') && nome.includes('diverg');
+}
+
 function chamadosDeDivergencia(linha: LinhaDestinada): ChamadoLinha[] {
-  return linha.chamados.filter((chamado) => chamado.trilha?.divergencia === true);
+  return linha.chamados.filter(
+    (chamado) => chamado.trilha?.divergencia === true || etapaIndicaDivergencia(chamado.etapa)
+  );
 }
 
 function chamadosDeReconhecimento(linha: LinhaDestinada): ChamadoLinha[] {
@@ -538,11 +548,16 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
         notas: contagem.emAndamento + contagem.concluidos + contagem.cancelados + contagem.semStatus,
       }))
       .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
+    const abertos = com.flatMap((item) =>
+      item.chamados.filter((chamado) => chamado.status === 'in_progress')
+    );
     return {
       total: linhas.length,
       com: com.length,
       sem: linhas.length - com.length,
-      emAndamento: com.filter((item) =>
+      /** Chamados distintos de divergência ainda abertos (não NFs). */
+      emAndamento: quantidadeChamados(abertos),
+      nfsEmAndamento: com.filter((item) =>
         item.chamados.some((chamado) => chamado.status === 'in_progress')
       ).length,
       mediaChamados:
@@ -599,7 +614,12 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
           >
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Em andamento</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.emAndamento}</span>
-            <span className="mt-0.5 block text-xs text-slate-500">NFs com chamado aberto</span>
+            <span className="mt-0.5 block text-xs text-slate-500">
+              Chamados abertos
+              {resumo.nfsEmAndamento > 0
+                ? ` · ${resumo.nfsEmAndamento} ${resumo.nfsEmAndamento === 1 ? 'NF' : 'NFs'}`
+                : ''}
+            </span>
           </button>
         </div>
         <button

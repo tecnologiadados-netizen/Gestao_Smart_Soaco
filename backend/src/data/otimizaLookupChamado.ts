@@ -239,7 +239,8 @@ async function consultarLote(url: string, anonKey: string, apiKey: string, keywo
   return mapa;
 }
 
-const CONCORRENCIA_LOTES = 3;
+/** Lookup em paralelo moderado; contexto completo fica em série para evitar 429. */
+const CONCORRENCIA_LOTES = 2;
 
 async function mapLotesEmParalelo<T>(
   unicos: string[],
