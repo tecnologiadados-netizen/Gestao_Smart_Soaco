@@ -2,22 +2,20 @@
  * NCG (Necessidade de Capital de Giro) — orquestração do cálculo.
  *
  * FÓRMULAS (todas sobre dados reais; nada é estimado sem aviso)
- *   ACO  = Receber (a vencer no horizonte + vencidos × % recuperação) + Estoques + Adiantamentos a fornecedores
- *   PCO  = Fornecedores + A pagar projetado de MP (só aba projetada) + Impostos correntes
- *          + Obrigações trabalhistas (DFC 12.9, id 294) + Adiantamentos de clientes
+ *   ACO  = Contas a receber (projeção 1.1.1 a vencer no horizonte) + Estoques + Adiantamentos a fornecedores (0)
+ *   PCO  = Contas a pagar (vencidos + a vencer, universo dos KPIs DFC, sem empréstimos)
+ *          + Adiantamentos de clientes (+ a pagar projetado de MP na aba projetada)
  *   NCG  = ACO − PCO
  *   Necessidade total = NCG + Passivo errático + Serviço da dívida − Saldo de caixa
  *     - Passivo errático: impostos vencidos em atraso e parcelamentos de impostos no horizonte
- *       (entram só se o parâmetro correspondente estiver ligado).
+ *       (entram só se o parâmetro correspondente estiver ligado; aí saem de Contas a pagar).
  *     - Serviço da dívida: parcelas de empréstimos no horizonte (só se o parâmetro estiver ligado).
  *     - Empréstimos (contas 314/321/289/371) NUNCA entram na NCG.
  *   Saldo de caixa: `dfcSaldosBancarios` (saldo final de hoje; allowlist Caixa inicial/final da DFC).
  *
- * ADIANTAMENTOS A FORNECEDORES: não há marcação confiável (nem coluna equivalente a `geraAdiantamento`
- *   do lado do pagar nem conta analítica na árvore DFC) → valor 0 + aviso (não é inventado).
+ * ADIANTAMENTOS A FORNECEDORES: sem marcação confiável → valor 0.
  * ADIANTAMENTOS DE CLIENTES: títulos a receber com `parcelapagamento.geraAdiantamento = 1` (Nomus) saem do
- *   Receber e entram no PCO (100%, vencidos ou a vencer até o fim do horizonte). Como a marcação só existe
- *   no Nomus, na prática afeta Só Aço / Só Móveis.
+ *   Receber e entram no PCO (100%, vencidos ou a vencer até o fim do horizonte).
  *
  * INTEGRIDADE grade == modal (regra do projeto): cada linha da grade usa `somarConsideradoDrill` /
  *   `somarBrutoDrill` sobre os MESMOS títulos classificados que o detalhe (`filtrarTitulosPorDrill`);
@@ -508,18 +506,13 @@ async function calcularSnapshot(
 
   const titulos = classificarTitulosNcg(titulosRes.titulos, hoje, params);
   const prazoReceber = prazoMedioTitulos(titulos, (t) => t.categoria === 'receber');
-  const prazoFornecedores = prazoMedioTitulos(titulos, (t) => t.categoria === 'fornecedor');
+  const prazoFornecedores = prazoMedioTitulos(
+    titulos,
+    (t) => t.destino === 'pco' && (t.categoria === 'fornecedor' || t.categoria === 'imposto')
+  );
 
   if (params.setoresEstoque.nomus.length === 0 && params.setoresEstoque.shop9Filiais.length === 0) {
     avisos.push('Nenhum setor/filial de estoque selecionado: estoque considerado R$ 0,00.');
-  }
-  avisos.push(
-    'Adiantamentos a fornecedores não são detectáveis na DFC (sem marcação nem conta analítica): considerados R$ 0,00.'
-  );
-  if (def.idsEmpresaDfc.includes(3) || def.idsEmpresaDfc.includes(4)) {
-    avisos.push(
-      `${def.label}: títulos Shop9 sem data de emissão/competência — PMR/PMP usam só títulos Nomus com competência.`
-    );
   }
 
   let cpvJanela: number | null = null;
@@ -634,7 +627,7 @@ function itensDaSnapshot(snap: NcgSnapshotUnidade): {
   const aco: NcgItemBreakdown[] = [
     {
       chave: 'receber',
-      label: 'Contas a receber (a vencer no horizonte + vencidos × % recuperação)',
+      label: 'Contas a receber',
       valor: somarConsideradoDrill(t, NCG_DRILL.acoReceber),
       drill: NCG_DRILL.acoReceber,
     },
@@ -649,27 +642,14 @@ function itensDaSnapshot(snap: NcgSnapshotUnidade): {
       label: 'Adiantamentos a fornecedores',
       valor: 0,
       drill: null,
-      nota: 'Não detectável na DFC — considerado R$ 0,00.',
     },
   ];
   const pco: NcgItemBreakdown[] = [
     {
-      chave: 'fornecedores',
-      label: 'Fornecedores',
-      valor: somarConsideradoDrill(t, NCG_DRILL.pcoFornecedores),
-      drill: NCG_DRILL.pcoFornecedores,
-    },
-    {
-      chave: 'impostos_correntes',
-      label: 'Impostos correntes',
-      valor: somarConsideradoDrill(t, NCG_DRILL.pcoImpostosCorrentes),
-      drill: NCG_DRILL.pcoImpostosCorrentes,
-    },
-    {
-      chave: 'obrigacoes_trabalhistas',
-      label: 'Obrigações trabalhistas (DFC 12.9)',
-      valor: somarConsideradoDrill(t, NCG_DRILL.pcoTrabalhistas),
-      drill: NCG_DRILL.pcoTrabalhistas,
+      chave: 'contas_a_pagar',
+      label: 'Contas a pagar',
+      valor: somarConsideradoDrill(t, NCG_DRILL.pcoContasAPagar),
+      drill: NCG_DRILL.pcoContasAPagar,
     },
     {
       chave: 'adiantamentos_clientes',
@@ -809,24 +789,8 @@ function somarInformativos(listas: NcgInformativo[][]): NcgInformativo[] {
   return [...map.values()];
 }
 
-const ORIGEM_DOCS: Record<string, string> = {
-  receber_pagar:
-    'Títulos em aberto da DFC (Nomus agendamentofinanceiro agregado por título + Shop9 Financeiro_Contas sem baixa).',
-  empresa: 'Id lógico DFC por nome/centro de custo (resolverIdEmpresaDfc): 1 Só Aço, 2 Só Móveis, 3 Só Refrigeração, 4 RN Marques.',
-  estoque_nomus:
-    'saldoestoque_produto (último saldo por produto × setor). Só Aço setores 2 e 19 valorizados pelo último custo da precificação; Móveis/RN (34, 35, 39) pelo custo médio Nomus.',
-  estoque_shop9:
-    'Estoque_Atual (filiais 1 e 6) × último custo unitário do produto (Movimento_Prod_Serv.Preco_Custo_Medio ÷ Quantidade da movimentação mais recente).',
-  caixa: 'dfcSaldosBancarios — saldo final de hoje (allowlist Caixa inicial/final da DFC).',
-  impostos: 'Contas DFC 1.3 / 9 / 11.3 + dívidas 12.4, 12.5, 12.8 (ids 290, 291, 293) + nome com imposto.',
-  trabalhistas: 'Conta DFC 12.9 Dívida Trabalhista (id 294).',
-  emprestimos: 'Contas DFC 289, 371, 314, 321 — nunca na NCG; serviço da dívida só com parâmetro ligado.',
-  adiantamentos_clientes: 'Nomus parcelapagamento.geraAdiantamento = 1 (títulos a receber que geram adiantamento).',
-  projetada:
-    'Só Aço: empenho líquido de MP (Consulta de Estoque) − saldo setores 2+19; receber de PDs confirmados (carteira financeira).',
-  prazos:
-    'PMR/PMP = prazo médio ponderado dos títulos em aberto (vencimento − competência, Nomus); PME (Só Aço) = estoque ÷ (CPV do DRE nos últimos 90 dias ÷ 90).',
-};
+/** Mapa vazio de propósito: a tela não exibe textos de origem; só os números. */
+const ORIGEM_DOCS: Record<string, string> = {};
 
 function montarPayload(
   unidade: NcgUnidade,
@@ -886,7 +850,7 @@ function montarPayload(
 
   const cards: NcgCard[] = [
     { id: 'aco', label: 'ACO — Ativo circulante operacional', valor: acoTotal, nota: 'Receber + estoques + adiantamentos a fornecedores' },
-    { id: 'pco', label: 'PCO — Passivo circulante operacional', valor: pcoTotal, nota: 'Fornecedores + impostos correntes + trabalhistas + adiantamentos de clientes' },
+    { id: 'pco', label: 'PCO — Passivo circulante operacional', valor: pcoTotal, nota: 'Contas a pagar + adiantamentos de clientes' },
     { id: 'ncg', label: 'NCG', valor: ncg, nota: 'ACO − PCO' },
     { id: 'passivo_erratico', label: 'Passivo errático', valor: passivoTotal },
     { id: 'servico_divida', label: 'Serviço da dívida', valor: servicoTotal },
@@ -980,10 +944,8 @@ function ordenarTitulos(linhas: NcgTituloClassificado[]): NcgTituloClassificado[
 }
 
 const TITULOS_DRILL_LABEL: Record<string, string> = {
-  [NCG_DRILL.acoReceber]: 'ACO — contas a receber consideradas',
-  [NCG_DRILL.pcoFornecedores]: 'PCO — fornecedores',
-  [NCG_DRILL.pcoImpostosCorrentes]: 'PCO — impostos correntes',
-  [NCG_DRILL.pcoTrabalhistas]: 'PCO — obrigações trabalhistas',
+  [NCG_DRILL.acoReceber]: 'ACO — contas a receber',
+  [NCG_DRILL.pcoContasAPagar]: 'PCO — contas a pagar',
   [NCG_DRILL.pcoAdiantamentosClientes]: 'PCO — adiantamentos de clientes',
   [NCG_DRILL.passivoImpostosVencidos]: 'Passivo errático — impostos vencidos',
   [NCG_DRILL.passivoParcelamentos]: 'Passivo errático — parcelamentos de impostos',

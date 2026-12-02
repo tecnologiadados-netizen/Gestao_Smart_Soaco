@@ -19,27 +19,34 @@
  * Plano de contas: `resolverIdContaFinanceiroDfc` (Nomus) / `resolverIdContaFinanceiroShop9` (Shop9) → id da
  *   árvore `estruturaDfcArvore.json`. Grupos de contas vêm da própria árvore (descendentes dos nós sintéticos).
  *
- * REGRAS DE CLASSIFICAÇÃO (ver `ncgConstantes.ts`)
- *   - Receber (R): conta de cliente/receita (exclui receitas financeiras, imobilizado e "outras movimentações").
- *       geraAdiantamento = 1 → NÃO é receber: vira adiantamento de cliente no PCO.
- *   - Pagar (P): fornecedor (grupo 3), imposto (grupos 1.3/9/11.3 + dívidas 12.4/12.5/12.8 + nome com imposto),
- *       trabalhista (12.9, id 294), empréstimo (289/371/314/321 — NUNCA NCG), demais = informativo.
- *   - Horizonte: [hoje, hoje + horizonteDias]; vencidos seguem as flags de parâmetro.
+ * REGRAS DE CLASSIFICAÇÃO (alinhadas à DFC)
+ *   - Receber (ACO): só conta 1.1.1 (id 2) com o mesmo filtro de projeção da DFC; a vencer no horizonte.
+ *       geraAdiantamento = 1 → adiantamento de cliente no PCO.
+ *   - Contas a pagar (PCO): todo P aberto (vencidos + a vencer), como os KPIs da DFC; REPROGR conta como vencido.
+ *       Empréstimo nunca na NCG. Imposto vencido/parcelamento só em passivo errático se o parâmetro estiver ligado.
+ *   - Horizonte: [hoje, hoje + horizonteDias].
  */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { carregarLinhasNomusFinanceiro } from './dfcNomusRepository.js';
+import {
+  carregarLinhasNomusFinanceiro,
+  linhaPassaFiltroReceitaVendasProdutoProj,
+} from './dfcNomusRepository.js';
 import { carregarLinhasShop9Financeiro } from './dfcShop9Repository.js';
 import { labelEmpresaDfc, resolverIdEmpresaDfc } from './dfcShop9Empresa.js';
 import { formatSqlDateYmd } from './dfcDateUtils.js';
 import {
+  DFC_ID_RECEITA_VENDAS_PRODUTO,
   resolverIdContaFinanceiroDfc,
   resolverIdContaFinanceiroShop9,
 } from './dfcShop9PlanoContasMap.js';
 import {
+  DFC_REPROGRAMADO_TOKEN_NOMUS,
+  DFC_REPROGRAMADO_TOKEN_SHOP9,
+} from './dfcReprogramadoMarcador.js';
+import {
   NCG_CONTAS_EMPRESTIMO,
   NCG_CONTAS_IMPOSTO_DIVIDA,
-  NCG_CONTA_TRABALHISTA,
   NCG_FAIXAS,
   NCG_FALLBACK_CONTAS_FORNECEDORES,
   NCG_FALLBACK_CONTAS_IMPOSTOS,
@@ -76,8 +83,12 @@ export type NcgTituloAberto = {
   vencimento: string;
   competencia: string | null;
   saldo: number;
+  /** true quando parcelapagamento.geraAdiantamento = 1. */
   geraAdiantamento: boolean;
+  /** Valor cru Nomus (null / 0 / 1) — necessário para o filtro DFC 1.1.1. */
+  geraAdiantamentoRaw: number | null;
   idPedido: number | null;
+  idDocumentoSaida: number | null;
 };
 
 export type NcgCategoriaTitulo =
@@ -285,7 +296,9 @@ export async function carregarTitulosAbertosNcg(idsEmpresaDfc: number[]): Promis
         competencia: formatSqlDateYmd(r.dataCompetencia),
         saldo: r.saldoBaixar,
         geraAdiantamento: r.geraAdiantamento === 1,
+        geraAdiantamentoRaw: r.geraAdiantamento,
         idPedido: r.idPedido,
+        idDocumentoSaida: r.idDocumentoSaida,
       });
     }
     for (const t of porAg.values()) {
@@ -322,7 +335,9 @@ export async function carregarTitulosAbertosNcg(idsEmpresaDfc: number[]): Promis
         competencia: null,
         saldo: arred2(saldo),
         geraAdiantamento: false,
+        geraAdiantamentoRaw: null,
         idPedido: null,
+        idDocumentoSaida: null,
       });
     }
   }
@@ -339,6 +354,23 @@ export async function carregarTitulosAbertosNcg(idsEmpresaDfc: number[]): Promis
 /* Classificação + aging                                               */
 /* ------------------------------------------------------------------ */
 
+function tituloMarcadoReprogramado(t: NcgTituloAberto): boolean {
+  const txt = String(t.descricao ?? '').toUpperCase();
+  if (t.origem === 'shop9') return txt.includes(DFC_REPROGRAMADO_TOKEN_SHOP9);
+  return txt.includes(DFC_REPROGRAMADO_TOKEN_NOMUS);
+}
+
+function passaFiltroReceber111(t: NcgTituloAberto): boolean {
+  if (t.idContaDfc !== DFC_ID_RECEITA_VENDAS_PRODUTO) return false;
+  // Shop9: a DFC não aplica o filtro de NF/adiantamento — basta a conta 2.
+  if (t.origem === 'shop9') return true;
+  return linhaPassaFiltroReceitaVendasProdutoProj({
+    idDocumentoSaida: t.idDocumentoSaida,
+    geraAdiantamento: t.geraAdiantamentoRaw,
+    idPedido: t.idPedido,
+  });
+}
+
 function categoriaDoTitulo(t: NcgTituloAberto): NcgCategoriaTitulo {
   const grupos = obterGruposContas();
   const idConta = t.idContaDfc;
@@ -346,13 +378,13 @@ function categoriaDoTitulo(t: NcgTituloAberto): NcgCategoriaTitulo {
 
   if (t.tipo === 'R') {
     if (t.geraAdiantamento) return 'adiantamento_cliente';
-    if (idConta != null && grupos.receberExcluidos.has(idConta)) return 'receber_outros';
-    return 'receber';
+    if (passaFiltroReceber111(t)) return 'receber';
+    return 'receber_outros';
   }
 
-  // Pagar
+  // Pagar — empréstimo e imposto mantêm categoria própria (passivo errático / serviço da dívida).
+  // Demais P (fornecedor, trabalhista, outros) caem em "fornecedor" = Contas a pagar da DFC.
   if (idConta != null && (NCG_CONTAS_EMPRESTIMO as readonly number[]).includes(idConta)) return 'emprestimo';
-  if (idConta === NCG_CONTA_TRABALHISTA) return 'trabalhista';
   if (
     (idConta != null &&
       ((NCG_CONTAS_IMPOSTO_DIVIDA as readonly number[]).includes(idConta) || grupos.impostos.has(idConta))) ||
@@ -360,8 +392,7 @@ function categoriaDoTitulo(t: NcgTituloAberto): NcgCategoriaTitulo {
   ) {
     return 'imposto';
   }
-  if (idConta != null && grupos.fornecedores.has(idConta)) return 'fornecedor';
-  return 'pagar_outros';
+  return 'fornecedor';
 }
 
 function faixaDoTitulo(diasParaVencer: number): NcgFaixaDef | null {
@@ -384,10 +415,15 @@ export function classificarTituloNcg(
 ): NcgTituloClassificado {
   const categoria = categoriaDoTitulo(t);
   const diasParaVencer = diasEntreYmd(hojeYmd, t.vencimento);
-  const vencido = diasParaVencer < 0;
-  const diasAtraso = vencido ? -diasParaVencer : 0;
+  const reprogramado = tituloMarcadoReprogramado(t);
+  // DFC: título REPROGR na janela a vencer conta como vencido.
+  const vencidoNatural = diasParaVencer < 0;
+  const noHorizonteNatural = !vencidoNatural && diasParaVencer <= params.horizonteDias;
+  const vencido =
+    vencidoNatural || (reprogramado && !vencidoNatural && diasParaVencer <= params.horizonteDias);
+  const diasAtraso = vencidoNatural ? -diasParaVencer : vencido ? 0 : 0;
   const foraHorizonte = !vencido && diasParaVencer > params.horizonteDias;
-  const faixaDef = faixaDoTitulo(diasParaVencer);
+  const faixaDef = faixaDoTitulo(vencido && !vencidoNatural ? -1 : diasParaVencer);
 
   let destino: NcgDestinoTitulo = 'informativo';
   let valorConsiderado = 0;
@@ -395,33 +431,26 @@ export function classificarTituloNcg(
   let subtipoImposto: NcgSubtipoImposto | null = null;
 
   const noHorizonte = !vencido && !foraHorizonte;
+  const entraPagarDfc = noHorizonte || (vencido && params.incluirVencidosPagar);
 
   switch (categoria) {
     case 'receber': {
-      if (noHorizonte) {
+      // DFC 1.1.1 projetado: só a vencer (≥ hoje) no horizonte — sem vencidos.
+      if (noHorizonteNatural && !vencido) {
         destino = 'aco';
         valorConsiderado = t.saldo;
-      } else if (vencido && params.incluirVencidosReceber) {
-        const pct = faixaDef?.chavePct ? params.pctRecuperacao[faixaDef.chavePct] : 0;
-        pctAplicado = pct;
-        destino = 'aco';
-        valorConsiderado = arred2((t.saldo * pct) / 100);
-      } else if (vencido && faixaDef?.chavePct) {
-        pctAplicado = params.pctRecuperacao[faixaDef.chavePct];
       }
       break;
     }
     case 'adiantamento_cliente': {
-      // Obrigação com o cliente: entra no PCO quando vence até o fim do horizonte (inclui atrasados), a 100%.
       if (!foraHorizonte) {
         destino = 'pco';
         valorConsiderado = t.saldo;
       }
       break;
     }
-    case 'fornecedor':
-    case 'trabalhista': {
-      if (noHorizonte || (vencido && params.incluirVencidosPagar)) {
+    case 'fornecedor': {
+      if (entraPagarDfc) {
         destino = 'pco';
         valorConsiderado = t.saldo;
       }
@@ -436,17 +465,23 @@ export function classificarTituloNcg(
         if (params.incluirImpostosVencidosAtraso) {
           destino = 'passivo_erratico';
           valorConsiderado = t.saldo;
+        } else if (entraPagarDfc) {
+          // Sem flag de passivo errático: segue no total de contas a pagar da DFC.
+          destino = 'pco';
+          valorConsiderado = t.saldo;
         }
       } else if (parcelamento) {
         subtipoImposto = 'parcelamento';
         if (noHorizonte && params.incluirParcelamentosImpostosHorizonte) {
           destino = 'passivo_erratico';
           valorConsiderado = t.saldo;
+        } else if (entraPagarDfc) {
+          destino = 'pco';
+          valorConsiderado = t.saldo;
         }
       } else {
         subtipoImposto = 'corrente';
-        if (noHorizonte) {
-          // Impostos correntes (a vencer no horizonte) SEMPRE no PCO.
+        if (entraPagarDfc) {
           destino = 'pco';
           valorConsiderado = t.saldo;
         }
@@ -494,9 +529,10 @@ export function classificarTitulosNcg(
 /** Chaves de drill suportadas pelos títulos (estoque e projetada são tratados no serviço). */
 export const NCG_DRILL = {
   acoReceber: 'aco:receber',
-  pcoFornecedores: 'pco:fornecedores',
-  pcoImpostosCorrentes: 'pco:impostos_correntes',
-  pcoTrabalhistas: 'pco:trabalhistas',
+  /** Contas a pagar (vencidos + a vencer) — mesmo universo dos KPIs da DFC, sem empréstimos. */
+  pcoContasAPagar: 'pco:contas_a_pagar',
+  /** Alias legado (mesmo predicado). */
+  pcoFornecedores: 'pco:contas_a_pagar',
   pcoAdiantamentosClientes: 'pco:adiantamentos_clientes',
   passivoImpostosVencidos: 'passivo_erratico:impostos_vencidos',
   passivoParcelamentos: 'passivo_erratico:parcelamentos',
@@ -520,19 +556,20 @@ export function drillFaixaPagar(chave: NcgFaixaChave): string {
   return `pagar:${chave}`;
 }
 
-const CATEGORIAS_PAGAR_NCG: NcgCategoriaTitulo[] = ['fornecedor', 'imposto', 'trabalhista'];
+/** Categorias que compõem "Contas a pagar" (PCO) / faixas a pagar. */
+const CATEGORIAS_PAGAR_NCG: NcgCategoriaTitulo[] = ['fornecedor', 'imposto'];
+
+function ehContasAPagarPco(t: NcgTituloClassificado): boolean {
+  return t.destino === 'pco' && (t.categoria === 'fornecedor' || t.categoria === 'imposto');
+}
 
 /** Predicado do drill (null = chave desconhecida). */
 export function predicadoDrillTitulos(drill: string): ((t: NcgTituloClassificado) => boolean) | null {
   switch (drill) {
     case NCG_DRILL.acoReceber:
       return (t) => t.categoria === 'receber' && t.destino === 'aco';
-    case NCG_DRILL.pcoFornecedores:
-      return (t) => t.categoria === 'fornecedor' && t.destino === 'pco';
-    case NCG_DRILL.pcoImpostosCorrentes:
-      return (t) => t.categoria === 'imposto' && t.destino === 'pco';
-    case NCG_DRILL.pcoTrabalhistas:
-      return (t) => t.categoria === 'trabalhista' && t.destino === 'pco';
+    case NCG_DRILL.pcoContasAPagar:
+      return (t) => ehContasAPagarPco(t);
     case NCG_DRILL.pcoAdiantamentosClientes:
       return (t) => t.categoria === 'adiantamento_cliente' && t.destino === 'pco';
     case NCG_DRILL.passivoImpostosVencidos:
@@ -555,8 +592,7 @@ export function predicadoDrillTitulos(drill: string): ((t: NcgTituloClassificado
     case NCG_DRILL.infoVencidosReceberFora:
       return (t) => t.categoria === 'receber' && t.vencido && t.destino === 'informativo';
     case NCG_DRILL.infoVencidosPagarFora:
-      return (t) =>
-        (t.categoria === 'fornecedor' || t.categoria === 'trabalhista') && t.vencido && t.destino === 'informativo';
+      return (t) => CATEGORIAS_PAGAR_NCG.includes(t.categoria) && t.vencido && t.destino === 'informativo';
     case NCG_DRILL.infoForaHorizonteReceber:
       return (t) => t.categoria === 'receber' && t.foraHorizonte;
     case NCG_DRILL.infoForaHorizontePagar:

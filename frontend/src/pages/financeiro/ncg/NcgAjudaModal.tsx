@@ -38,9 +38,9 @@ const SECOES: SecaoAjuda[] = [
     id: 'titulos',
     titulo: 'Receber, pagar e parâmetros',
     oQueE:
-      'Títulos abertos da mesma base da DFC (Nomus + Shop9), filtrados pelo horizonte e pelas opções de vencidos. Adiantamentos de cliente (geraAdiantamento=1) vão para o PCO e não contam de novo no receber.',
+      'Contas a receber (ACO) = vendas de produto a vencer no horizonte (conta 1.1.1). Contas a pagar (PCO) = títulos a pagar vencidos e a vencer no horizonte (exceto empréstimos). Adiantamentos de cliente (geraAdiantamento=1) ficam só no PCO.',
     comoLe:
-      'Use o painel de parâmetros para horizonte, % de recuperação de vencidos a receber, impostos em atraso/parcelamentos (passivo errático) e empréstimos (serviço da dívida — nunca entram na NCG).',
+      'Horizonte define a janela a vencer. Impostos em atraso/parcelamentos podem ir para passivo errático (quando ligados) em vez de Contas a pagar. Empréstimos nunca entram na NCG — só no serviço da dívida se o parâmetro estiver ligado.',
   },
   {
     id: 'integridade',

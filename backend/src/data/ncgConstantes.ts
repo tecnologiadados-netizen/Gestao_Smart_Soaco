@@ -106,7 +106,7 @@ export const NCG_FILIAIS_SHOP9_LABEL: Record<number, string> = {
 
 /** 12.4 / 12.5 / 12.8 — dívidas tributárias estadual, federal e municipal (impostos correntes). */
 export const NCG_CONTAS_IMPOSTO_DIVIDA = [290, 291, 293] as const;
-/** 12.9 — Dívida Trabalhista (obrigações trabalhistas no PCO). */
+/** 12.9 — Dívida Trabalhista (entra em Contas a pagar junto com os demais P). */
 export const NCG_CONTA_TRABALHISTA = 294;
 /**
  * Empréstimos / dívida bancária: 289 (12.1 principal), 371 (12.2 juros),
@@ -263,4 +263,4 @@ export const NCG_CACHE_SNAPSHOT_MS = 60_000;
 export const NCG_LIMITE_DETALHE = 2000;
 
 /** Versão do cálculo — incrementar ao mudar regra (invalida snapshots em memória). */
-export const NCG_VERSAO_CALCULO = 1;
+export const NCG_VERSAO_CALCULO = 2;

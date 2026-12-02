@@ -161,8 +161,13 @@ function mapRawRow(r: Record<string, unknown>, tipoRefBloco: DfcTipoRefLancament
  * Projeção Contas a Receber → «Receitas de Vendas de Produto» (id 2):
  * (1) idDocumentoSaida preenchido, ou
  * (2) geraAdiantamento IS NULL e idDocumentoSaida vazio e idPedido vazio.
+ * Exportado para a NCG reutilizar exatamente o mesmo critério da DFC 1.1.1.
  */
-function linhaPassaFiltroReceitaVendasProdutoProj(r: NomusFinanceiroRow): boolean {
+export function linhaPassaFiltroReceitaVendasProdutoProj(r: {
+  idDocumentoSaida?: number | null;
+  geraAdiantamento?: number | null;
+  idPedido?: number | null;
+}): boolean {
   if (r.idDocumentoSaida != null) return true;
   return r.geraAdiantamento == null && r.idDocumentoSaida == null && r.idPedido == null;
 }
