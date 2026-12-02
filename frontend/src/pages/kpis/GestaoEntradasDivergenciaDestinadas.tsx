@@ -28,6 +28,7 @@ const ROTULO: Record<string, string> = {
   cnpj: 'CNPJ',
   sem_vinculo_pedido: 'Sem vínculo com pedido',
   pedido_nao_liberado: 'Pedido não foi liberado',
+  nao_descrito: 'Não descrito',
 };
 
 const ORDEM = [
@@ -37,6 +38,7 @@ const ORDEM = [
   'condicao_pagamento',
   'cnpj',
   'sem_vinculo_pedido',
+  'nao_descrito',
 ];
 
 type StatusChamado = LinhaDestinada['chamados'][number]['status'];
@@ -116,17 +118,6 @@ function quantidadeChamados(chamados: ChamadoLinha[]): number {
   return new Set(chamados.map((chamado) => chamado.numero)).size;
 }
 
-function statusMaisAberto(atual: StatusChamado | undefined, proximo: StatusChamado): StatusChamado {
-  const peso = (status: StatusChamado) => {
-    if (status === 'in_progress') return 0;
-    if (status == null) return 1;
-    if (status === 'completed') return 2;
-    return 3;
-  };
-  if (atual === undefined || peso(proximo) < peso(atual)) return proximo;
-  return atual;
-}
-
 function labelStatus(status: StatusChamado): string {
   if (status === 'completed') return 'Concluído';
   if (status === 'cancelled') return 'Cancelado';
@@ -145,8 +136,13 @@ function campoDoGrafico(campo: string): string {
   return campo === 'pedido_nao_liberado' ? 'sem_vinculo_pedido' : campo;
 }
 
+function camposDoChamadoParaBarra(chamado: ChamadoLinha): string[] {
+  const campos = [...new Set((chamado.trilha?.campos ?? []).map(campoDoGrafico))];
+  return campos.length > 0 ? campos : ['nao_descrito'];
+}
+
 function chamadoPertenceAoCampo(chamado: ChamadoLinha, campo: string): boolean {
-  return (chamado.trilha?.campos ?? []).some((item) => campoDoGrafico(item) === campo);
+  return camposDoChamadoParaBarra(chamado).includes(campo);
 }
 
 function textoChamados(chamados: ChamadoLinha[]): string {
@@ -522,44 +518,71 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
     const com = linhas
       .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
       .filter((item) => item.chamados.length > 0);
-    const porCampo = new Map<string, { emAndamento: number; concluidos: number; cancelados: number; semStatus: number }>();
-    for (const item of com) {
-      const statusPorCampo = new Map<string, StatusChamado>();
-      for (const chamado of item.chamados) {
-        for (const campo of chamado.trilha?.campos ?? []) {
-          const grupo = campoDoGrafico(campo);
-          statusPorCampo.set(grupo, statusMaisAberto(statusPorCampo.get(grupo), chamado.status));
-        }
+    /** Por campo: números distintos de chamado em cada status (não NFs). */
+    const porCampo = new Map<
+      string,
+      {
+        emAndamento: Set<number>;
+        concluidos: Set<number>;
+        cancelados: Set<number>;
+        semStatus: Set<number>;
       }
-      for (const [campo, status] of statusPorCampo) {
-        const atual = porCampo.get(campo) ?? { emAndamento: 0, concluidos: 0, cancelados: 0, semStatus: 0 };
-        if (status === 'in_progress') atual.emAndamento += 1;
-        else if (status === 'completed') atual.concluidos += 1;
-        else if (status === 'cancelled') atual.cancelados += 1;
-        else atual.semStatus += 1;
-        porCampo.set(campo, atual);
+    >();
+    const garantir = (campo: string) => {
+      const atual = porCampo.get(campo);
+      if (atual) return atual;
+      const criado = {
+        emAndamento: new Set<number>(),
+        concluidos: new Set<number>(),
+        cancelados: new Set<number>(),
+        semStatus: new Set<number>(),
+      };
+      porCampo.set(campo, criado);
+      return criado;
+    };
+    for (const item of com) {
+      for (const chamado of item.chamados) {
+        for (const campo of camposDoChamadoParaBarra(chamado)) {
+          const bucket = garantir(campo);
+          if (chamado.status === 'in_progress') bucket.emAndamento.add(chamado.numero);
+          else if (chamado.status === 'completed') bucket.concluidos.add(chamado.numero);
+          else if (chamado.status === 'cancelled') bucket.cancelados.add(chamado.numero);
+          else bucket.semStatus.add(chamado.numero);
+        }
       }
     }
     const campos = [...porCampo.entries()]
-      .map(([campo, contagem]) => ({
-        campo,
-        label: rotuloCampoDivergencia(campo),
-        ...contagem,
-        notas: contagem.emAndamento + contagem.concluidos + contagem.cancelados + contagem.semStatus,
-      }))
+      .map(([campo, contagem]) => {
+        const emAndamento = contagem.emAndamento.size;
+        const concluidos = contagem.concluidos.size;
+        const cancelados = contagem.cancelados.size;
+        const semStatus = contagem.semStatus.size;
+        return {
+          campo,
+          label: rotuloCampoDivergencia(campo),
+          emAndamento,
+          concluidos,
+          cancelados,
+          semStatus,
+          notas: emAndamento + concluidos + cancelados + semStatus,
+        };
+      })
       .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
     const abertos = com.flatMap((item) =>
       item.chamados.filter((chamado) => chamado.status === 'in_progress')
     );
+    const emAndamento = quantidadeChamados(abertos);
+    const somaBarrasAndamento = campos.reduce((total, campo) => total + campo.emAndamento, 0);
     return {
       total: linhas.length,
       com: com.length,
       sem: linhas.length - com.length,
       /** Chamados distintos de divergência ainda abertos (não NFs). */
-      emAndamento: quantidadeChamados(abertos),
+      emAndamento,
       nfsEmAndamento: com.filter((item) =>
         item.chamados.some((chamado) => chamado.status === 'in_progress')
       ).length,
+      somaBarrasAndamento,
       mediaChamados:
         com.length > 0
           ? com.reduce((total, item) => total + quantidadeChamados(item.chamados), 0) / com.length
@@ -574,9 +597,9 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
     <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
       <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Divergência nas notas destinadas</h2>
       <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
-        Das notas destinadas no período, quantas abriram chamado de divergência de PC × NF. A barra mostra
-        somente campos classificados como divergência real no Double Check; divergências benignas ficam de fora.
-        Reconhecimento de NF destinada não entra nesta conta.
+        Das notas destinadas no período, quantas abriram chamado de divergência de PC × NF. Nas barras, cada
+        chamado entra no(s) campo(s) real(is) apontado(s); sem campo classificado, entra em Não descrito.
+        Divergências benignas ficam de fora. Reconhecimento de NF destinada não entra nesta conta.
       </p>
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_0.8fr]">
         <div className="grid min-h-[108px] grid-cols-2 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-white/10 dark:bg-white/[0.03]">
@@ -690,6 +713,16 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_CANCELADO }} />Cancelado</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COR_SEM_STATUS }} />Sem status</span>
           </div>
+          {resumo.campos.length > 0 ? (
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Soma Em andamento nas barras: {resumo.somaBarrasAndamento.toLocaleString('pt-BR')}
+              {resumo.somaBarrasAndamento === resumo.emAndamento
+                ? ' (fecha com o card).'
+                : resumo.somaBarrasAndamento > resumo.emAndamento
+                  ? ` (maior que o card ${resumo.emAndamento.toLocaleString('pt-BR')}: o mesmo chamado apontou mais de um campo).`
+                  : ` (menor que o card ${resumo.emAndamento.toLocaleString('pt-BR')}).`}
+            </p>
+          ) : null}
         </div>
       </div>
       {lista ? (
