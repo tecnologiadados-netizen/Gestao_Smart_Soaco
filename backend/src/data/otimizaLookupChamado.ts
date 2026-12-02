@@ -239,6 +239,29 @@ async function consultarLote(url: string, anonKey: string, apiKey: string, keywo
   return mapa;
 }
 
+const CONCORRENCIA_LOTES = 3;
+
+async function mapLotesEmParalelo<T>(
+  unicos: string[],
+  fn: (parte: string[]) => Promise<T>
+): Promise<T[]> {
+  const lotes: string[][] = [];
+  for (let i = 0; i < unicos.length; i += LOTE) lotes.push(unicos.slice(i, i + LOTE));
+  if (lotes.length === 0) return [];
+  const saida: T[] = new Array(lotes.length);
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= lotes.length) return;
+      saida[idx] = await fn(lotes[idx]!);
+    }
+  }
+  const n = Math.min(CONCORRENCIA_LOTES, lotes.length);
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return saida;
+}
+
 /** Uma entrada por palavra. Palavra ausente na resposta fica com lista vazia. */
 export async function consultarChamadosAbertosOtimiza(keywords: string[]): Promise<Map<string, number[]>> {
   const { url, anonKey, apiKey } = configLookup();
@@ -247,9 +270,8 @@ export async function consultarChamadosAbertosOtimiza(keywords: string[]): Promi
   }
   const unicos = palavrasUnicas(keywords);
   const mapa = new Map<string, number[]>();
-  for (let i = 0; i < unicos.length; i += LOTE) {
-    const parte = unicos.slice(i, i + LOTE);
-    const parcial = await consultarLote(url, anonKey, apiKey, parte);
+  const parciais = await mapLotesEmParalelo(unicos, (parte) => consultarLote(url, anonKey, apiKey, parte));
+  for (const parcial of parciais) {
     for (const [chave, numeros] of parcial) mapa.set(chave, numeros);
   }
   return mapa;
@@ -265,15 +287,17 @@ export async function consultarChamadosPorPalavra(
   }
   const unicos = palavrasUnicas(keywords);
   const mapa = new Map<string, ChamadoOtimizaKeyword[]>();
-  for (let i = 0; i < unicos.length; i += LOTE) {
-    const parte = unicos.slice(i, i + LOTE);
+  const parciais = await mapLotesEmParalelo(unicos, async (parte) => {
     const body = await postLookupComCorte(url, anonKey, apiKey, parte, false);
     const parcial = interpretarLoteLookupOtimizaDetalhe(body);
-    for (const [chave, chamados] of parcial) mapa.set(chave, chamados);
     for (const palavra of parte) {
       const chave = palavra.toUpperCase();
-      if (!mapa.has(chave)) mapa.set(chave, []);
+      if (!parcial.has(chave)) parcial.set(chave, []);
     }
+    return parcial;
+  });
+  for (const parcial of parciais) {
+    for (const [chave, chamados] of parcial) mapa.set(chave, chamados);
   }
   return mapa;
 }

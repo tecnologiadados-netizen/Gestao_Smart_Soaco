@@ -27,7 +27,6 @@ import GestaoEntradasConferenciaFisicaPanel from './GestaoEntradasConferenciaFis
 import GestaoEntradasDestinadasPanel from './GestaoEntradasDestinadasPanel';
 import GestaoEntradasDivergenciaPainel from './GestaoEntradasDivergenciaPainel';
 import GestaoEntradasCardModal, { type RecorteGestaoEntrada } from './GestaoEntradasCardModal';
-import GestaoEntradasRetornoPainel from './GestaoEntradasRetornoPainel';
 import GestaoEntradasDiaModal, {
   GestaoEntradasRankingModal,
   type FiltroRankingGestao,
@@ -857,7 +856,6 @@ export default function GestaoEntradasPage() {
                 </div>
             </div>
 
-            {painel.retorno ? <GestaoEntradasRetornoPainel retorno={painel.retorno} /> : null}
             <GestaoEntradasDivergenciaPainel
               dataInicio={painel.dataInicio}
               dataFim={painel.dataFim}

@@ -39,14 +39,6 @@ const SECOES: SecaoAjuda[] = [
       'No ponto, a leitura é “Das 18 entradas, 9 tiveram divergência aceita.” Clique na bolinha para abrir as entradas daquele dia na mesma visão do painel: quais ainda divergem e, nessas, o valor na NF ao lado do valor no pedido, o campo, a natureza, a decisão e a observação. Na visão real, campo só benigno aparece em Demais entradas, como Sem divergência. Se a diferença foi corrigida no ERP depois da conferência, a nota sai da linha laranja. Recusa que ainda existe não entra na linha laranja. No modo Mês, a bolinha abre o mês.',
   },
   {
-    id: 'retorno',
-    titulo: 'Retorno pelo Otimiza e lead time',
-    oQueE:
-      'O bloco Retorno para ajustar a entrada resume o chamado vigente do Otimiza gravado na divergência do Double Check, pela data de entrada. A conta sobre as notas destinadas, pela data de emissão, fica na guia Destinadas. Em andamento é o momento em que a entrada não fecha: aceitar e recusar continuam ocultos até o chamado sair de andamento. Concluído é o chamado que já voltou. O lead time é o tempo até a conferência vigente do Double Check. Quando a data de entrada no Nomus traz hora, ela é o início. Sem hora, o início é a criação do documento. Nota reaberta e ainda sem nova conferência fica de fora. A mediana e a média usam só as notas que têm os dois horários.',
-    comoLe:
-      'O bloco não muda com Visão real ou Visão geral: ele lê o chamado gravado, não a natureza que a divergência tem hoje. Paradas no Otimiza abre as notas com chamado ainda em andamento. Chamado encerrado abre as que já voltaram e o Double Check segue aberto. Voltaram e foram conferidas abre as que fecharam a conferência depois do chamado. No lead time, a faixa agrupa a duração e o clique lista a NF, o fornecedor, a entrada, a hora da conferência e a duração. Até 4 h, 4 a 8 h, 8 a 24 h, 1 a 2 dias, 2 a 5 dias e mais de 5 dias. Abaixo de 48 horas a mediana e a média aparecem em horas; a partir disso, em dias.',
-  },
-  {
     id: 'tipos',
     titulo: 'Natureza, tipos e motivos',
     oQueE:
@@ -111,7 +103,7 @@ export default function GestaoEntradasAjudaModal({ aberto, onClose }: GestaoEntr
       onClose={onClose}
       titulo="Como ler Gestão entradas"
       subtitulo="Painel gestão da nota, destinadas e eficiência da conferência física."
-      introducao="A guia Painel gestão acompanha a nota contra o pedido e, no mesmo período, o chamado do Otimiza que segurou a entrada, a análise das divergências das notas destinadas e o tempo até a conferência do Double Check. A visão real, que abre por padrão, ignora divergência benigna; os blocos do Otimiza não usam essa visão. A guia Destinadas lista a nota destinada à Só Aço Industrial no período, com chamado do Otimiza em andamento ou concluído e o status visível, documento, movimentação, Double Check e conferência física. A guia Conferência física acompanha a contagem às cegas: destinação, conferência finalizada, taxa de divergência e lead time."
+      introducao="A guia Painel gestão acompanha a nota contra o pedido e, no mesmo período, a análise das divergências das notas destinadas. A visão real, que abre por padrão, ignora divergência benigna. A guia Destinadas lista a nota destinada à Só Aço Industrial no período, com chamado do Otimiza em andamento ou concluído e o status visível, documento, movimentação, Double Check e conferência física. A guia Conferência física acompanha a contagem às cegas: destinação, conferência finalizada, taxa de divergência e lead time."
       secoes={SECOES}
       tituloId="gestao-entradas-ajuda-titulo"
     />

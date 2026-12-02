@@ -309,10 +309,20 @@ export function campoGravadoEhDivergenciaReal(
   }) === 'real';
 }
 
+/** Cache curto: Painel gestão e guia Destinadas pedem o mesmo período em sequência. */
+const CACHE_DESTINADAS_TTL_MS = 90_000;
+const cacheDestinadas = new Map<string, { em: number; data: GradeDestinadas }>();
+
 export async function queryGestaoEntradasDestinadas(params: {
   dataInicio: string;
   dataFim: string;
 }): Promise<{ data?: GradeDestinadas; erro?: string }> {
+  const chaveCache = `${params.dataInicio}|${params.dataFim}`;
+  const hit = cacheDestinadas.get(chaveCache);
+  if (hit && Date.now() - hit.em < CACHE_DESTINADAS_TTL_MS) {
+    return { data: hit.data };
+  }
+
   const { notas, erro } = await queryNotas(params.dataInicio, params.dataFim);
   if (erro) return { erro };
 
@@ -520,13 +530,13 @@ export async function queryGestaoEntradasDestinadas(params: {
     });
   }
 
-  return {
-    data: {
-      dataInicio: params.dataInicio,
-      dataFim: params.dataFim,
-      otimizaIndisponivel,
-      otimizaAviso,
-      linhas,
-    },
+  const data: GradeDestinadas = {
+    dataInicio: params.dataInicio,
+    dataFim: params.dataFim,
+    otimizaIndisponivel,
+    otimizaAviso,
+    linhas,
   };
+  cacheDestinadas.set(chaveCache, { em: Date.now(), data });
+  return { data };
 }
