@@ -1,4 +1,4 @@
-import { apiFetch } from './http';
+import { apiFetch } from './client';
 
 export type NcgUnidade = 'so_aco' | 'so_moveis_rn' | 'so_refrigeracao' | 'consolidado';
 export type NcgAba = 'atual' | 'projetada';
