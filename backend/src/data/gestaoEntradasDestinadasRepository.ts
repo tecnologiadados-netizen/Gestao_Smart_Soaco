@@ -27,6 +27,7 @@ import {
   type GradeDestinadas,
   type LinhaDestinada,
   type PedidoDestinada,
+  type ResumoOtimizaPeriodo,
   type StatusChamadoDestinada,
 } from './gestaoEntradasDestinadas.js';
 import { consultarChamadosPorPalavra, type ChamadoOtimizaKeyword } from './otimizaLookupChamado.js';
@@ -35,7 +36,14 @@ import {
   completarCamposDivergencia,
   enriquecerCamposDaObservacao,
   trilhaFallbackDaEtapa,
+  trilhaFallbackDoTipo,
 } from './otimizaCamposDivergencia.js';
+import {
+  listarSolicitacoesOtimiza,
+  requestTypeEhDivergencia,
+  requestTypeEhReconhecimento,
+  type SolicitacaoOtimizaLista,
+} from './otimizaListRequests.js';
 import {
   carregarPrimeirasLeituras,
   type PrimeiraLeituraDocumento,
@@ -166,6 +174,100 @@ function chamadoDeKeyword(item: ChamadoOtimizaKeyword): ChamadoDestinada {
     processo: item.processo,
     etapa: item.etapa,
     atrasoDias: item.atrasoDias,
+  };
+}
+
+function chamadoDeLista(item: SolicitacaoOtimizaLista): ChamadoDestinada {
+  return {
+    numero: item.numero,
+    status: item.status,
+    responsavel: item.currentResponsible,
+    processo: item.processName,
+    etapa: item.currentStage,
+    atrasoDias: item.overdueDays,
+  };
+}
+
+function montarResumoOtimizaPeriodo(lista: SolicitacaoOtimizaLista[]): ResumoOtimizaPeriodo {
+  const ranking = new Map<string, number>();
+  const numerosDivergenciaAbertos: number[] = [];
+  const numerosDivergenciaPeriodo: number[] = [];
+  let abertos = 0;
+  let atrasados = 0;
+  let divergenciaAbertos = 0;
+  let reconhecimentoAbertos = 0;
+  for (const item of lista) {
+    const divergencia = requestTypeEhDivergencia(item.requestType);
+    const reconhecimento = requestTypeEhReconhecimento(item.requestType);
+    if (divergencia) numerosDivergenciaPeriodo.push(item.numero);
+    if (item.isOpen || item.status === 'in_progress') {
+      abertos += 1;
+      if (divergencia) {
+        divergenciaAbertos += 1;
+        numerosDivergenciaAbertos.push(item.numero);
+      }
+      if (reconhecimento) reconhecimentoAbertos += 1;
+    }
+    if ((item.isOpen || item.status === 'in_progress') && (item.overdueDays ?? 0) > 0) {
+      atrasados += 1;
+      const nome = item.currentResponsible?.trim() || '(sem responsável)';
+      ranking.set(nome, (ranking.get(nome) ?? 0) + 1);
+    }
+  }
+  return {
+    abertos,
+    atrasados,
+    divergenciaAbertos,
+    reconhecimentoAbertos,
+    rankingAtrasados: [...ranking.entries()]
+      .map(([responsavel, qtde]) => ({ responsavel, qtde }))
+      .sort((a, b) => b.qtde - a.qtde || a.responsavel.localeCompare(b.responsavel, 'pt-BR')),
+    numerosDivergenciaAbertos: [...new Set(numerosDivergenciaAbertos)].sort((a, b) => a - b),
+    numerosDivergenciaPeriodo: [...new Set(numerosDivergenciaPeriodo)].sort((a, b) => a - b),
+  };
+}
+
+function aplicarListaNoChamado(
+  chamado: ChamadoDestinada,
+  fresco: SolicitacaoOtimizaLista
+): ChamadoDestinada {
+  return {
+    ...chamado,
+    status: fresco.status ?? chamado.status,
+    responsavel: fresco.currentResponsible ?? chamado.responsavel,
+    processo: fresco.processName ?? chamado.processo,
+    etapa: fresco.currentStage ?? chamado.etapa,
+    atrasoDias: fresco.overdueDays ?? chamado.atrasoDias,
+  };
+}
+
+function linhaOrfaOtimiza(chamado: ChamadoDestinada): LinhaDestinada {
+  return {
+    idDestinada: -chamado.numero,
+    numero: '—',
+    serie: null,
+    nomeFornecedor: 'Chamado sem NF destinada no período',
+    dataEmissao: null,
+    valor: null,
+    statusNomus: null,
+    manifestacao: null,
+    finalidade: null,
+    idEmpresa: null,
+    nomeEmpresa: null,
+    idDocumento: null,
+    numeroDocumento: null,
+    idTipoMovimentacao: null,
+    nomeTipo: null,
+    dataEntrada: null,
+    pedidos: [],
+    conferencia: 'sem_documento',
+    conferidoPor: null,
+    fisica: 'sem_registro',
+    chamados: [chamado],
+    situacao: 'aguardando_confirmacao',
+    etapa: 'sem_documento',
+    preEntradaCriada: false,
+    materialPreEntrada: null,
   };
 }
 
@@ -509,8 +611,47 @@ export async function queryGestaoEntradasDestinadas(params: {
   });
   const linhas: LinhaDestinada[] = montadas.map((item) => item.linha);
 
+  let otimizaPeriodo: ResumoOtimizaPeriodo | null = null;
+  let listaPeriodo: SolicitacaoOtimizaLista[] = [];
+  try {
+    listaPeriodo = await listarSolicitacoesOtimiza({
+      openedFrom: params.dataInicio,
+      openedTo: params.dataFim,
+      onlyOpen: false,
+      onlyOverdue: false,
+    });
+    otimizaPeriodo = montarResumoOtimizaPeriodo(listaPeriodo);
+  } catch (err) {
+    if (!otimizaIndisponivel) {
+      otimizaIndisponivel = true;
+      otimizaAviso = avisoConsultaOtimizaDestinadas(err);
+    }
+    console.error(
+      '[gestaoEntradasDestinadas] list-requests:',
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
+  const porLista = new Map(listaPeriodo.map((item) => [item.numero, item]));
+  const numerosNasLinhas = new Set<number>();
+  for (const linha of linhas) {
+    linha.chamados = linha.chamados.map((chamado) => {
+      numerosNasLinhas.add(chamado.numero);
+      const fresco = porLista.get(chamado.numero);
+      return fresco ? aplicarListaNoChamado(chamado, fresco) : chamado;
+    });
+  }
+
+  const orfaosDivergencia = listaPeriodo.filter(
+    (item) => requestTypeEhDivergencia(item.requestType) && !numerosNasLinhas.has(item.numero)
+  );
+  const linhasOrfasDivergencia: LinhaDestinada[] = orfaosDivergencia.map((item) =>
+    linhaOrfaOtimiza(chamadoDeLista(item))
+  );
+  const paraTrilha = [...linhas, ...linhasOrfasDivergencia];
+
   const trilhas = await carregarTrilhasOtimiza(
-    linhas.flatMap((linha) =>
+    paraTrilha.flatMap((linha) =>
       linha.chamados.map((chamado) => ({
         numero: chamado.numero,
         status: chamado.status,
@@ -519,17 +660,23 @@ export async function queryGestaoEntradasDestinadas(params: {
       }))
     )
   );
-  for (const { linha, idsLinha } of montadas) {
+  const idsPorDestinada = new Map(montadas.map((item) => [item.linha.idDestinada, item.idsLinha]));
+  for (const linha of paraTrilha) {
+    const idsLinha = idsPorDestinada.get(linha.idDestinada) ?? [];
     linha.chamados = linha.chamados.map((chamado) => {
       const gravados = idsLinha.flatMap(
         (id) => camposReaisGravados.get(`${id}|${chamado.numero}`) ?? []
       );
       const doCache =
         trilhas.get(chaveTrilhaOtimiza(chamado.numero, linha.numero, linha.numeroDocumento)) ?? null;
+      const fresco = porLista.get(chamado.numero);
+      const fallback =
+        trilhaFallbackDoTipo(fresco?.requestType, chamado.etapa) ??
+        trilhaFallbackDaEtapa(chamado.etapa);
       return {
         ...chamado,
         trilha: completarCamposDivergencia(
-          enriquecerCamposDaObservacao(doCache) ?? trilhaFallbackDaEtapa(chamado.etapa),
+          enriquecerCamposDaObservacao(doCache) ?? fallback,
           gravados
         ),
       };
@@ -541,7 +688,9 @@ export async function queryGestaoEntradasDestinadas(params: {
     dataFim: params.dataFim,
     otimizaIndisponivel,
     otimizaAviso,
+    otimizaPeriodo,
     linhas,
+    linhasOrfasDivergencia,
   };
   cacheDestinadas.set(chaveCache, { em: Date.now(), data });
   return { data };

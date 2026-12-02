@@ -449,12 +449,24 @@ export type LinhaDestinada = {
   materialPreEntrada: 'disponivel' | 'indisponivel' | null;
 };
 
+export type ResumoOtimizaPeriodo = {
+  abertos: number;
+  atrasados: number;
+  divergenciaAbertos: number;
+  reconhecimentoAbertos: number;
+  rankingAtrasados: Array<{ responsavel: string; qtde: number }>;
+  numerosDivergenciaAbertos: number[];
+  numerosDivergenciaPeriodo: number[];
+};
+
 export type GradeDestinadas = {
   dataInicio: string;
   dataFim: string;
   otimizaIndisponivel: boolean;
   otimizaAviso?: string | null;
+  otimizaPeriodo?: ResumoOtimizaPeriodo | null;
   linhas: LinhaDestinada[];
+  linhasOrfasDivergencia?: LinhaDestinada[];
 };
 
 export async function fetchGestaoEntradasDestinadas(params: {

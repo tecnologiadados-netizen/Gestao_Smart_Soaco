@@ -101,6 +101,30 @@ export function trilhaFallbackDaEtapa(etapa: string | null | undefined): TrilhaP
   };
 }
 
+/**
+ * Fallback a partir do requestType do list-requests (ex.: "Divergência de PC x NF"),
+ * inclusive quando a etapa atual já é "Solicitação finalizada".
+ */
+export function trilhaFallbackDoTipo(
+  requestType: string | null | undefined,
+  etapa: string | null | undefined
+): TrilhaParaCampos | null {
+  const tipo = String(requestType ?? '').trim();
+  if (!semAcentoDivergencia(tipo).includes('diverg')) {
+    return trilhaFallbackDaEtapa(etapa);
+  }
+  const nomeEtapa = String(etapa ?? '').trim();
+  return {
+    tipo: tipo || 'Divergência de PC x NF',
+    caminho: nomeEtapa ? [nomeEtapa] : [],
+    observacao: null,
+    tratativa: null,
+    resolvida: null,
+    campos: [],
+    divergencia: true,
+  };
+}
+
 /** Garante campos a partir da observação mesmo se a trilha veio sem parse. */
 export function enriquecerCamposDaObservacao(trilha: TrilhaParaCampos | null): TrilhaParaCampos | null {
   if (!trilha) return null;

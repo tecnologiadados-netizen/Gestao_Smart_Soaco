@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { LinhaDestinada } from '../../api/gestaoEntradas';
+import type { LinhaDestinada, ResumoOtimizaPeriodo } from '../../api/gestaoEntradas';
 import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
 import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalhoBtn';
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
@@ -305,10 +305,14 @@ function ListaNotas({
   linhas,
   lista,
   onClose,
+  numerosPeriodo = null,
+  numerosAbertos = null,
 }: {
   linhas: LinhaDestinada[];
   lista: ListaAberta;
   onClose: () => void;
+  numerosPeriodo?: Set<number> | null;
+  numerosAbertos?: Set<number> | null;
 }) {
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -319,20 +323,29 @@ function ListaNotas({
   }, [onClose]);
 
   const itens = useMemo(() => {
+    const divergenciaNoPeriodo = (linha: LinhaDestinada) =>
+      chamadosDeDivergencia(linha).filter((chamado) =>
+        numerosPeriodo ? numerosPeriodo.has(chamado.numero) : true
+      );
     if (lista.tipo === 'sem') {
       return linhas
-        .filter((linha) => chamadosDeDivergencia(linha).length === 0)
+        .filter((linha) => linha.idDestinada > 0)
+        .filter((linha) => divergenciaNoPeriodo(linha).length === 0)
         .map((linha) => ({ linha, chamados: chamadosDeReconhecimento(linha) }));
     }
     const com = linhas
-      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
+      .map((linha) => ({ linha, chamados: divergenciaNoPeriodo(linha) }))
       .filter((item) => item.chamados.length > 0);
-    if (lista.tipo === 'com' || lista.tipo === 'media') return com;
+    if (lista.tipo === 'com' || lista.tipo === 'media') {
+      return com.filter((item) => item.linha.idDestinada > 0);
+    }
     if (lista.tipo === 'andamento') {
       return com
         .map((item) => ({
           ...item,
-          chamados: item.chamados.filter((chamado) => chamado.status === 'in_progress'),
+          chamados: item.chamados.filter((chamado) =>
+            numerosAbertos ? numerosAbertos.has(chamado.numero) : chamado.status === 'in_progress'
+          ),
         }))
         .filter((item) => item.chamados.length > 0);
     }
@@ -340,16 +353,20 @@ function ListaNotas({
       return com
         .map((item) => ({
           ...item,
-          chamados: item.chamados.filter(
-            (chamado) =>
-              chamadoPertenceAoCampo(chamado, lista.campo) &&
-              chamadoNoStatusCampo(chamado, lista.status)
-          ),
+          chamados: item.chamados.filter((chamado) => {
+            if (!chamadoPertenceAoCampo(chamado, lista.campo)) return false;
+            if (lista.status === 'emAndamento') {
+              return numerosAbertos
+                ? numerosAbertos.has(chamado.numero)
+                : chamado.status === 'in_progress';
+            }
+            return chamadoNoStatusCampo(chamado, lista.status);
+          }),
         }))
         .filter((item) => item.chamados.length > 0);
     }
     return com;
-  }, [linhas, lista]);
+  }, [linhas, lista, numerosAbertos, numerosPeriodo]);
 
   const colunas = useMemo<ColunaLista[]>(
     () =>
@@ -520,12 +537,33 @@ function ListaNotas({
   );
 }
 
-export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas: LinhaDestinada[] }) {
+export default function GestaoEntradasDivergenciaDestinadas({
+  linhas,
+  otimizaPeriodo = null,
+}: {
+  linhas: LinhaDestinada[];
+  otimizaPeriodo?: ResumoOtimizaPeriodo | null;
+}) {
   const [lista, setLista] = useState<ListaAberta | null>(null);
   const resumo = useMemo(() => {
+    const notasReais = linhas.filter((linha) => linha.idDestinada > 0);
+    const periodo =
+      otimizaPeriodo && otimizaPeriodo.numerosDivergenciaPeriodo.length > 0
+        ? new Set(otimizaPeriodo.numerosDivergenciaPeriodo)
+        : null;
+    const abertosOficiais =
+      otimizaPeriodo && otimizaPeriodo.numerosDivergenciaAbertos.length > 0
+        ? new Set(otimizaPeriodo.numerosDivergenciaAbertos)
+        : null;
     const com = linhas
-      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
+      .map((linha) => ({
+        linha,
+        chamados: chamadosDeDivergencia(linha).filter((chamado) =>
+          periodo ? periodo.has(chamado.numero) : true
+        ),
+      }))
       .filter((item) => item.chamados.length > 0);
+    const comNotas = com.filter((item) => item.linha.idDestinada > 0);
     /** Por campo: números distintos de chamado em cada status (não NFs). */
     const porCampo = new Map<
       string,
@@ -552,7 +590,10 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
       for (const chamado of item.chamados) {
         for (const campo of camposDoChamadoParaBarra(chamado)) {
           const bucket = garantir(campo);
-          if (chamado.status === 'in_progress') bucket.emAndamento.add(chamado.numero);
+          const abertoOficial = abertosOficiais
+            ? abertosOficiais.has(chamado.numero)
+            : chamado.status === 'in_progress';
+          if (abertoOficial) bucket.emAndamento.add(chamado.numero);
           else if (chamado.status === 'completed') bucket.concluidos.add(chamado.numero);
           else if (chamado.status === 'cancelled') bucket.cancelados.add(chamado.numero);
           else bucket.semStatus.add(chamado.numero);
@@ -576,28 +617,42 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
         };
       })
       .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
-    const abertos = com.flatMap((item) =>
-      item.chamados.filter((chamado) => chamado.status === 'in_progress')
-    );
-    const emAndamento = quantidadeChamados(abertos);
+    const emAndamento =
+      otimizaPeriodo?.divergenciaAbertos ??
+      quantidadeChamados(
+        com.flatMap((item) => item.chamados.filter((chamado) => chamado.status === 'in_progress'))
+      );
+    const nfsEmAndamento = comNotas.filter((item) =>
+      item.chamados.some((chamado) =>
+        abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
+      )
+    ).length;
+    const orfasEmAndamento = com.filter(
+      (item) =>
+        item.linha.idDestinada < 0 &&
+        item.chamados.some((chamado) =>
+          abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
+        )
+    ).length;
     const somaBarrasAndamento = campos.reduce((total, campo) => total + campo.emAndamento, 0);
     return {
-      total: linhas.length,
-      com: com.length,
-      sem: linhas.length - com.length,
-      /** Chamados distintos de divergência ainda abertos (não NFs). */
+      total: notasReais.length,
+      com: comNotas.length,
+      sem: notasReais.length - comNotas.length,
       emAndamento,
-      nfsEmAndamento: com.filter((item) =>
-        item.chamados.some((chamado) => chamado.status === 'in_progress')
-      ).length,
+      nfsEmAndamento,
+      orfasEmAndamento,
       somaBarrasAndamento,
       mediaChamados:
-        com.length > 0
-          ? com.reduce((total, item) => total + quantidadeChamados(item.chamados), 0) / com.length
+        comNotas.length > 0
+          ? comNotas.reduce((total, item) => total + quantidadeChamados(item.chamados), 0) /
+            comNotas.length
           : 0,
       campos,
+      periodo,
+      abertosOficiais,
     };
-  }, [linhas]);
+  }, [linhas, otimizaPeriodo]);
 
   const altura = Math.max(220, resumo.campos.length * 48 + 28);
 
@@ -605,16 +660,55 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
     <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
       <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Divergência nas notas destinadas</h2>
       <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
-        Das notas destinadas no período, quantas abriram chamado de divergência de PC × NF. Nas barras, cada
-        chamado entra no(s) campo(s) real(is) apontado(s); sem campo classificado, entra em Não descrito.
-        Divergências benignas ficam de fora. Reconhecimento de NF destinada não entra nesta conta.
+        Notas destinadas usam a emissão no Nomus. Em andamento e as barras de divergência usam o universo
+        do Otimiza pela data de abertura do chamado no mesmo período — não só os ligados às NFs do recorte.
+        Reconhecimento de NF destinada não entra nas barras de campo.
       </p>
+      {otimizaPeriodo ? (
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Abertos (Otimiza)</span>
+            <span className="mt-1 block text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
+              {otimizaPeriodo.abertos.toLocaleString('pt-BR')}
+            </span>
+            <span className="mt-0.5 block text-[11px] text-slate-500">
+              Divergência {otimizaPeriodo.divergenciaAbertos} · Reconhecimento{' '}
+              {otimizaPeriodo.reconhecimentoAbertos}
+            </span>
+          </div>
+          <div className="rounded-xl border border-rose-300/60 bg-rose-50/70 px-3 py-2 dark:border-rose-500/25 dark:bg-rose-500/[0.06]">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-700 dark:text-rose-300">
+              Atrasados
+            </span>
+            <span className="mt-1 block text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-300">
+              {otimizaPeriodo.atrasados.toLocaleString('pt-BR')}
+            </span>
+            <span className="mt-0.5 block text-[11px] text-slate-500">Mesmo ranking do Otimiza</span>
+          </div>
+          <div className="col-span-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+              Ranking atrasados
+            </span>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-700 dark:text-slate-200">
+              {otimizaPeriodo.rankingAtrasados.length === 0 ? (
+                <span className="text-slate-500">Nenhum atrasado no período.</span>
+              ) : (
+                otimizaPeriodo.rankingAtrasados.map((item) => (
+                  <span key={item.responsavel} className="tabular-nums">
+                    <span className="font-medium">{item.responsavel}</span> {item.qtde}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_0.8fr]">
         <div className="grid min-h-[108px] grid-cols-2 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-white/10 dark:bg-white/[0.03]">
           <div className="px-3 py-2.5 text-left">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Notas destinadas</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{resumo.total}</span>
-            <span className="mt-0.5 block text-xs text-slate-500">Total do período</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Total do período (emissão)</span>
           </div>
           <button
             type="button"
@@ -634,21 +728,24 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
           >
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Com divergência</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.com}</span>
-            <span className="mt-0.5 block text-xs text-slate-500">Chamado de PC × NF</span>
+            <span className="mt-0.5 block text-xs text-slate-500">NFs do Nomus com PC × NF</span>
           </button>
           <button
             type="button"
             className="border-l border-amber-300/70 px-3 py-2.5 text-left transition hover:bg-amber-50 dark:border-amber-500/25 dark:hover:bg-amber-500/[0.1]"
             onClick={() =>
-              setLista({ tipo: 'andamento', titulo: 'Notas com chamado de divergência em andamento' })
+              setLista({ tipo: 'andamento', titulo: 'Chamados de divergência em andamento (Otimiza)' })
             }
           >
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Em andamento</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.emAndamento}</span>
             <span className="mt-0.5 block text-xs text-slate-500">
-              Chamados abertos
+              Divergência aberta no Otimiza
               {resumo.nfsEmAndamento > 0
                 ? ` · ${resumo.nfsEmAndamento} ${resumo.nfsEmAndamento === 1 ? 'NF' : 'NFs'}`
+                : ''}
+              {resumo.orfasEmAndamento > 0
+                ? ` · ${resumo.orfasEmAndamento} sem NF no período`
                 : ''}
             </span>
           </button>
@@ -742,6 +839,8 @@ export default function GestaoEntradasDivergenciaDestinadas({ linhas }: { linhas
           }`}
           linhas={linhas}
           lista={lista}
+          numerosPeriodo={resumo.periodo}
+          numerosAbertos={resumo.abertosOficiais}
           onClose={() => setLista(null)}
         />
       ) : null}

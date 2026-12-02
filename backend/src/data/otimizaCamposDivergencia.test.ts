@@ -6,6 +6,7 @@ import {
   enriquecerCamposDaObservacao,
   etapaIndicaDivergencia,
   trilhaFallbackDaEtapa,
+  trilhaFallbackDoTipo,
 } from './otimizaCamposDivergencia.js';
 
 describe('campos apontados no chamado de divergência', () => {
@@ -107,6 +108,13 @@ describe('campos apontados no chamado de divergência', () => {
     expect(
       completarCamposDivergencia(trilhaFallbackDaEtapa('Análise de divergência'), [])?.divergencia
     ).toBe(true);
+  });
+
+  it('marca divergência pelo requestType mesmo com etapa finalizada', () => {
+    expect(
+      trilhaFallbackDoTipo('Divergência de PC x NF', 'Solicitação finalizada')?.divergencia
+    ).toBe(true);
+    expect(trilhaFallbackDoTipo('Reconhecimento de NF destinada', 'Reconhecimento de PC')).toBeNull();
   });
 
   it('recupera o campo pela observação quando a trilha veio sem parse', () => {

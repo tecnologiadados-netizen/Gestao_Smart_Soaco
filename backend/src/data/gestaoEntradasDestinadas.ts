@@ -174,13 +174,34 @@ export function avisoConsultaOtimizaDestinadas(err: unknown): string {
   return AVISO_OTIMIZA_INDISPONIVEL;
 }
 
+/** Universo do Otimiza no período (list-requests), independente do vínculo com NF do Nomus. */
+export type ResumoOtimizaPeriodo = {
+  abertos: number;
+  atrasados: number;
+  divergenciaAbertos: number;
+  reconhecimentoAbertos: number;
+  rankingAtrasados: Array<{ responsavel: string; qtde: number }>;
+  /** Números de divergência PC × NF ainda abertos no período. */
+  numerosDivergenciaAbertos: number[];
+  /** Todos os números de divergência PC × NF abertos no período (qualquer status). */
+  numerosDivergenciaPeriodo: number[];
+};
+
 export type GradeDestinadas = {
   dataInicio: string;
   dataFim: string;
   otimizaIndisponivel: boolean;
   /** Preenchido só quando a consulta ao vivo falha. */
   otimizaAviso: string | null;
+  /** Contagem oficial do Otimiza no mesmo recorte de datas (abertura do chamado). */
+  otimizaPeriodo: ResumoOtimizaPeriodo | null;
+  /** Notas destinadas do Nomus no período de emissão. */
   linhas: LinhaDestinada[];
+  /**
+   * Divergências abertas no período no Otimiza sem NF destinada correspondente
+   * neste recorte — entram só na análise do Painel gestão.
+   */
+  linhasOrfasDivergencia: LinhaDestinada[];
 };
 
 export function erroPeriodoDestinadas(dataInicio: string, dataFim: string): string | null {

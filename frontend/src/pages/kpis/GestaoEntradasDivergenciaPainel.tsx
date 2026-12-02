@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   fetchGestaoEntradasDestinadas,
   type LinhaDestinada,
+  type ResumoOtimizaPeriodo,
 } from '../../api/gestaoEntradas';
 import GestaoEntradasDivergenciaDestinadas from './GestaoEntradasDivergenciaDestinadas';
 
@@ -13,11 +14,13 @@ export default function GestaoEntradasDivergenciaPainel({
   dataFim: string;
 }) {
   const [linhas, setLinhas] = useState<LinhaDestinada[] | null>(null);
+  const [otimizaPeriodo, setOtimizaPeriodo] = useState<ResumoOtimizaPeriodo | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
     setLinhas(null);
+    setOtimizaPeriodo(null);
     setErro(null);
     void fetchGestaoEntradasDestinadas({ dataInicio, dataFim })
       .then((resultado) => {
@@ -26,7 +29,9 @@ export default function GestaoEntradasDivergenciaPainel({
           setErro(resultado.erro ?? 'Falha ao carregar as divergências das notas destinadas.');
           return;
         }
-        setLinhas(resultado.data.linhas);
+        const orfas = resultado.data.linhasOrfasDivergencia ?? [];
+        setLinhas([...resultado.data.linhas, ...orfas]);
+        setOtimizaPeriodo(resultado.data.otimizaPeriodo ?? null);
       })
       .catch(() => {
         if (ativo) setErro('Falha ao carregar as divergências das notas destinadas.');
@@ -50,5 +55,7 @@ export default function GestaoEntradasDivergenciaPainel({
       </div>
     );
   }
-  return <GestaoEntradasDivergenciaDestinadas linhas={linhas} />;
+  return (
+    <GestaoEntradasDivergenciaDestinadas linhas={linhas} otimizaPeriodo={otimizaPeriodo} />
+  );
 }
