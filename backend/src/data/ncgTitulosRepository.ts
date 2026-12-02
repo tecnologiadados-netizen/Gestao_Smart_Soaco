@@ -45,6 +45,7 @@ import {
   DFC_REPROGRAMADO_TOKEN_SHOP9,
 } from './dfcReprogramadoMarcador.js';
 import {
+  NCG_CATEGORIAS_PAGAR,
   NCG_CONTAS_EMPRESTIMO,
   NCG_CONTAS_IMPOSTO_DIVIDA,
   NCG_FAIXAS,
@@ -57,6 +58,7 @@ import {
   NCG_PMP_MIN_TITULOS,
   NCG_REGEX_NOME_IMPOSTO,
   NCG_REGEX_PARCELAMENTO_IMPOSTO,
+  type NcgCategoriaPagarChave,
   type NcgFaixaChave,
   type NcgFaixaDef,
   type NcgParams,
@@ -107,6 +109,8 @@ export type NcgSubtipoImposto = 'corrente' | 'vencido' | 'parcelamento';
 
 export type NcgTituloClassificado = NcgTituloAberto & {
   categoria: NcgCategoriaTitulo;
+  /** Bucket parametrizável de contas a pagar (só relevante para tipo P). */
+  categoriaFinanceira: NcgCategoriaPagarChave | null;
   destino: NcgDestinoTitulo;
   /** Dias até o vencimento (negativo = atrasado). */
   diasParaVencer: number;
@@ -172,6 +176,10 @@ type GruposContas = {
   fornecedores: Set<number>;
   impostos: Set<number>;
   receberExcluidos: Set<number>;
+  /** Contas analíticas por chave de categoria financeira a pagar. */
+  porCategoriaPagar: Map<NcgCategoriaPagarChave, Set<number>>;
+  /** idConta → chave (primeiro match; `outras` só via fallback). */
+  contaParaCategoriaPagar: Map<number, NcgCategoriaPagarChave>;
   arvoreCarregada: boolean;
 };
 
@@ -230,8 +238,60 @@ function obterGruposContas(): GruposContas {
   for (const id of NCG_FALLBACK_CONTAS_FORNECEDORES) fornecedores.add(id);
   for (const id of NCG_FALLBACK_CONTAS_IMPOSTOS) impostos.add(id);
   for (const id of NCG_FALLBACK_CONTAS_RECEBER_EXCLUIDAS) receberExcluidos.add(id);
-  gruposCache = { fornecedores, impostos, receberExcluidos, arvoreCarregada: arvore.length > 0 };
+
+  const porCategoriaPagar = new Map<NcgCategoriaPagarChave, Set<number>>();
+  const contaParaCategoriaPagar = new Map<number, NcgCategoriaPagarChave>();
+  for (const cat of NCG_CATEGORIAS_PAGAR) {
+    if (cat.chave === 'outras') {
+      porCategoriaPagar.set(cat.chave, new Set());
+      continue;
+    }
+    const ids = idsAnaliticosSob(arvore, cat.idsNos);
+    // Nos analíticos diretos (dívidas 12.x) também entram.
+    for (const id of cat.idsNos) {
+      if (Number.isFinite(id) && id > 0) ids.add(id);
+    }
+    porCategoriaPagar.set(cat.chave, ids);
+    for (const id of ids) {
+      if (!contaParaCategoriaPagar.has(id)) contaParaCategoriaPagar.set(id, cat.chave);
+    }
+  }
+
+  gruposCache = {
+    fornecedores,
+    impostos,
+    receberExcluidos,
+    porCategoriaPagar,
+    contaParaCategoriaPagar,
+    arvoreCarregada: arvore.length > 0,
+  };
   return gruposCache;
+}
+
+/** Resolve o bucket parametrizável de um título a pagar (empréstimo → null). */
+export function resolverCategoriaFinanceiraPagar(
+  t: Pick<NcgTituloAberto, 'tipo' | 'idContaDfc' | 'planoContas'>
+): NcgCategoriaPagarChave | null {
+  if (t.tipo !== 'P') return null;
+  const idConta = t.idContaDfc;
+  if (idConta != null && (NCG_CONTAS_EMPRESTIMO as readonly number[]).includes(idConta)) {
+    return null;
+  }
+  const grupos = obterGruposContas();
+  if (idConta != null && grupos.contaParaCategoriaPagar.has(idConta)) {
+    return grupos.contaParaCategoriaPagar.get(idConta)!;
+  }
+  // Imposto reconhecido só pelo nome → bucket de impostos sobre vendas (mais genérico).
+  if (NCG_REGEX_NOME_IMPOSTO.test(t.planoContas ?? '')) return 'impostos_vendas';
+  return 'outras';
+}
+
+function categoriaPagarPermitida(
+  chave: NcgCategoriaPagarChave | null,
+  params: NcgParams
+): boolean {
+  if (chave == null) return false;
+  return params.categoriasPagarIncluidas.includes(chave);
 }
 
 export function arvoreDfcDisponivelNcg(): boolean {
@@ -414,6 +474,7 @@ export function classificarTituloNcg(
   params: NcgParams
 ): NcgTituloClassificado {
   const categoria = categoriaDoTitulo(t);
+  const categoriaFinanceira = resolverCategoriaFinanceiraPagar(t);
   const diasParaVencer = diasEntreYmd(hojeYmd, t.vencimento);
   const reprogramado = tituloMarcadoReprogramado(t);
   // DFC: título REPROGR na janela a vencer conta como vencido.
@@ -432,6 +493,7 @@ export function classificarTituloNcg(
 
   const noHorizonte = !vencido && !foraHorizonte;
   const entraPagarDfc = noHorizonte || (vencido && params.incluirVencidosPagar);
+  const pagarCatOk = categoriaPagarPermitida(categoriaFinanceira, params);
 
   switch (categoria) {
     case 'receber': {
@@ -450,7 +512,7 @@ export function classificarTituloNcg(
       break;
     }
     case 'fornecedor': {
-      if (entraPagarDfc) {
+      if (entraPagarDfc && pagarCatOk) {
         destino = 'pco';
         valorConsiderado = t.saldo;
       }
@@ -462,26 +524,25 @@ export function classificarTituloNcg(
       );
       if (vencido) {
         subtipoImposto = 'vencido';
-        if (params.incluirImpostosVencidosAtraso) {
+        if (pagarCatOk && params.incluirImpostosVencidosAtraso) {
           destino = 'passivo_erratico';
           valorConsiderado = t.saldo;
-        } else if (entraPagarDfc) {
-          // Sem flag de passivo errático: segue no total de contas a pagar da DFC.
+        } else if (pagarCatOk && entraPagarDfc) {
           destino = 'pco';
           valorConsiderado = t.saldo;
         }
       } else if (parcelamento) {
         subtipoImposto = 'parcelamento';
-        if (noHorizonte && params.incluirParcelamentosImpostosHorizonte) {
+        if (pagarCatOk && noHorizonte && params.incluirParcelamentosImpostosHorizonte) {
           destino = 'passivo_erratico';
           valorConsiderado = t.saldo;
-        } else if (entraPagarDfc) {
+        } else if (pagarCatOk && entraPagarDfc) {
           destino = 'pco';
           valorConsiderado = t.saldo;
         }
       } else {
         subtipoImposto = 'corrente';
-        if (entraPagarDfc) {
+        if (pagarCatOk && entraPagarDfc) {
           destino = 'pco';
           valorConsiderado = t.saldo;
         }
@@ -502,6 +563,7 @@ export function classificarTituloNcg(
   return {
     ...t,
     categoria,
+    categoriaFinanceira,
     destino,
     diasParaVencer,
     diasAtraso,
@@ -648,7 +710,9 @@ export function montarFaixasNcg(
   const out: NcgFaixaResumo[] = [];
   for (const f of NCG_FAIXAS) {
     const drill = tipo === 'receber' ? drillFaixaReceber(f.chave) : drillFaixaPagar(f.chave);
-    const lista = filtrarTitulosPorDrill(titulos, drill) ?? [];
+    let lista = filtrarTitulosPorDrill(titulos, drill) ?? [];
+    // Pagar: grade/modal usam só o que entra no PCO (respeita categorias financeiras ligadas).
+    if (tipo === 'pagar') lista = lista.filter((t) => t.destino === 'pco');
     // Faixa "a vencer" além do horizonte não existe (fica em fora_horizonte); vencida segue a flag.
     const incluida = f.vencido
       ? tipo === 'receber'
@@ -656,7 +720,7 @@ export function montarFaixasNcg(
         : params.incluirVencidosPagar
       : true;
     const consideradoReceber = lista.reduce((s, t) => s + t.valorConsiderado, 0);
-    const consideradoPagar = lista.filter((t) => t.destino === 'pco').reduce((s, t) => s + t.valorConsiderado, 0);
+    const consideradoPagar = lista.reduce((s, t) => s + t.valorConsiderado, 0);
     out.push({
       chave: f.chave,
       label: f.label,
@@ -726,6 +790,7 @@ export type NcgTituloDetalheLinha = {
   descricao: string | null;
   planoContas: string | null;
   idContaDfc: number | null;
+  categoriaFinanceira: NcgCategoriaPagarChave | null;
   vencimento: string;
   diasParaVencer: number;
   faixa: NcgFaixaChave | null;
@@ -735,6 +800,19 @@ export type NcgTituloDetalheLinha = {
   pctAplicado: number | null;
   valorConsiderado: number;
   idPedido: number | null;
+};
+
+export type NcgResumoCategoriaLinha = {
+  /** Chave estável: idContaDfc ou label normalizado. */
+  chave: string;
+  label: string;
+  idContaDfc: number | null;
+  categoriaFinanceira: NcgCategoriaPagarChave | null;
+  titulos: number;
+  /** Soma do valor que entra no cálculo (valorConsiderado). */
+  valor: number;
+  /** Soma do saldo bruto das linhas. */
+  bruto: number;
 };
 
 export function mapearDetalheTitulo(t: NcgTituloClassificado): NcgTituloDetalheLinha {
@@ -747,6 +825,7 @@ export function mapearDetalheTitulo(t: NcgTituloClassificado): NcgTituloDetalheL
     descricao: t.descricao,
     planoContas: t.planoContas,
     idContaDfc: t.idContaDfc,
+    categoriaFinanceira: t.categoriaFinanceira,
     vencimento: t.vencimento,
     diasParaVencer: t.diasParaVencer,
     faixa: t.faixa,
@@ -757,4 +836,53 @@ export function mapearDetalheTitulo(t: NcgTituloClassificado): NcgTituloDetalheL
     valorConsiderado: t.valorConsiderado,
     idPedido: t.idPedido,
   };
+}
+
+/** Agrega títulos por plano de contas (categoria financeira analítica). Soma = total do drill. */
+export function agregarResumoPorPlanoContas(
+  titulos: NcgTituloClassificado[],
+  usarConsiderado: boolean
+): NcgResumoCategoriaLinha[] {
+  const map = new Map<
+    string,
+    {
+      label: string;
+      idContaDfc: number | null;
+      categoriaFinanceira: NcgCategoriaPagarChave | null;
+      titulos: number;
+      valor: number;
+      bruto: number;
+    }
+  >();
+  for (const t of titulos) {
+    const label = t.planoContas?.trim() || '(sem plano de contas)';
+    const chave = t.idContaDfc != null ? `id:${t.idContaDfc}` : `nome:${label.toLowerCase()}`;
+    const atual = map.get(chave);
+    const addValor = usarConsiderado ? t.valorConsiderado : t.saldo;
+    if (atual) {
+      atual.titulos += 1;
+      atual.valor += addValor;
+      atual.bruto += t.saldo;
+    } else {
+      map.set(chave, {
+        label,
+        idContaDfc: t.idContaDfc,
+        categoriaFinanceira: t.categoriaFinanceira,
+        titulos: 1,
+        valor: addValor,
+        bruto: t.saldo,
+      });
+    }
+  }
+  return [...map.entries()]
+    .map(([chave, v]) => ({
+      chave,
+      label: v.label,
+      idContaDfc: v.idContaDfc,
+      categoriaFinanceira: v.categoriaFinanceira,
+      titulos: v.titulos,
+      valor: arred2(v.valor),
+      bruto: arred2(v.bruto),
+    }))
+    .sort((a, b) => b.valor - a.valor || a.label.localeCompare(b.label, 'pt-BR'));
 }

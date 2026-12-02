@@ -6,11 +6,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import {
+  ehNcgCategoriaPagarChave,
+  NCG_CATEGORIAS_PAGAR_CHAVES,
   NCG_HORIZONTE_DIAS_MAX,
   NCG_HORIZONTE_DIAS_MIN,
   NCG_UNIDADES_BASE,
   NCG_UNIDADES_DEF,
   paramsPadraoUnidade,
+  type NcgCategoriaPagarChave,
   type NcgParams,
   type NcgPctRecuperacao,
   type NcgSetoresEstoque,
@@ -75,6 +78,16 @@ function parseListaPermitida(raw: unknown, permitidos: number[], padrao: number[
   return [...set].sort((a, b) => a - b);
 }
 
+function parseCategoriasPagar(raw: unknown, padrao: NcgCategoriaPagarChave[]): NcgCategoriaPagarChave[] {
+  if (!Array.isArray(raw)) return [...padrao];
+  const set = new Set<NcgCategoriaPagarChave>();
+  for (const v of raw) {
+    if (ehNcgCategoriaPagarChave(v)) set.add(v);
+  }
+  // Preserva ordem canônica das opções (melhor UX nos checkboxes).
+  return NCG_CATEGORIAS_PAGAR_CHAVES.filter((c) => set.has(c));
+}
+
 function parseSetoresEstoque(
   raw: unknown,
   unidade: NcgUnidadeBase,
@@ -111,6 +124,10 @@ export function normalizarParamsUnidade(
     incluirParcelasEmprestimosHorizonte: parseBool(
       r.incluirParcelasEmprestimosHorizonte,
       base.incluirParcelasEmprestimosHorizonte
+    ),
+    categoriasPagarIncluidas: parseCategoriasPagar(
+      r.categoriasPagarIncluidas,
+      base.categoriasPagarIncluidas
     ),
     setoresEstoque: parseSetoresEstoque(r.setoresEstoque, unidade, base.setoresEstoque),
   };

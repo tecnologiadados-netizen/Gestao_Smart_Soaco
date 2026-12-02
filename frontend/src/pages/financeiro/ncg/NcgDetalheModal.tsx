@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   fetchNcgDetalhe,
   type NcgAba,
   type NcgDetalheResposta,
+  type NcgResumoCategoria,
   type NcgUnidade,
 } from '../../../api/ncg';
 import { formatarNumero, formatarReais } from './ncgFormat';
@@ -22,13 +23,25 @@ function celula(v: unknown): string {
   if (v == null) return '—';
   if (typeof v === 'number') {
     if (Number.isFinite(v) && Math.abs(v) >= 0.005 && Math.abs(v) < 1e12) {
-      // heurística: valores monetários com casas
       return Number.isInteger(v) ? formatarNumero(v, 0) : formatarReais(v);
     }
     return formatarNumero(v, 2);
   }
   return String(v);
 }
+
+const COLS_ANALITICO = [
+  'origem',
+  'idTitulo',
+  'empresa',
+  'pessoa',
+  'descricao',
+  'planoContas',
+  'vencimento',
+  'diasParaVencer',
+  'saldo',
+  'valorConsiderado',
+] as const;
 
 export default function NcgDetalheModal({
   aberto,
@@ -42,10 +55,12 @@ export default function NcgDetalheModal({
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [data, setData] = useState<NcgDetalheResposta | null>(null);
+  const [categoriaAberta, setCategoriaAberta] = useState<string | null>(null);
   const reqRef = useRef(0);
 
   useEffect(() => {
     if (!aberto || !drill) return;
+    setCategoriaAberta(null);
     const key = `${unidade}|${aba}|${drill}`;
     const cached = cacheRef.current.get(key);
     if (cached) {
@@ -73,10 +88,32 @@ export default function NcgDetalheModal({
       });
   }, [aberto, unidade, aba, drill, cacheRef]);
 
+  const resumo: NcgResumoCategoria[] = data?.resumoPorCategoria ?? [];
+  const usaResumo = data?.tipo === 'titulos' && resumo.length > 0;
+
+  const linhasAnaliticas = useMemo(() => {
+    if (!data || !usaResumo) return data?.linhas ?? [];
+    if (!categoriaAberta) return [];
+    return data.linhas.filter((row) => {
+      const id = row.idContaDfc;
+      const plano = String(row.planoContas ?? '').trim() || '(sem plano de contas)';
+      const chave = id != null && Number.isFinite(Number(id)) ? `id:${Number(id)}` : `nome:${plano.toLowerCase()}`;
+      return chave === categoriaAberta;
+    });
+  }, [data, usaResumo, categoriaAberta]);
+
+  const colsAnalitico = useMemo(() => {
+    if (linhasAnaliticas.length === 0) return [...COLS_ANALITICO];
+    const keys = Object.keys(linhasAnaliticas[0]!).filter((k) => !k.startsWith('_'));
+    return COLS_ANALITICO.filter((c) => keys.includes(c)).concat(
+      keys.filter((k) => !(COLS_ANALITICO as readonly string[]).includes(k)).slice(0, 4)
+    );
+  }, [linhasAnaliticas]);
+
   if (!aberto || typeof document === 'undefined') return null;
 
-  const cols =
-    data && data.linhas.length > 0
+  const colsGenericas =
+    data && data.linhas.length > 0 && !usaResumo
       ? Object.keys(data.linhas[0]!).filter((k) => !k.startsWith('_')).slice(0, 12)
       : [];
 
@@ -108,7 +145,9 @@ export default function NcgDetalheModal({
                   ? ` · bruto ${formatarReais(data.totalBruto)}`
                   : ''}
                 {' · '}
-                {formatarNumero(data.quantidadeTotal, 0)} linha(s)
+                {usaResumo
+                  ? `${formatarNumero(resumo.length, 0)} categoria(s) · ${formatarNumero(data.quantidadeTotal, 0)} título(s)`
+                  : `${formatarNumero(data.quantidadeTotal, 0)} linha(s)`}
                 {data.truncado ? ' (truncado)' : ''}
               </p>
             ) : null}
@@ -127,14 +166,102 @@ export default function NcgDetalheModal({
             <p className="text-sm text-slate-500">Carregando detalhe…</p>
           ) : erro ? (
             <p className="text-sm text-rose-600">{erro}</p>
-          ) : !data || data.linhas.length === 0 ? (
+          ) : !data || (data.linhas.length === 0 && resumo.length === 0) ? (
             <p className="text-sm text-slate-500">Sem linhas neste drill.</p>
+          ) : usaResumo ? (
+            <div className="space-y-4">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Categoria financeira</th>
+                      <th className="px-3 py-2 font-semibold text-right">Títulos</th>
+                      <th className="px-3 py-2 font-semibold text-right">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resumo.map((r) => {
+                      const abertoCat = categoriaAberta === r.chave;
+                      return (
+                        <tr
+                          key={r.chave}
+                          className={`cursor-pointer border-t border-slate-100 dark:border-slate-800 ${
+                            abertoCat
+                              ? 'bg-teal-50/80 dark:bg-teal-950/40'
+                              : 'odd:bg-white even:bg-slate-50/60 hover:bg-teal-50/40 dark:odd:bg-slate-900 dark:even:bg-slate-800/40 dark:hover:bg-teal-950/30'
+                          }`}
+                          onClick={() => setCategoriaAberta(abertoCat ? null : r.chave)}
+                        >
+                          <td className="px-3 py-2 text-slate-800 dark:text-slate-100">
+                            <span className="mr-1.5 text-teal-700 dark:text-teal-300">{abertoCat ? '▾' : '▸'}</span>
+                            {r.label}
+                            {r.idContaDfc != null ? (
+                              <span className="ml-2 text-[10px] text-slate-400">#{r.idContaDfc}</span>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                            {formatarNumero(r.titulos, 0)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium text-slate-900 dark:text-slate-50">
+                            {formatarReais(r.valor)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {categoriaAberta ? (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Títulos — {resumo.find((r) => r.chave === categoriaAberta)?.label ?? categoriaAberta}
+                  </p>
+                  {linhasAnaliticas.length === 0 ? (
+                    <p className="text-sm text-slate-500">Sem títulos nesta categoria.</p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                      <table className="min-w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          <tr>
+                            {colsAnalitico.map((c) => (
+                              <th key={c} className="whitespace-nowrap px-3 py-2 font-semibold">
+                                {c}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {linhasAnaliticas.map((row, i) => (
+                            <tr
+                              key={i}
+                              className="border-t border-slate-100 odd:bg-white even:bg-slate-50/60 dark:border-slate-800 dark:odd:bg-slate-900 dark:even:bg-slate-800/40"
+                            >
+                              {colsAnalitico.map((c) => (
+                                <td
+                                  key={c}
+                                  className="whitespace-nowrap px-3 py-1.5 tabular-nums text-slate-700 dark:text-slate-200"
+                                >
+                                  {celula(row[c])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">Clique em uma categoria para ver os títulos.</p>
+              )}
+            </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
               <table className="min-w-full text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                   <tr>
-                    {cols.map((c) => (
+                    {colsGenericas.map((c) => (
                       <th key={c} className="whitespace-nowrap px-3 py-2 font-semibold">
                         {c}
                       </th>
@@ -147,7 +274,7 @@ export default function NcgDetalheModal({
                       key={i}
                       className="border-t border-slate-100 odd:bg-white even:bg-slate-50/60 dark:border-slate-800 dark:odd:bg-slate-900 dark:even:bg-slate-800/40"
                     >
-                      {cols.map((c) => (
+                      {colsGenericas.map((c) => (
                         <td key={c} className="whitespace-nowrap px-3 py-1.5 tabular-nums text-slate-700 dark:text-slate-200">
                           {celula(row[c])}
                         </td>

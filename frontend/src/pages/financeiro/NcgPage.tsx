@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ComoLerBtn } from '../../components/AjudaTelaModal';
 import {
   fetchNcg,
+  NCG_CATEGORIAS_PAGAR_OPCOES,
   NCG_UNIDADE_OPCOES,
   saveNcgParams,
   type NcgAba,
@@ -137,8 +138,13 @@ export default function NcgPage() {
       });
       if (id !== reqRef.current) return;
       setPayload(data);
-      if (unidade !== 'consolidado' && data.params) setParamsDraft(data.params);
-      else if (data.paramsPorUnidade?.so_aco) setParamsDraft(data.paramsPorUnidade.so_aco);
+      const comCats = (p: NcgParams): NcgParams => ({
+        ...p,
+        categoriasPagarIncluidas:
+          p.categoriasPagarIncluidas ?? NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave),
+      });
+      if (unidade !== 'consolidado' && data.params) setParamsDraft(comCats(data.params));
+      else if (data.paramsPorUnidade?.so_aco) setParamsDraft(comCats(data.paramsPorUnidade.so_aco));
     } catch (e) {
       if (id !== reqRef.current) return;
       setErro(e instanceof Error ? e.message : String(e));
@@ -579,6 +585,57 @@ export default function NcgPage() {
                       />
                     </label>
                   ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-500">Categorias financeiras (contas a pagar)</p>
+                <p className="mb-2 text-[11px] text-slate-400">
+                  Só as marcadas entram no PCO / faixas a pagar. Empréstimos continuam fora da NCG.
+                </p>
+                <div className="space-y-1.5">
+                  {NCG_CATEGORIAS_PAGAR_OPCOES.map((op) => {
+                    const checked = (paramsDraft.categoriasPagarIncluidas ?? []).includes(op.chave);
+                    return (
+                      <label key={op.chave} className="flex items-start gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          onChange={(e) => {
+                            const atual = paramsDraft.categoriasPagarIncluidas ?? [];
+                            const categoriasPagarIncluidas = e.target.checked
+                              ? NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave).filter(
+                                  (c) => c === op.chave || atual.includes(c)
+                                )
+                              : atual.filter((c) => c !== op.chave);
+                            setParamsDraft({ ...paramsDraft, categoriasPagarIncluidas });
+                          }}
+                        />
+                        <span>{op.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    className="text-[11px] font-medium text-teal-700 hover:underline dark:text-teal-300"
+                    onClick={() =>
+                      setParamsDraft({
+                        ...paramsDraft,
+                        categoriasPagarIncluidas: NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave),
+                      })
+                    }
+                  >
+                    Marcar todas
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[11px] font-medium text-slate-500 hover:underline"
+                    onClick={() => setParamsDraft({ ...paramsDraft, categoriasPagarIncluidas: [] })}
+                  >
+                    Desmarcar todas
+                  </button>
                 </div>
               </div>
               <div>

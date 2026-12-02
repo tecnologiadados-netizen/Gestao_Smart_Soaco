@@ -73,6 +73,7 @@ import {
 import { obterNcgParamsUnidade } from './ncgParamsRepository.js';
 import {
   NCG_DRILL,
+  agregarResumoPorPlanoContas,
   carregarTitulosAbertosNcg,
   classificarTitulosNcg,
   filtrarTitulosPorDrill,
@@ -86,6 +87,7 @@ import {
   somarDiasYmd,
   type NcgFaixaResumo,
   type NcgPrazoTitulos,
+  type NcgResumoCategoriaLinha,
   type NcgTituloClassificado,
   type NcgTituloDetalheLinha,
 } from './ncgTitulosRepository.js';
@@ -235,6 +237,8 @@ export type NcgDetalheResposta = {
   /** Só em drills com parte fora do cálculo (ex.: compras de MP fora do horizonte): soma bruta das linhas. */
   totalBruto?: number;
   quantidadeTotal: number;
+  /** Resumo por plano de contas (categoria financeira) — preferido na UI de títulos. */
+  resumoPorCategoria?: NcgResumoCategoriaLinha[];
   linhas: unknown[];
   truncado: boolean;
   avisos: string[];
@@ -1050,19 +1054,27 @@ export async function detalharNcg(opts: {
   }
   // ---- Títulos (receber/pagar/passivo/serviço/informativos/faixas)
   const todos: NcgTituloClassificado[] = snaps.flatMap((s) => s.titulos);
-  const filtrados = filtrarTitulosPorDrill(todos, drill);
+  let filtrados = filtrarTitulosPorDrill(todos, drill);
   if (filtrados == null) throw new NcgErroParametro(`Drill desconhecido: ${drill}`);
-  const ehFaixa = drill.startsWith('receber:') || drill.startsWith('pagar:');
+  const ehFaixaReceber = drill.startsWith('receber:');
+  const ehFaixaPagar = drill.startsWith('pagar:');
+  const ehFaixa = ehFaixaReceber || ehFaixaPagar;
   const ehInformativo = drill.startsWith('informativo:');
+  // Faixas a pagar na grade usam `considerado` (destino PCO) — o modal espelha o mesmo universo.
+  if (ehFaixaPagar) {
+    filtrados = filtrados.filter((t) => t.destino === 'pco');
+  }
+  const usarConsiderado = !ehInformativo && !ehFaixaReceber;
   const ordenados = ordenarTitulos(filtrados);
   const { detalhes, truncado } = aplicarLimiteDetalhe(ordenados, opts.limite, NCG_LIMITE_DETALHE);
   const linhas: NcgTituloDetalheLinha[] = detalhes.map(mapearDetalheTitulo);
-  const total = ehInformativo || ehFaixa
-    ? arred2(filtrados.reduce((s, t) => s + t.saldo, 0))
-    : arred2(filtrados.reduce((s, t) => s + t.valorConsiderado, 0));
+  const total = usarConsiderado
+    ? arred2(filtrados.reduce((s, t) => s + t.valorConsiderado, 0))
+    : arred2(filtrados.reduce((s, t) => s + t.saldo, 0));
+  const resumoPorCategoria = agregarResumoPorPlanoContas(filtrados, usarConsiderado);
   const titulo =
     TITULOS_DRILL_LABEL[drill] ??
-    (drill.startsWith('receber:')
+    (ehFaixaReceber
       ? `Receber — faixa ${drill.slice('receber:'.length)}`
       : `Pagar — faixa ${drill.slice('pagar:'.length)}`);
   return {
@@ -1073,6 +1085,7 @@ export async function detalharNcg(opts: {
     tipo: 'titulos',
     total,
     quantidadeTotal: filtrados.length,
+    resumoPorCategoria,
     linhas,
     truncado,
     avisos,
