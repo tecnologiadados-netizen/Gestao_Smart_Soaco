@@ -95,6 +95,7 @@ export const PERMISSOES = {
   FINANCEIRO_DIARIO_VER: 'financeiro.diario.ver',
   FINANCEIRO_DIARIO_APROVAR: 'financeiro.diario.aprovar',
   FINANCEIRO_RENTABILIDADE_PEDIDOS_VER: 'financeiro.rentabilidade_pedidos.ver',
+  FINANCEIRO_NCG_VER: 'financeiro.ncg.ver',
 
   // Logística / Cubagem
   LOGISTICA_VER: 'logistica.ver',
@@ -300,6 +301,7 @@ export const TODAS_PERMISSOES: CodigoPermissao[] = [
   PERMISSOES.FINANCEIRO_DIARIO_VER,
   PERMISSOES.FINANCEIRO_DIARIO_APROVAR,
   PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER,
+  PERMISSOES.FINANCEIRO_NCG_VER,
   PERMISSOES.LOGISTICA_VER,
   PERMISSOES.LOGISTICA_TOTAL,
   PERMISSOES.LOGISTICA_CUBAGEM_VER,
@@ -495,6 +497,7 @@ export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
   [PERMISSOES.FINANCEIRO_DIARIO_VER]: 'Diário Financeiro',
   [PERMISSOES.FINANCEIRO_DIARIO_APROVAR]: 'Diário Financeiro — aprovar contas a pagar',
   [PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER]: 'Rentabilidade de Pedidos',
+  [PERMISSOES.FINANCEIRO_NCG_VER]: 'Necessidade de Capital de Giro (NCG)',
   [PERMISSOES.LOGISTICA_VER]: 'Ver Logística',
   [PERMISSOES.LOGISTICA_TOTAL]: 'Logística — permissão total',
   [PERMISSOES.LOGISTICA_CUBAGEM_VER]: 'Cubagem — visualizar',

@@ -70,6 +70,42 @@ async function buscarValoresUnitarios(
   return mapa;
 }
 
+/**
+ * Último custo unitário da precificação (ICMS/PIS/COFINS abatidos, frete rateado) em lote.
+ * Mesma fonte/SQL da Precificação (`precificacaoValorUnitario.sql`, via `buscarValoresUnitarios`).
+ * Retorna só produtos com custo encontrado (produto sem entrada nos setores 2/19/20/32 fica de fora).
+ * Consumido pela NCG (valoração de estoque) — sem passar pela explosão de BOM.
+ *
+ * @param opts.concorrencia chunks consultados em paralelo (padrão 3; cada chunk = 400 ids).
+ */
+export async function obterValoresUnitariosUltimaEntrada(
+  idsProduto: number[],
+  opts?: { concorrencia?: number }
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const uniq = [...new Set(idsProduto.filter((id) => Number.isFinite(id) && id > 0))];
+  if (uniq.length === 0) return out;
+  if (!isNomusEnabled()) return out;
+  const pool = getNomusPool();
+  if (!pool) return out;
+
+  const chunkSize = 400;
+  const chunks: number[][] = [];
+  for (let i = 0; i < uniq.length; i += chunkSize) chunks.push(uniq.slice(i, i + chunkSize));
+
+  const conc = Math.min(Math.max(1, opts?.concorrencia ?? 3), chunks.length);
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (cursor < chunks.length) {
+      const idx = cursor++;
+      const parcial = await buscarValoresUnitarios(pool!, chunks[idx]!);
+      for (const [id, vu] of parcial) out.set(id, vu);
+    }
+  }
+  await Promise.all(Array.from({ length: conc }, () => worker()));
+  return out;
+}
+
 export type CustoBomUltimaEntrada = {
   idProduto: number;
   /** Custo unitário do PA (soma componentes × qtd × última entrada). */

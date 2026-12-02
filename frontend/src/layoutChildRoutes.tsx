@@ -27,6 +27,7 @@ import DoubleCheckInPage from './pages/compras/DoubleCheckInPage';
 import PrecificacaoPage from './pages/PrecificacaoPage';
 import DfcPage from './pages/financeiro/DfcPage';
 import DrePage from './pages/financeiro/DrePage';
+import NcgPage from './pages/financeiro/NcgPage';
 import DashboardFinanceiroPage from './pages/financeiro/DashboardFinanceiroPage';
 import PainelFinanceiroComercialPage from './pages/financeiro/PainelFinanceiroComercialPage';
 import RenegociacaoContratosPage from './pages/financeiro/RenegociacaoContratosPage';
@@ -173,6 +174,7 @@ export const layoutChildRoutes: RouteObject[] = [
   { path: 'financeiro/resumo', element: <FinanceiroRedirectPage /> },
   { path: 'financeiro/dfc', element: <DfcPage /> },
   { path: 'financeiro/dre', element: <ErrorBoundary><DrePage /></ErrorBoundary> },
+  { path: 'financeiro/ncg', element: <ErrorBoundary><NcgPage /></ErrorBoundary> },
   { path: 'financeiro/dashboard', element: <ErrorBoundary><DashboardFinanceiroPage /></ErrorBoundary> },
   { path: 'financeiro/carteira-financeira', element: <ErrorBoundary><CarteiraFinanceiraPage /></ErrorBoundary> },
   { path: 'financeiro/diario', element: <ErrorBoundary><DiarioProcessosPage /></ErrorBoundary> },

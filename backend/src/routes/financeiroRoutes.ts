@@ -15,7 +15,9 @@ import {
   PERMISSOES_ACESSO_FINANCEIRO_DIARIO,
   PERMISSOES_APROVAR_FINANCEIRO_DIARIO,
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
+  PERMISSOES_ACESSO_FINANCEIRO_NCG,
 } from '../utils/financeiroPermissoes.js';
+import { getNcg, getNcgParams, getNcgDetalhe, putNcgParams } from '../controllers/ncgController.js';
 import { getRentabilidadePedidos } from '../controllers/rentabilidadePedidosController.js';
 import { getCarteiraFinanceira } from '../controllers/carteiraFinanceiraController.js';
 import {
@@ -168,6 +170,7 @@ const editarCrmPendenciasDestinatarios = requirePermission(
 );
 const verFinanceiroCarteira = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_CARTEIRA);
 const verFinanceiroDiario = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_DIARIO);
+const verFinanceiroNcg = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_NCG);
 const aprovarFinanceiroDiario = requirePermission(...PERMISSOES_APROVAR_FINANCEIRO_DIARIO);
 const verRentabilidadePedidos = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS);
 /** Classificação compartilhada: a mesma prioridade vale na DFC e no Diário. */
@@ -237,6 +240,10 @@ router.put('/dre/relacao-pc', verFinanceiroDre, putDreRelacaoPc);
 router.delete('/dre/relacao-pc', verFinanceiroDre, deleteDreRelacaoPcOverrides);
 router.get('/dre/rateio-config', verFinanceiroDre, getDreRateioConfig);
 router.put('/dre/rateio-config', verFinanceiroDre, putDreRateioConfig);
+router.get('/ncg', verFinanceiroNcg, getNcg);
+router.get('/ncg/params', verFinanceiroNcg, getNcgParams);
+router.put('/ncg/params', verFinanceiroNcg, putNcgParams);
+router.get('/ncg/detalhe', verFinanceiroNcg, getNcgDetalhe);
 router.get('/dre/dashboard', verFinanceiroDashboard, getDreDashboard);
 router.get('/dre/export/detalhe', verFinanceiroDre, getDreExportDetalhe);
 

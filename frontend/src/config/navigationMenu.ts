@@ -192,6 +192,7 @@ export const FINANCEIRO_MENU: FinanceiroMenuEntry[] = [
       { to: '/financeiro/dashboard', label: 'Dashboard Financeiro' },
       { to: '/financeiro/dfc', label: 'DFC' },
       { to: '/financeiro/dre', label: 'DRE' },
+      { to: '/financeiro/ncg', label: 'NCG' },
     ],
   },
   {
@@ -304,6 +305,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/financeiro/dfc': 'DFC',
   '/financeiro/diario': 'Diário Financeiro',
   '/financeiro/dre': 'DRE',
+  '/financeiro/ncg': 'NCG',
   '/financeiro/dashboard': 'Dashboard Financeiro',
   '/financeiro/carteira-financeira': 'Carteira Financeira',
   '/financeiro/painel-financeiro-comercial': 'Financeiro-Comercial',
