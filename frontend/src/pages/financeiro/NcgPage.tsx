@@ -208,56 +208,45 @@ export default function NcgPage() {
   const maxEstoque = Math.max(1, ...(payload?.estoquePorSetor.map((s) => Math.abs(s.valor)) ?? [1]));
 
   return (
-    <div className="relative min-h-full">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,_rgba(13,148,136,0.18),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(14,116,144,0.14),_transparent_50%),linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(13,148,136,0.12),_transparent_50%),linear-gradient(180deg,#0f172a_0%,#020617_100%)]"
-      />
-
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-5 px-3 py-4 sm:px-5 lg:px-6">
-        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-700 dark:text-teal-300">
-              Demonstrações · Financeiro
-            </p>
-            <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-              NCG
-            </h1>
-            <p className="mt-1 max-w-xl text-sm text-slate-600 dark:text-slate-300">
-              Necessidade de Capital de Giro — leitura operacional de ACO, PCO, ciclos e necessidade total de caixa.
+    <div className="flex flex-col gap-3 min-h-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">NCG</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Necessidade de Capital de Giro
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ComoLerBtn onClick={() => setAjudaAberta(true)} title="Como ler a NCG" />
-            <button
-              type="button"
-              onClick={() => setParamsAbertos(true)}
-              disabled={unidade === 'consolidado'}
-              className="rounded-xl border border-slate-300 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur hover:bg-white disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800/80 dark:text-slate-200"
-            >
-              Parâmetros
-            </button>
-            <button
-              type="button"
-              onClick={() => payload && void exportNcgXlsx(payload)}
-              disabled={!payload}
-              className="rounded-xl border border-slate-300 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur hover:bg-white disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800/80 dark:text-slate-200"
-            >
-              Excel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                detalheCacheRef.current.clear();
-                void carregar({ atualizar: true });
-              }}
-              disabled={loading}
-              className="rounded-xl bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-600 disabled:opacity-60"
-            >
-              {loading ? 'Calculando…' : 'Atualizar'}
-            </button>
-          </div>
-        </header>
+          <ComoLerBtn onClick={() => setAjudaAberta(true)} title="Como ler a NCG" />
+          <button
+            type="button"
+            onClick={() => setParamsAbertos(true)}
+            disabled={unidade === 'consolidado'}
+            className="btn-secondary text-sm disabled:opacity-50"
+          >
+            Parâmetros
+          </button>
+          <button
+            type="button"
+            onClick={() => payload && void exportNcgXlsx(payload)}
+            disabled={!payload}
+            className="btn-secondary text-sm disabled:opacity-50"
+          >
+            Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              detalheCacheRef.current.clear();
+              void carregar({ atualizar: true });
+            }}
+            disabled={loading}
+            className="btn-primary text-sm disabled:opacity-60"
+          >
+            {loading ? 'Calculando…' : 'Atualizar'}
+          </button>
+        </div>
+      </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200/80 bg-white/70 p-1 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/60">
@@ -505,7 +494,6 @@ export default function NcgPage() {
             </p>
           </>
         ) : null}
-      </div>
 
       {paramsAbertos && paramsDraft && UNIDADES_COM_PARAMS.includes(unidade) ? (
         <div
