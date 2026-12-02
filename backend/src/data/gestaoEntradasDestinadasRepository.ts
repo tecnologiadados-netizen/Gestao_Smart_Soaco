@@ -611,16 +611,20 @@ export async function queryGestaoEntradasDestinadas(params: {
   });
   const linhas: LinhaDestinada[] = montadas.map((item) => item.linha);
 
+  /**
+   * Universo oficial de Em andamento: só abertos no Otimiza desde dataInicio
+   * (sem openedTo — mesmo critério do ranking). Lista leve (~30), evita 429/timeout
+   * do dump completo do período.
+   */
   let otimizaPeriodo: ResumoOtimizaPeriodo | null = null;
-  let listaPeriodo: SolicitacaoOtimizaLista[] = [];
+  let listaAbertos: SolicitacaoOtimizaLista[] = [];
   try {
-    listaPeriodo = await listarSolicitacoesOtimiza({
+    listaAbertos = await listarSolicitacoesOtimiza({
       openedFrom: params.dataInicio,
-      openedTo: params.dataFim,
-      onlyOpen: false,
+      onlyOpen: true,
       onlyOverdue: false,
     });
-    otimizaPeriodo = montarResumoOtimizaPeriodo(listaPeriodo);
+    otimizaPeriodo = montarResumoOtimizaPeriodo(listaAbertos);
   } catch (err) {
     if (!otimizaIndisponivel) {
       otimizaIndisponivel = true;
@@ -632,7 +636,7 @@ export async function queryGestaoEntradasDestinadas(params: {
     );
   }
 
-  const porLista = new Map(listaPeriodo.map((item) => [item.numero, item]));
+  const porLista = new Map(listaAbertos.map((item) => [item.numero, item]));
   const numerosNasLinhas = new Set<number>();
   for (const linha of linhas) {
     linha.chamados = linha.chamados.map((chamado) => {
@@ -642,7 +646,7 @@ export async function queryGestaoEntradasDestinadas(params: {
     });
   }
 
-  const orfaosDivergencia = listaPeriodo.filter(
+  const orfaosDivergencia = listaAbertos.filter(
     (item) => requestTypeEhDivergencia(item.requestType) && !numerosNasLinhas.has(item.numero)
   );
   const linhasOrfasDivergencia: LinhaDestinada[] = orfaosDivergencia.map((item) =>

@@ -49,6 +49,9 @@ type ColunaLista = {
     | 'nf'
     | 'fornecedor'
     | 'chamado'
+    | 'etapa'
+    | 'responsavel'
+    | 'atraso'
     | 'quantidade'
     | 'reconhecimento'
     | 'nenhum'
@@ -89,13 +92,28 @@ function etapaIndicaDivergencia(etapa: string | null | undefined): boolean {
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLocaleLowerCase('pt-BR');
-  return nome.includes('analise') && nome.includes('diverg');
+  if (nome.includes('analise') && nome.includes('diverg')) return true;
+  // Etapa posterior da mesma trilha de divergência PC × NF
+  if (nome.includes('analise') && nome.includes('resolu')) return true;
+  return false;
 }
 
 function chamadosDeDivergencia(linha: LinhaDestinada): ChamadoLinha[] {
-  return linha.chamados.filter(
-    (chamado) => chamado.trilha?.divergencia === true || etapaIndicaDivergencia(chamado.etapa)
-  );
+  return linha.chamados.filter((chamado) => {
+    if (chamado.trilha?.divergencia === true) return true;
+    if (etapaIndicaDivergencia(chamado.etapa)) return true;
+    const tipo = String(chamado.trilha?.tipo ?? '')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLocaleLowerCase('pt-BR');
+    return tipo.includes('diverg');
+  });
+}
+
+function textoAtrasoDias(dias: number | null | undefined): string {
+  if (dias == null || !Number.isFinite(dias)) return '—';
+  if (dias <= 0) return 'No prazo';
+  return `${dias} ${dias === 1 ? 'dia' : 'dias'}`;
 }
 
 function chamadosDeReconhecimento(linha: LinhaDestinada): ChamadoLinha[] {
@@ -168,6 +186,27 @@ function textoCelulaLista(item: ItemLista, coluna: ColunaLista['id']): string {
   }
   if (coluna === 'fornecedor') return item.linha.nomeFornecedor || '—';
   if (coluna === 'chamado' || coluna === 'reconhecimento') return textoChamados(item.chamados);
+  if (coluna === 'etapa') {
+    return (
+      item.chamados
+        .map((chamado) => chamado.etapa?.trim() || '—')
+        .filter((texto, indice, todos) => todos.indexOf(texto) === indice)
+        .join(' · ') || '—'
+    );
+  }
+  if (coluna === 'responsavel') {
+    return (
+      item.chamados
+        .map((chamado) => chamado.responsavel?.trim() || '—')
+        .filter((texto, indice, todos) => todos.indexOf(texto) === indice)
+        .join(' · ') || '—'
+    );
+  }
+  if (coluna === 'atraso') {
+    return (
+      item.chamados.map((chamado) => textoAtrasoDias(chamado.atrasoDias)).join(' · ') || '—'
+    );
+  }
   if (coluna === 'quantidade') return String(quantidadeChamados(item.chamados));
   if (coluna === 'nenhum') return item.linha.chamados.length === 0 ? 'Sem chamado' : '—';
   if (coluna === 'campo') {
@@ -269,6 +308,33 @@ function renderCelulaLista(item: ItemLista, coluna: ColunaLista['id']) {
         ))
       : '—';
   }
+  if (coluna === 'etapa') {
+    return item.chamados.length > 0
+      ? item.chamados.map((chamado) => (
+          <span key={`${chamado.numero}-etapa`} className="block">
+            {chamado.etapa?.trim() || '—'}
+          </span>
+        ))
+      : '—';
+  }
+  if (coluna === 'responsavel') {
+    return item.chamados.length > 0
+      ? item.chamados.map((chamado) => (
+          <span key={`${chamado.numero}-resp`} className="block">
+            {chamado.responsavel?.trim() || '—'}
+          </span>
+        ))
+      : '—';
+  }
+  if (coluna === 'atraso') {
+    return item.chamados.length > 0
+      ? item.chamados.map((chamado) => (
+          <span key={`${chamado.numero}-atraso`} className="block tabular-nums">
+            {textoAtrasoDias(chamado.atrasoDias)}
+          </span>
+        ))
+      : '—';
+  }
   if (coluna === 'quantidade') {
     return <span className="font-semibold tabular-nums">{quantidadeChamados(item.chamados)}</span>;
   }
@@ -305,13 +371,11 @@ function ListaNotas({
   linhas,
   lista,
   onClose,
-  numerosPeriodo = null,
   numerosAbertos = null,
 }: {
   linhas: LinhaDestinada[];
   lista: ListaAberta;
   onClose: () => void;
-  numerosPeriodo?: Set<number> | null;
   numerosAbertos?: Set<number> | null;
 }) {
   useEffect(() => {
@@ -323,31 +387,37 @@ function ListaNotas({
   }, [onClose]);
 
   const itens = useMemo(() => {
-    const divergenciaNoPeriodo = (linha: LinhaDestinada) =>
-      chamadosDeDivergencia(linha).filter((chamado) =>
-        numerosPeriodo ? numerosPeriodo.has(chamado.numero) : true
-      );
     if (lista.tipo === 'sem') {
       return linhas
         .filter((linha) => linha.idDestinada > 0)
-        .filter((linha) => divergenciaNoPeriodo(linha).length === 0)
+        .filter((linha) => chamadosDeDivergencia(linha).length === 0)
         .map((linha) => ({ linha, chamados: chamadosDeReconhecimento(linha) }));
     }
     const com = linhas
-      .map((linha) => ({ linha, chamados: divergenciaNoPeriodo(linha) }))
+      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
       .filter((item) => item.chamados.length > 0);
     if (lista.tipo === 'com' || lista.tipo === 'media') {
       return com.filter((item) => item.linha.idDestinada > 0);
     }
     if (lista.tipo === 'andamento') {
-      return com
-        .map((item) => ({
-          ...item,
-          chamados: item.chamados.filter((chamado) =>
-            numerosAbertos ? numerosAbertos.has(chamado.numero) : chamado.status === 'in_progress'
-          ),
-        }))
-        .filter((item) => item.chamados.length > 0);
+      // Fonte: números oficiais do Otimiza (não só NFs do Nomus).
+      const porChamado = new Map<number, ItemLista>();
+      for (const linha of linhas) {
+        for (const chamado of linha.chamados) {
+          const conta = numerosAbertos
+            ? numerosAbertos.has(chamado.numero)
+            : chamado.status === 'in_progress' &&
+              (chamado.trilha?.divergencia === true || etapaIndicaDivergencia(chamado.etapa));
+          if (!conta) continue;
+          const atual = porChamado.get(chamado.numero);
+          if (!atual || (atual.linha.idDestinada < 0 && linha.idDestinada > 0)) {
+            porChamado.set(chamado.numero, { linha, chamados: [chamado] });
+          }
+        }
+      }
+      return [...porChamado.values()].sort(
+        (a, b) => (a.chamados[0]?.numero ?? 0) - (b.chamados[0]?.numero ?? 0)
+      );
     }
     if (lista.tipo === 'campo') {
       return com
@@ -366,7 +436,7 @@ function ListaNotas({
         .filter((item) => item.chamados.length > 0);
     }
     return com;
-  }, [linhas, lista, numerosAbertos, numerosPeriodo]);
+  }, [linhas, lista, numerosAbertos]);
 
   const colunas = useMemo<ColunaLista[]>(
     () =>
@@ -386,6 +456,17 @@ function ListaNotas({
               { id: 'chamado', label: 'Chamados' },
               { id: 'double_check', label: 'Double Check' },
             ]
+          : lista.tipo === 'andamento'
+            ? [
+                { id: 'chamado', label: 'Chamado' },
+                { id: 'etapa', label: 'Etapa' },
+                { id: 'responsavel', label: 'Responsável' },
+                { id: 'atraso', label: 'Atraso' },
+                { id: 'campo', label: 'Divergência' },
+                { id: 'nf', label: 'NF' },
+                { id: 'fornecedor', label: 'Fornecedor' },
+                { id: 'double_check', label: 'Double Check' },
+              ]
         : [
             { id: 'nf', label: 'NF' },
             { id: 'fornecedor', label: 'Fornecedor' },
@@ -427,8 +508,13 @@ function ListaNotas({
               {lista.titulo}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              {exibidos.length} {exibidos.length === 1 ? 'nota' : 'notas'}
-              {exibidos.length !== itens.length ? ` de ${itens.length}` : ''}
+              {lista.tipo === 'andamento'
+                ? `${exibidos.length} ${exibidos.length === 1 ? 'chamado' : 'chamados'}${
+                    exibidos.length !== itens.length ? ` de ${itens.length}` : ''
+                  }`
+                : `${exibidos.length} ${exibidos.length === 1 ? 'nota' : 'notas'}${
+                    exibidos.length !== itens.length ? ` de ${itens.length}` : ''
+                  }`}
               {lista.tipo === 'sem'
                 ? ` · ${itens.filter((item) => item.chamados.length > 0).length} com reconhecimento · ${
                     itens.filter((item) => item.linha.chamados.length === 0).length
@@ -490,7 +576,11 @@ function ListaNotas({
               ) : (
                 exibidos.map((item, indice) => (
                   <tr
-                    key={item.linha.idDestinada}
+                    key={
+                      lista.tipo === 'andamento'
+                        ? `ch-${item.chamados[0]?.numero ?? item.linha.idDestinada}`
+                        : item.linha.idDestinada
+                    }
                     className={indice % 2 === 0 ? 'bg-slate-50 dark:bg-white/[0.03]' : 'bg-slate-100 dark:bg-white/[0.06]'}
                   >
                     {colunas.map((coluna, colunaIndice) => (
@@ -547,21 +637,12 @@ export default function GestaoEntradasDivergenciaDestinadas({
   const [lista, setLista] = useState<ListaAberta | null>(null);
   const resumo = useMemo(() => {
     const notasReais = linhas.filter((linha) => linha.idDestinada > 0);
-    const periodo =
-      otimizaPeriodo && otimizaPeriodo.numerosDivergenciaPeriodo.length > 0
-        ? new Set(otimizaPeriodo.numerosDivergenciaPeriodo)
-        : null;
     const abertosOficiais =
       otimizaPeriodo && otimizaPeriodo.numerosDivergenciaAbertos.length > 0
         ? new Set(otimizaPeriodo.numerosDivergenciaAbertos)
         : null;
     const com = linhas
-      .map((linha) => ({
-        linha,
-        chamados: chamadosDeDivergencia(linha).filter((chamado) =>
-          periodo ? periodo.has(chamado.numero) : true
-        ),
-      }))
+      .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
       .filter((item) => item.chamados.length > 0);
     const comNotas = com.filter((item) => item.linha.idDestinada > 0);
     /** Por campo: números distintos de chamado em cada status (não NFs). */
@@ -596,7 +677,7 @@ export default function GestaoEntradasDivergenciaDestinadas({
           if (abertoOficial) bucket.emAndamento.add(chamado.numero);
           else if (chamado.status === 'completed') bucket.concluidos.add(chamado.numero);
           else if (chamado.status === 'cancelled') bucket.cancelados.add(chamado.numero);
-          else bucket.semStatus.add(chamado.numero);
+          else if (!abertosOficiais && chamado.status == null) bucket.semStatus.add(chamado.numero);
         }
       }
     }
@@ -618,22 +699,25 @@ export default function GestaoEntradasDivergenciaDestinadas({
       })
       .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
     const emAndamento =
-      otimizaPeriodo?.divergenciaAbertos ??
-      quantidadeChamados(
-        com.flatMap((item) => item.chamados.filter((chamado) => chamado.status === 'in_progress'))
-      );
+      typeof otimizaPeriodo?.divergenciaAbertos === 'number'
+        ? otimizaPeriodo.divergenciaAbertos
+        : quantidadeChamados(
+            com.flatMap((item) => item.chamados.filter((chamado) => chamado.status === 'in_progress'))
+          );
     const nfsEmAndamento = comNotas.filter((item) =>
       item.chamados.some((chamado) =>
         abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
       )
     ).length;
-    const orfasEmAndamento = com.filter(
-      (item) =>
-        item.linha.idDestinada < 0 &&
-        item.chamados.some((chamado) =>
+    const orfasEmAndamento = new Set(
+      com
+        .filter((item) => item.linha.idDestinada < 0)
+        .flatMap((item) => item.chamados)
+        .filter((chamado) =>
           abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
         )
-    ).length;
+        .map((chamado) => chamado.numero)
+    ).size;
     const somaBarrasAndamento = campos.reduce((total, campo) => total + campo.emAndamento, 0);
     return {
       total: notasReais.length,
@@ -649,7 +733,6 @@ export default function GestaoEntradasDivergenciaDestinadas({
             comNotas.length
           : 0,
       campos,
-      periodo,
       abertosOficiais,
     };
   }, [linhas, otimizaPeriodo]);
@@ -660,9 +743,9 @@ export default function GestaoEntradasDivergenciaDestinadas({
     <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
       <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Divergência nas notas destinadas</h2>
       <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
-        Notas destinadas usam a emissão no Nomus. Em andamento e as barras de divergência usam o universo
-        do Otimiza pela data de abertura do chamado no mesmo período — não só os ligados às NFs do recorte.
-        Reconhecimento de NF destinada não entra nas barras de campo.
+        Notas destinadas usam a emissão no Nomus. Em andamento vem do Otimiza (list-requests): divergências
+        ainda abertas desde o início do período, mesmo sem NF destinada neste recorte. Reconhecimento não
+        entra neste card nem nas barras de campo.
       </p>
       {otimizaPeriodo ? (
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -839,7 +922,6 @@ export default function GestaoEntradasDivergenciaDestinadas({
           }`}
           linhas={linhas}
           lista={lista}
-          numerosPeriodo={resumo.periodo}
           numerosAbertos={resumo.abertosOficiais}
           onClose={() => setLista(null)}
         />

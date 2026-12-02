@@ -102,6 +102,7 @@ describe('campos apontados no chamado de divergência', () => {
 
   it('usa a etapa do lookup quando o contexto completo não veio', () => {
     expect(etapaIndicaDivergencia('Análise de divergência')).toBe(true);
+    expect(etapaIndicaDivergencia('Análise de resolução')).toBe(true);
     expect(etapaIndicaDivergencia('Reconhecimento de PC')).toBe(false);
     expect(trilhaFallbackDaEtapa('Análise de divergência')?.divergencia).toBe(true);
     expect(trilhaFallbackDaEtapa('Reconhecimento de PC')).toBeNull();

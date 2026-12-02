@@ -193,7 +193,7 @@ export type GradeDestinadas = {
   otimizaIndisponivel: boolean;
   /** Preenchido só quando a consulta ao vivo falha. */
   otimizaAviso: string | null;
-  /** Contagem oficial do Otimiza no mesmo recorte de datas (abertura do chamado). */
+  /** Contagem oficial do Otimiza: abertos desde dataInicio (list-requests onlyOpen). */
   otimizaPeriodo: ResumoOtimizaPeriodo | null;
   /** Notas destinadas do Nomus no período de emissão. */
   linhas: LinhaDestinada[];

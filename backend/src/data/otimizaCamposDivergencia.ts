@@ -77,7 +77,9 @@ export function camposDaObservacao(texto: string | null | undefined): CampoDiver
 /** Etapa atual do lookup (mesmo sem contexto completo) já indica análise de divergência. */
 export function etapaIndicaDivergencia(etapa: string | null | undefined): boolean {
   const nome = semAcentoDivergencia(etapa ?? '');
-  return nome.includes('analise') && nome.includes('diverg');
+  if (nome.includes('analise') && nome.includes('diverg')) return true;
+  if (nome.includes('analise') && nome.includes('resolu')) return true;
+  return false;
 }
 
 export function chamadoEhDivergencia(trilha: { tipo: string | null; caminho: string[] } | null | undefined): boolean {
