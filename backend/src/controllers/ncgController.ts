@@ -12,6 +12,7 @@ import {
 } from '../data/ncgCalculoService.js';
 import { ehNcgUnidadeBase, NCG_UNIDADES_BASE } from '../data/ncgConstantes.js';
 import { lerNcgParams, salvarNcgParamsUnidade } from '../data/ncgParamsRepository.js';
+import { listarPlanosContasNcg } from '../data/ncgPlanosContasRepository.js';
 
 function flagVerdadeira(v: unknown): boolean {
   const s = String(v ?? '').trim().toLowerCase();
@@ -84,7 +85,7 @@ export async function putNcgParams(req: Request, res: Response): Promise<void> {
       return;
     }
     const parcial =
-      body.params != null && typeof body.params === 'object'
+      body.params != null && typeof body.params === 'object' && !Array.isArray(body.params)
         ? body.params
         : (() => {
             const { unidade: _u, ...resto } = body;
@@ -99,6 +100,15 @@ export async function putNcgParams(req: Request, res: Response): Promise<void> {
     });
   } catch (err) {
     responderErro(res, 'putNcgParams', err);
+  }
+}
+
+/** GET /api/financeiro/ncg/planos-contas — catálogo Nomus/Shop9 (ids DFC) para parametrização. */
+export async function getNcgPlanosContas(_req: Request, res: Response): Promise<void> {
+  try {
+    res.json({ planos: listarPlanosContasNcg() });
+  } catch (err) {
+    responderErro(res, 'getNcgPlanosContas', err);
   }
 }
 

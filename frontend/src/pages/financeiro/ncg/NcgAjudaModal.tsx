@@ -38,15 +38,15 @@ const SECOES: SecaoAjuda[] = [
     id: 'titulos',
     titulo: 'Receber, pagar e parâmetros',
     oQueE:
-      'Contas a receber (ACO) = vendas de produto a vencer no horizonte (conta 1.1.1). Contas a pagar (PCO) = títulos a pagar vencidos e a vencer no horizonte, só das categorias financeiras marcadas nos parâmetros (exceto empréstimos). Adiantamentos de cliente (geraAdiantamento=1) ficam só no PCO.',
+      'Contas a receber (ACO) = vendas de produto a vencer no horizonte (conta 1.1.1). Contas a pagar (PCO) = títulos a pagar vencidos e a vencer no horizonte, só dos planos de contas (Nomus/Shop9) marcados nos parâmetros — empréstimos nunca entram. Adiantamentos de cliente (geraAdiantamento=1) ficam só no PCO.',
     comoLe:
-      'Em Parâmetros, marque quais categorias entram (fornecedores, pessoal, impostos, dívidas tributárias etc.). Impostos em atraso/parcelamentos podem ir para passivo errático quando ligados. Empréstimos nunca entram na NCG — só no serviço da dívida se o parâmetro estiver ligado.',
+      'Em Parâmetros, escolha plano a plano o que entra no PCO (lista completa do plano ativo). Impostos em atraso/parcelamentos podem ir para passivo errático quando ligados. Empréstimos só no serviço da dívida se o parâmetro estiver ligado.',
   },
   {
     id: 'integridade',
     titulo: 'Integridade grade = modal',
     oQueE:
-      'Cada célula clicável abre o detalhe cuja soma é exatamente o valor consolidado. Nos drills de títulos, o modal começa resumido por categoria financeira (plano de contas); o clique na categoria lista os títulos. Em compras de MP fora do horizonte, o valor considerado na NCG pode ser zero enquanto o modal mostra o bruto.',
+      'Cada célula clicável abre o detalhe cuja soma é exatamente o valor consolidado. Nos drills de títulos, o modal começa resumido por plano de contas; o clique na linha lista os títulos. Em compras de MP fora do horizonte, o valor considerado na NCG pode ser zero enquanto o modal mostra o bruto.',
     comoLe:
       'Se algo não bater, use Atualizar (força recálculo) e confira os avisos no rodapé da tela.',
   },

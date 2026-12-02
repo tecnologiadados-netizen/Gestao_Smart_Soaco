@@ -6,14 +6,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import {
-  ehNcgCategoriaPagarChave,
-  NCG_CATEGORIAS_PAGAR_CHAVES,
+  NCG_CONTAS_EMPRESTIMO,
   NCG_HORIZONTE_DIAS_MAX,
   NCG_HORIZONTE_DIAS_MIN,
   NCG_UNIDADES_BASE,
   NCG_UNIDADES_DEF,
   paramsPadraoUnidade,
-  type NcgCategoriaPagarChave,
   type NcgParams,
   type NcgPctRecuperacao,
   type NcgSetoresEstoque,
@@ -78,14 +76,20 @@ function parseListaPermitida(raw: unknown, permitidos: number[], padrao: number[
   return [...set].sort((a, b) => a - b);
 }
 
-function parseCategoriasPagar(raw: unknown, padrao: NcgCategoriaPagarChave[]): NcgCategoriaPagarChave[] {
-  if (!Array.isArray(raw)) return [...padrao];
-  const set = new Set<NcgCategoriaPagarChave>();
+/**
+ * `null` / ausente / string "todos" → todos os planos.
+ * Array → allowlist (ids positivos, sem empréstimos).
+ */
+function parseIdsContasPagar(raw: unknown, padrao: number[] | null): number[] | null {
+  if (raw === null || raw === undefined || raw === 'todos' || raw === 'all') return padrao;
+  if (!Array.isArray(raw)) return padrao;
+  const bloqueados = new Set<number>(NCG_CONTAS_EMPRESTIMO);
+  const set = new Set<number>();
   for (const v of raw) {
-    if (ehNcgCategoriaPagarChave(v)) set.add(v);
+    const n = Math.trunc(Number(v));
+    if (Number.isFinite(n) && n > 0 && !bloqueados.has(n)) set.add(n);
   }
-  // Preserva ordem canônica das opções (melhor UX nos checkboxes).
-  return NCG_CATEGORIAS_PAGAR_CHAVES.filter((c) => set.has(c));
+  return [...set].sort((a, b) => a - b);
 }
 
 function parseSetoresEstoque(
@@ -125,9 +129,9 @@ export function normalizarParamsUnidade(
       r.incluirParcelasEmprestimosHorizonte,
       base.incluirParcelasEmprestimosHorizonte
     ),
-    categoriasPagarIncluidas: parseCategoriasPagar(
-      r.categoriasPagarIncluidas,
-      base.categoriasPagarIncluidas
+    idsContasDfcPagarIncluidas: parseIdsContasPagar(
+      r.idsContasDfcPagarIncluidas,
+      base.idsContasDfcPagarIncluidas
     ),
     setoresEstoque: parseSetoresEstoque(r.setoresEstoque, unidade, base.setoresEstoque),
   };

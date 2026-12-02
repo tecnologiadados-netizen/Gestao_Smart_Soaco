@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ComoLerBtn } from '../../components/AjudaTelaModal';
 import {
   fetchNcg,
-  NCG_CATEGORIAS_PAGAR_OPCOES,
   NCG_UNIDADE_OPCOES,
   saveNcgParams,
   type NcgAba,
@@ -14,6 +13,7 @@ import {
 } from '../../api/ncg';
 import NcgAjudaModal from './ncg/NcgAjudaModal';
 import NcgDetalheModal from './ncg/NcgDetalheModal';
+import NcgParamsModal from './ncg/NcgParamsModal';
 import { exportNcgXlsx } from './ncg/exportNcgXlsx';
 import { corNcg, formatarDias, formatarNumero, formatarReais } from './ncg/ncgFormat';
 
@@ -122,9 +122,18 @@ export default function NcgPage() {
   const [paramsAbertos, setParamsAbertos] = useState(false);
   const [paramsDraft, setParamsDraft] = useState<NcgParams | null>(null);
   const [salvandoParams, setSalvandoParams] = useState(false);
+  const [erroParams, setErroParams] = useState<string | null>(null);
   const [drill, setDrill] = useState<{ key: string; titulo: string } | null>(null);
   const detalheCacheRef = useRef(new Map<string, NcgDetalheResposta>());
   const reqRef = useRef(0);
+
+  function normalizarParamsDraft(p: NcgParams): NcgParams {
+    return {
+      ...p,
+      idsContasDfcPagarIncluidas:
+        p.idsContasDfcPagarIncluidas === undefined ? null : p.idsContasDfcPagarIncluidas,
+    };
+  }
 
   async function carregar(opts?: { atualizar?: boolean }) {
     const id = ++reqRef.current;
@@ -138,13 +147,10 @@ export default function NcgPage() {
       });
       if (id !== reqRef.current) return;
       setPayload(data);
-      const comCats = (p: NcgParams): NcgParams => ({
-        ...p,
-        categoriasPagarIncluidas:
-          p.categoriasPagarIncluidas ?? NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave),
-      });
-      if (unidade !== 'consolidado' && data.params) setParamsDraft(comCats(data.params));
-      else if (data.paramsPorUnidade?.so_aco) setParamsDraft(comCats(data.paramsPorUnidade.so_aco));
+      if (unidade !== 'consolidado' && data.params) setParamsDraft(normalizarParamsDraft(data.params));
+      else if (data.paramsPorUnidade?.so_aco) {
+        setParamsDraft(normalizarParamsDraft(data.paramsPorUnidade.so_aco));
+      }
     } catch (e) {
       if (id !== reqRef.current) return;
       setErro(e instanceof Error ? e.message : String(e));
@@ -163,13 +169,14 @@ export default function NcgPage() {
   async function salvarParams() {
     if (!paramsDraft || unidade === 'consolidado') return;
     setSalvandoParams(true);
+    setErroParams(null);
     try {
       await saveNcgParams(unidade, paramsDraft);
       detalheCacheRef.current.clear();
       setParamsAbertos(false);
       await carregar({ atualizar: true });
     } catch (e) {
-      setErro(e instanceof Error ? e.message : String(e));
+      setErroParams(e instanceof Error ? e.message : String(e));
     } finally {
       setSalvandoParams(false);
     }
@@ -226,7 +233,10 @@ export default function NcgPage() {
           <ComoLerBtn onClick={() => setAjudaAberta(true)} title="Como ler a NCG" />
           <button
             type="button"
-            onClick={() => setParamsAbertos(true)}
+            onClick={() => {
+              setErroParams(null);
+              setParamsAbertos(true);
+            }}
             disabled={unidade === 'consolidado'}
             className="btn-secondary text-sm disabled:opacity-50"
           >
@@ -502,228 +512,21 @@ export default function NcgPage() {
         ) : null}
 
       {paramsAbertos && paramsDraft && UNIDADES_COM_PARAMS.includes(unidade) ? (
-        <div
-          className="fixed inset-0 z-[10030] flex justify-end bg-slate-950/40 backdrop-blur-[1px]"
-          onClick={() => setParamsAbertos(false)}
-          role="presentation"
-        >
-          <aside
-            className="flex h-full w-full max-w-md flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-700">Parâmetros</p>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                  {NCG_UNIDADE_OPCOES.find((u) => u.id === unidade)?.label}
-                </h2>
-              </div>
-              <button type="button" className="text-sm text-slate-500" onClick={() => setParamsAbertos(false)}>
-                Fechar
-              </button>
-            </header>
-            <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4 text-sm">
-              <label className="block">
-                <span className="text-xs text-slate-500">Horizonte (dias)</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={paramsDraft.horizonteDias}
-                  onChange={(e) =>
-                    setParamsDraft({ ...paramsDraft, horizonteDias: Number(e.target.value) || 60 })
-                  }
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
-                />
-              </label>
-              {(
-                [
-                  ['incluirVencidosReceber', 'Incluir vencidos a receber'],
-                  ['incluirVencidosPagar', 'Incluir vencidos a pagar'],
-                  ['incluirImpostosVencidosAtraso', 'Impostos vencidos (passivo errático)'],
-                  ['incluirParcelamentosImpostosHorizonte', 'Parcelamentos de impostos (passivo errático)'],
-                  ['incluirParcelasEmprestimosHorizonte', 'Parcelas de empréstimos (serviço da dívida)'],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(paramsDraft[key])}
-                    onChange={(e) => setParamsDraft({ ...paramsDraft, [key]: e.target.checked })}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-500">% recuperação vencidos a receber</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      ['d0a30', '0–30'],
-                      ['d31a60', '31–60'],
-                      ['d61a90', '61–90'],
-                      ['d90mais', '>90'],
-                    ] as const
-                  ).map(([k, lab]) => (
-                    <label key={k} className="text-xs">
-                      {lab}
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={paramsDraft.pctRecuperacao[k]}
-                        onChange={(e) =>
-                          setParamsDraft({
-                            ...paramsDraft,
-                            pctRecuperacao: {
-                              ...paramsDraft.pctRecuperacao,
-                              [k]: Number(e.target.value) || 0,
-                            },
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-500">Categorias financeiras (contas a pagar)</p>
-                <p className="mb-2 text-[11px] text-slate-400">
-                  Só as marcadas entram no PCO / faixas a pagar. Empréstimos continuam fora da NCG.
-                </p>
-                <div className="space-y-1.5">
-                  {NCG_CATEGORIAS_PAGAR_OPCOES.map((op) => {
-                    const checked = (paramsDraft.categoriasPagarIncluidas ?? []).includes(op.chave);
-                    return (
-                      <label key={op.chave} className="flex items-start gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          checked={checked}
-                          onChange={(e) => {
-                            const atual = paramsDraft.categoriasPagarIncluidas ?? [];
-                            const categoriasPagarIncluidas = e.target.checked
-                              ? NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave).filter(
-                                  (c) => c === op.chave || atual.includes(c)
-                                )
-                              : atual.filter((c) => c !== op.chave);
-                            setParamsDraft({ ...paramsDraft, categoriasPagarIncluidas });
-                          }}
-                        />
-                        <span>{op.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    className="text-[11px] font-medium text-teal-700 hover:underline dark:text-teal-300"
-                    onClick={() =>
-                      setParamsDraft({
-                        ...paramsDraft,
-                        categoriasPagarIncluidas: NCG_CATEGORIAS_PAGAR_OPCOES.map((o) => o.chave),
-                      })
-                    }
-                  >
-                    Marcar todas
-                  </button>
-                  <button
-                    type="button"
-                    className="text-[11px] font-medium text-slate-500 hover:underline"
-                    onClick={() => setParamsDraft({ ...paramsDraft, categoriasPagarIncluidas: [] })}
-                  >
-                    Desmarcar todas
-                  </button>
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-500">Setores Nomus</p>
-                <div className="flex flex-wrap gap-2">
-                  {(paramsDraft.setoresEstoque.nomus.length
-                    ? paramsDraft.setoresEstoque.nomus
-                    : unidade === 'so_aco'
-                      ? [2, 19]
-                      : unidade === 'so_moveis_rn'
-                        ? [34, 35, 39]
-                        : []
-                  ).map((id) => (
-                    <label key={id} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={paramsDraft.setoresEstoque.nomus.includes(id)}
-                        onChange={(e) => {
-                          const base =
-                            unidade === 'so_aco' ? [2, 19] : unidade === 'so_moveis_rn' ? [34, 35, 39] : [];
-                          const current = paramsDraft.setoresEstoque.nomus.length
-                            ? paramsDraft.setoresEstoque.nomus
-                            : base;
-                          const nomus = e.target.checked
-                            ? [...new Set([...current, id])]
-                            : current.filter((x) => x !== id);
-                          setParamsDraft({
-                            ...paramsDraft,
-                            setoresEstoque: { ...paramsDraft.setoresEstoque, nomus },
-                          });
-                        }}
-                      />
-                      {id}
-                    </label>
-                  ))}
-                  {unidade === 'so_refrigeracao' ? (
-                    <span className="text-xs text-slate-400">Nenhum (estoque só Shop9)</span>
-                  ) : null}
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-500">Filiais Shop9</p>
-                <div className="flex flex-wrap gap-2">
-                  {(unidade === 'so_refrigeracao'
-                    ? [1]
-                    : unidade === 'so_moveis_rn'
-                      ? [6]
-                      : []
-                  ).map((id) => (
-                    <label key={id} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={paramsDraft.setoresEstoque.shop9Filiais.includes(id)}
-                        onChange={(e) => {
-                          const base = unidade === 'so_refrigeracao' ? [1] : unidade === 'so_moveis_rn' ? [6] : [];
-                          const current = paramsDraft.setoresEstoque.shop9Filiais.length
-                            ? paramsDraft.setoresEstoque.shop9Filiais
-                            : base;
-                          const shop9Filiais = e.target.checked
-                            ? [...new Set([...current, id])]
-                            : current.filter((x) => x !== id);
-                          setParamsDraft({
-                            ...paramsDraft,
-                            setoresEstoque: { ...paramsDraft.setoresEstoque, shop9Filiais },
-                          });
-                        }}
-                      />
-                      {id}
-                    </label>
-                  ))}
-                  {unidade === 'so_aco' ? (
-                    <span className="text-xs text-slate-400">Nenhuma (estoque só Nomus)</span>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-            <footer className="border-t border-slate-200 px-4 py-3 dark:border-slate-700">
-              <button
-                type="button"
-                disabled={salvandoParams}
-                onClick={() => void salvarParams()}
-                className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-600 disabled:opacity-60"
-              >
-                {salvandoParams ? 'Salvando…' : 'Salvar e recalcular'}
-              </button>
-            </footer>
-          </aside>
-        </div>
+        <NcgParamsModal
+          aberto={paramsAbertos}
+          onClose={() => {
+            setParamsAbertos(false);
+            setErroParams(null);
+          }}
+          unidade={unidade}
+          params={paramsDraft}
+          salvando={salvandoParams}
+          erro={erroParams}
+          onChange={setParamsDraft}
+          onSalvar={() => {
+            void salvarParams();
+          }}
+        />
       ) : null}
 
       <NcgAjudaModal aberto={ajudaAberta} onClose={() => setAjudaAberta(false)} />

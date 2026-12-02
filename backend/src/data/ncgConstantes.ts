@@ -141,49 +141,6 @@ export const NCG_REGEX_NOME_IMPOSTO =
 export const NCG_REGEX_PARCELAMENTO_IMPOSTO = /parcelament|\brefis\b|\bpert\b|\brelp\b|transa[cç][aã]o tribut/i;
 
 /* ------------------------------------------------------------------ */
-/* Categorias financeiras a pagar (parametrizáveis na NCG)             */
-/* ------------------------------------------------------------------ */
-
-/**
- * Buckets de contas a pagar selecionáveis nos parâmetros.
- * `idsNos` = ids da árvore DFC (sintéticos ou analíticos) expandíveis para contas tipo A.
- * `outras` é catch-all: tudo que não cair nos demais buckets (exceto empréstimos).
- */
-export const NCG_CATEGORIAS_PAGAR = [
-  { chave: 'fornecedores', label: 'Fornecedores', idsNos: [223] },
-  {
-    chave: 'pessoal',
-    label: 'Despesas com pessoal (salários, INSS, FGTS…)',
-    idsNos: [420, 421, 428, 431],
-  },
-  { chave: 'impostos_vendas', label: 'Impostos sobre vendas', idsNos: [391] },
-  { chave: 'impostos_lucro', label: 'Impostos sobre o lucro', idsNos: [448] },
-  { chave: 'tributos_imobilizado', label: 'Tributos sobre imobilizado', idsNos: [452] },
-  {
-    chave: 'dividas_tributarias',
-    label: 'Dívidas tributárias (estadual/federal/municipal)',
-    idsNos: [290, 291, 293],
-  },
-  { chave: 'divida_trabalhista', label: 'Dívida trabalhista', idsNos: [294] },
-  {
-    chave: 'dividas_fornecedores',
-    label: 'Dívida de fornecedores (renegociação)',
-    idsNos: [292, 339],
-  },
-  { chave: 'outras', label: 'Demais contas a pagar', idsNos: [] as number[] },
-] as const;
-
-export type NcgCategoriaPagarChave = (typeof NCG_CATEGORIAS_PAGAR)[number]['chave'];
-
-export const NCG_CATEGORIAS_PAGAR_CHAVES: NcgCategoriaPagarChave[] = NCG_CATEGORIAS_PAGAR.map(
-  (c) => c.chave
-);
-
-export function ehNcgCategoriaPagarChave(v: unknown): v is NcgCategoriaPagarChave {
-  return typeof v === 'string' && (NCG_CATEGORIAS_PAGAR_CHAVES as string[]).includes(v);
-}
-
-/* ------------------------------------------------------------------ */
 /* Faixas (aging)                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -249,10 +206,10 @@ export type NcgParams = {
   /** Serviço da dívida: parcelas de empréstimos com vencimento no horizonte. */
   incluirParcelasEmprestimosHorizonte: boolean;
   /**
-   * Categorias financeiras (plano DFC) que entram em Contas a pagar / passivo errático de impostos.
-   * Vazio = nenhuma; padrão = todas.
+   * Planos de contas (ids Nomus = idContaDfc) que entram em Contas a pagar / passivo errático.
+   * `null` = todos (exceto empréstimos). Array = allowlist explícita.
    */
-  categoriasPagarIncluidas: NcgCategoriaPagarChave[];
+  idsContasDfcPagarIncluidas: number[] | null;
   setoresEstoque: NcgSetoresEstoque;
 };
 
@@ -276,7 +233,7 @@ export function paramsPadraoUnidade(unidade: NcgUnidadeBase): NcgParams {
     incluirImpostosVencidosAtraso: false,
     incluirParcelamentosImpostosHorizonte: false,
     incluirParcelasEmprestimosHorizonte: false,
-    categoriasPagarIncluidas: [...NCG_CATEGORIAS_PAGAR_CHAVES],
+    idsContasDfcPagarIncluidas: null,
     setoresEstoque: {
       nomus: [...def.setoresNomusPermitidos],
       shop9Filiais: [...def.filiaisShop9Permitidas],
@@ -312,4 +269,4 @@ export const NCG_CACHE_SNAPSHOT_MS = 60_000;
 export const NCG_LIMITE_DETALHE = 2000;
 
 /** Versão do cálculo — incrementar ao mudar regra (invalida snapshots em memória). */
-export const NCG_VERSAO_CALCULO = 3;
+export const NCG_VERSAO_CALCULO = 4;

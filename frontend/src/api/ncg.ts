@@ -10,29 +10,6 @@ export type NcgPctRecuperacao = {
   d90mais: number;
 };
 
-export type NcgCategoriaPagarChave =
-  | 'fornecedores'
-  | 'pessoal'
-  | 'impostos_vendas'
-  | 'impostos_lucro'
-  | 'tributos_imobilizado'
-  | 'dividas_tributarias'
-  | 'divida_trabalhista'
-  | 'dividas_fornecedores'
-  | 'outras';
-
-export const NCG_CATEGORIAS_PAGAR_OPCOES: { chave: NcgCategoriaPagarChave; label: string }[] = [
-  { chave: 'fornecedores', label: 'Fornecedores' },
-  { chave: 'pessoal', label: 'Despesas com pessoal (salários, INSS, FGTS…)' },
-  { chave: 'impostos_vendas', label: 'Impostos sobre vendas' },
-  { chave: 'impostos_lucro', label: 'Impostos sobre o lucro' },
-  { chave: 'tributos_imobilizado', label: 'Tributos sobre imobilizado' },
-  { chave: 'dividas_tributarias', label: 'Dívidas tributárias (estadual/federal/municipal)' },
-  { chave: 'divida_trabalhista', label: 'Dívida trabalhista' },
-  { chave: 'dividas_fornecedores', label: 'Dívida de fornecedores (renegociação)' },
-  { chave: 'outras', label: 'Demais contas a pagar' },
-];
-
 export type NcgParams = {
   horizonteDias: number;
   incluirVencidosReceber: boolean;
@@ -41,8 +18,11 @@ export type NcgParams = {
   incluirImpostosVencidosAtraso: boolean;
   incluirParcelamentosImpostosHorizonte: boolean;
   incluirParcelasEmprestimosHorizonte: boolean;
-  /** Categorias financeiras que entram em Contas a pagar (e passivo errático de impostos). */
-  categoriasPagarIncluidas: NcgCategoriaPagarChave[];
+  /**
+   * Planos de contas (ids Nomus/DFC) que entram em Contas a pagar.
+   * `null` = todos (exceto empréstimos). Lista = allowlist.
+   */
+  idsContasDfcPagarIncluidas: number[] | null;
   setoresEstoque: { nomus: number[]; shop9Filiais: number[] };
 };
 
@@ -149,7 +129,7 @@ export type NcgResumoCategoria = {
   chave: string;
   label: string;
   idContaDfc: number | null;
-  categoriaFinanceira: NcgCategoriaPagarChave | null;
+  categoriaFinanceira?: string | null;
   titulos: number;
   valor: number;
   bruto: number;
@@ -216,16 +196,34 @@ export async function saveNcgParams(
   unidade: string,
   params: Partial<NcgParams>
 ): Promise<{ ok: boolean; params: NcgParams; atualizadoEm: string | null }> {
+  // apiFetch já faz JSON.stringify — passar objeto, não string.
   const res = await apiFetch('/api/financeiro/ncg/params', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ unidade, params }),
+    body: { unidade, params },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error || `Erro ao salvar parâmetros NCG (${res.status})`);
   }
   return res.json();
+}
+
+export type NcgPlanoContasOpcao = {
+  id: number;
+  nome: string;
+  classificacao: string | null;
+  /** Contas de empréstimo: nunca entram na NCG. */
+  bloqueada?: boolean;
+};
+
+export async function fetchNcgPlanosContas(): Promise<NcgPlanoContasOpcao[]> {
+  const res = await apiFetch('/api/financeiro/ncg/planos-contas');
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Erro ao carregar planos de contas (${res.status})`);
+  }
+  const data = (await res.json()) as { planos?: NcgPlanoContasOpcao[] };
+  return Array.isArray(data.planos) ? data.planos : [];
 }
 
 export async function fetchNcgDetalhe(params: {

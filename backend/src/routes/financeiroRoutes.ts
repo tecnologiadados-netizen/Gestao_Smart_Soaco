@@ -17,7 +17,13 @@ import {
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
   PERMISSOES_ACESSO_FINANCEIRO_NCG,
 } from '../utils/financeiroPermissoes.js';
-import { getNcg, getNcgParams, getNcgDetalhe, putNcgParams } from '../controllers/ncgController.js';
+import {
+  getNcg,
+  getNcgParams,
+  getNcgPlanosContas,
+  getNcgDetalhe,
+  putNcgParams,
+} from '../controllers/ncgController.js';
 import { getRentabilidadePedidos } from '../controllers/rentabilidadePedidosController.js';
 import { getCarteiraFinanceira } from '../controllers/carteiraFinanceiraController.js';
 import {
@@ -243,6 +249,7 @@ router.put('/dre/rateio-config', verFinanceiroDre, putDreRateioConfig);
 router.get('/ncg', verFinanceiroNcg, getNcg);
 router.get('/ncg/params', verFinanceiroNcg, getNcgParams);
 router.put('/ncg/params', verFinanceiroNcg, putNcgParams);
+router.get('/ncg/planos-contas', verFinanceiroNcg, getNcgPlanosContas);
 router.get('/ncg/detalhe', verFinanceiroNcg, getNcgDetalhe);
 router.get('/dre/dashboard', verFinanceiroDashboard, getDreDashboard);
 router.get('/dre/export/detalhe', verFinanceiroDre, getDreExportDetalhe);
