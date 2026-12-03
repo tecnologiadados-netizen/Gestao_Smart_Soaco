@@ -22,12 +22,12 @@ const SECOES: SecaoAjuda[] = [
       {
         titulo: 'Indireto',
         texto:
-          'Vendas que passam por outro arranjo comercial (repasse / markup entre empresas do grupo). Mostra o faturamento bruto desse canal e, quando o MKP está ativo, também a visão líquida depois do markup acordado por grupo de produto. Em Só Móveis, a parte indireta reflete a margem desse markup alocada à loja.',
+          'Vendas que passam por outro arranjo comercial (repasse / markup entre empresas do grupo). Mostra o faturamento bruto desse canal e, quando o MKP está ativo, também a visão líquida depois do markup acordado por grupo de produto. Em Só Móveis, a linha 1.4.2 é a margem desse markup (bruto − líquido), sempre calculada nas NFs da Só Aço — mesmo quando o filtro mostra só a loja Móveis.',
       },
       {
         titulo: 'Por loja / empresa',
         texto:
-          'Cada bloco (Só Aço, Só Móveis, Refrigeração, RN Marques) só entra na grade quando a empresa correspondente está selecionada no filtro. Assim você compara o faturamento de cada operação sem misturar o que não quer ver.',
+          'Cada bloco (Só Aço, Só Móveis, Refrigeração, RN Marques) só entra na grade quando a empresa correspondente está selecionada no filtro. Assim você compara o faturamento de cada operação sem misturar o que não quer ver. O faturamento indireto de Móveis não troca de empresa no filtro: a fonte continua sendo a Só Aço.',
       },
       {
         titulo: 'Detalhe do faturamento',

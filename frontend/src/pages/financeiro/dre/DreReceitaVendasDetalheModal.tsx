@@ -7,7 +7,7 @@ import {
   type DreReceitaIndiretaDetalheLinha,
   type DreReceitaVendasDetalheLinha,
 } from '../../../api/financeiro';
-import { DFC_ID_EMPRESA_MOVEIS } from '../dfc/dfcEmpresas';
+import { DFC_ID_EMPRESA_ACO, DFC_ID_EMPRESA_MOVEIS } from '../dfc/dfcEmpresas';
 import { PLACEHOLDER_BUSCA_TEXTO_LIVRE, textoPassaBuscaLivre } from '../../../utils/textoLivreBusca';
 import {
   SortableTh,
@@ -58,6 +58,7 @@ function escopoIndireto(escopo: DreReceitaDetalheContexto['escopo']): boolean {
   return (
     escopo === 'faturamento_indireto_bruto' ||
     escopo === 'faturamento_indireto_liquido' ||
+    escopo === 'faturamento_indireto_margem_moveis' ||
     escopo === 'grupo_indireto'
   );
 }
@@ -74,7 +75,11 @@ function valorLinhaIndireto(
   row: DreReceitaIndiretaDetalheLinha,
   escopo: DreReceitaDetalheContexto['escopo'],
 ): number {
-  return escopo === 'faturamento_indireto_bruto' ? row.valorTotal : row.valorIndireto;
+  if (escopo === 'faturamento_indireto_bruto') return row.valorTotal;
+  if (escopo === 'faturamento_indireto_margem_moveis') {
+    return Math.round((row.valorTotal - row.valorIndireto) * 100) / 100;
+  }
+  return row.valorIndireto;
 }
 
 type ItemReceita = DreReceitaVendasDetalheLinha | DreReceitaIndiretaDetalheLinha;
@@ -220,7 +225,12 @@ export default function DreReceitaVendasDetalheModal({
 }: DreReceitaVendasDetalheModalProps) {
   const indireto = escopoIndireto(contexto.escopo);
   const moveisDireto = escopoMoveisDireto(contexto.escopo);
-  const idEmpresaDetalhe = moveisDireto ? DFC_ID_EMPRESA_MOVEIS : idEmpresaSaida;
+  // Indireto sempre Só Aço; direto Móveis sempre empresa 2; demais usam o prop.
+  const idEmpresaDetalhe = moveisDireto
+    ? DFC_ID_EMPRESA_MOVEIS
+    : indireto
+      ? DFC_ID_EMPRESA_ACO
+      : idEmpresaSaida;
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | undefined>();
   const [linhasDireto, setLinhasDireto] = useState<DreReceitaVendasDetalheLinha[]>([]);
@@ -473,9 +483,11 @@ export default function DreReceitaVendasDetalheModal({
 
   const labelValorNota = moveisDireto
     ? 'Valor'
-    : indireto && contexto.escopo !== 'faturamento_indireto_bruto'
-      ? 'V. indireto'
-      : 'Valor';
+    : contexto.escopo === 'faturamento_indireto_margem_moveis'
+      ? 'Margem MKP'
+      : indireto && contexto.escopo !== 'faturamento_indireto_bruto'
+        ? 'V. indireto'
+        : 'Valor';
 
   if (typeof document === 'undefined') return null;
 
@@ -727,7 +739,11 @@ export default function DreReceitaVendasDetalheModal({
             </span>
             <span className="font-semibold">
               Total detalhe: {nf.format(totalDetalhe)}
-              {indireto && contexto.escopo !== 'faturamento_indireto_bruto' ? ' (líquido MKP)' : ''}
+              {contexto.escopo === 'faturamento_indireto_margem_moveis'
+                ? ' (margem MKP)'
+                : indireto && contexto.escopo !== 'faturamento_indireto_bruto'
+                  ? ' (líquido MKP)'
+                  : ''}
             </span>
           </div>
           {valorEsperadoGrade != null && valorEsperadoGrade !== 0 ? (

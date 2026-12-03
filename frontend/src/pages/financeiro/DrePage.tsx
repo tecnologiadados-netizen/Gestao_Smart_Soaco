@@ -255,9 +255,8 @@ export default function DrePage() {
       const incluirReceitaNomus = f.idEmpresas.includes(DFC_ID_EMPRESA_ACO);
       const incluirReceitaMoveisDireto = f.idEmpresas.includes(DFC_ID_EMPRESA_MOVEIS);
       const incluirReceitaIndiretaNomus = incluirReceitaNomus || incluirReceitaMoveisDireto;
-      const idEmpresaSaidaIndireta = incluirReceitaNomus
-        ? DFC_ID_EMPRESA_ACO
-        : DFC_ID_EMPRESA_MOVEIS;
+      // Indireto (bruto/líquido/margem 1.4.2) sempre vem da Só Aço — nunca da empresa Móveis.
+      const idEmpresaSaidaIndireta = DFC_ID_EMPRESA_ACO;
       const incluirCpvNomus = incluirReceitaNomus || incluirReceitaMoveisDireto;
       const incluirShop9ReceitaFilial1 =
         f.idEmpresas.includes(DFC_ID_EMPRESA_REFRIGERACAO) ||
@@ -546,9 +545,8 @@ export default function DrePage() {
     periodos,
   ]);
 
-  const idEmpresaSaidaNomus = aplicadoIdEmpresas.includes(DFC_ID_EMPRESA_ACO)
-    ? DFC_ID_EMPRESA_ACO
-    : aplicadoIdEmpresas[0] ?? DFC_ID_EMPRESA_ACO;
+  // Detalhe Nomus de Aço/indireto: sempre empresa 1. Direto Móveis sobrescreve no modal.
+  const idEmpresaSaidaNomus = DFC_ID_EMPRESA_ACO;
 
   const receitaNomusAtiva =
     receitaCarregada &&
