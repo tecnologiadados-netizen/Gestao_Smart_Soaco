@@ -94,6 +94,14 @@ const SECOES: SecaoAjuda[] = [
       'Leia o % Em dia junto com a sequência: priorizar só por valor sem olhar prazo costuma empurrar atrasados. O semáforo financeiro não substitui o de materiais.',
   },
   {
+    id: 'filtro-pedido',
+    titulo: 'Filtro de pedido de venda',
+    oQueE:
+      'Ao lado de Limpar filtros, a busca de pedido de venda encontra a carrada que contém o PD no sequenciamento aberto.',
+    comoLe:
+      'O campo mostra Todos até você escolher um pedido. Digite ao menos 2 caracteres (o % funciona como curinga) e selecione o PD na lista — cada opção traz cliente e emissão. Na grade aberta, só ficam as carradas que têm esse pedido e o rodapé soma apenas essas linhas; os filtros e a ordem das colunas continuam valendo. Limpar filtros/ordem, ou o × do campo, volta a mostrar todas as carradas. No histórico, o mesmo campo fica ao lado de Consultar e a lista passa a mostrar só os snapshots que contêm o pedido. A busca do histórico percorre os snapshots gravados; dentro de um sequenciamento, a lista é a dos pedidos daquela consulta, rascunho ou conclusão.',
+  },
+  {
     id: 'colunas',
     titulo: 'Colunas e largura da grade',
     oQueE:

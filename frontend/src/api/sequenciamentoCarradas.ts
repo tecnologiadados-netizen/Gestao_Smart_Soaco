@@ -155,13 +155,40 @@ export async function consultarSequenciamentoAoVivo(): Promise<{
   return { data: body };
 }
 
-export async function listarSequenciamentoSnapshots(limit = 100): Promise<{
+export type PedidoSnapshotBusca = {
+  nome: string;
+  cliente: string;
+  emissao: string;
+};
+
+export async function buscarPedidosSnapshotsSequenciamento(
+  q: string
+): Promise<{ data: PedidoSnapshotBusca[]; error?: string }> {
+  const qs = new URLSearchParams({ q });
+  const res = await apiFetch(`/api/pedidos/sequenciamento-carradas/snapshots/pedidos?${qs}`);
+  const text = await res.text();
+  let body: { data?: PedidoSnapshotBusca[]; error?: string } = {};
+  if (text) {
+    try {
+      body = JSON.parse(text) as typeof body;
+    } catch {
+      body = { error: text || res.statusText };
+    }
+  }
+  if (!res.ok) return { data: [], error: body.error ?? res.statusText };
+  return { data: Array.isArray(body.data) ? body.data : [] };
+}
+
+export async function listarSequenciamentoSnapshots(
+  limit = 100,
+  pedido?: string
+): Promise<{
   data: SequenciamentoSnapshotListItem[];
   error?: string;
 }> {
-  const res = await apiFetch(
-    `/api/pedidos/sequenciamento-carradas/snapshots?limit=${encodeURIComponent(String(limit))}`
-  );
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (pedido?.trim()) qs.set('pedido', pedido.trim());
+  const res = await apiFetch(`/api/pedidos/sequenciamento-carradas/snapshots?${qs}`);
   const text = await res.text();
   let body: { data?: SequenciamentoSnapshotListItem[]; error?: string } = {};
   if (text) {
