@@ -15,6 +15,8 @@ import {
   queryImpressaoPreEntradas,
 } from '../data/gestaoEntradasPreEntradaRepository.js';
 import { queryGestaoEntradasDestinadas } from '../data/gestaoEntradasDestinadasRepository.js';
+import { queryPedidosMencionadosDestinadas } from '../data/gestaoEntradasPedidosMencionados.js';
+import { querySugestaoVinculoDestinadas } from '../data/gestaoEntradasSugestaoVinculo.js';
 import { erroPeriodoDestinadas } from '../data/gestaoEntradasDestinadas.js';
 import type { RecorteConferenciaFisica } from '../data/gestaoEntradasConferenciaFisica.js';
 import type { MundoCompradorGestao } from '../data/gestaoEntradasComprador.js';
@@ -240,6 +242,46 @@ export async function getGestaoEntradasDestinadas(req: Request, res: Response): 
   const { data, erro } = await queryGestaoEntradasDestinadas({ dataInicio, dataFim });
   if (erro || !data) {
     res.status(503).json({ error: erro ?? 'Falha ao listar as notas destinadas.', erro });
+    return;
+  }
+  res.json(data);
+}
+
+export async function getPedidosMencionadosDestinadas(req: Request, res: Response): Promise<void> {
+  const dataInicio = parseYmd(req.query.dataInicio);
+  const dataFim = parseYmd(req.query.dataFim);
+  if (!dataInicio || !dataFim) {
+    res.status(400).json({ error: 'Informe dataInicio e dataFim (YYYY-MM-DD).' });
+    return;
+  }
+  const erroPeriodo = erroPeriodoDestinadas(dataInicio, dataFim);
+  if (erroPeriodo) {
+    res.status(400).json({ error: erroPeriodo });
+    return;
+  }
+  const { data, erro } = await queryPedidosMencionadosDestinadas({ dataInicio, dataFim });
+  if (erro || !data) {
+    res.status(503).json({ error: erro ?? 'Falha ao listar os pedidos mencionados.', erro });
+    return;
+  }
+  res.json(data);
+}
+
+export async function getSugestaoVinculoDestinadas(req: Request, res: Response): Promise<void> {
+  const dataInicio = parseYmd(req.query.dataInicio);
+  const dataFim = parseYmd(req.query.dataFim);
+  if (!dataInicio || !dataFim) {
+    res.status(400).json({ error: 'Informe dataInicio e dataFim (YYYY-MM-DD).' });
+    return;
+  }
+  const erroPeriodo = erroPeriodoDestinadas(dataInicio, dataFim);
+  if (erroPeriodo) {
+    res.status(400).json({ error: erroPeriodo });
+    return;
+  }
+  const { data, erro } = await querySugestaoVinculoDestinadas({ dataInicio, dataFim });
+  if (erro || !data) {
+    res.status(503).json({ error: erro ?? 'Falha ao sugerir os pedidos.', erro });
     return;
   }
   res.json(data);

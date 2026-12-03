@@ -9,14 +9,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { LinhaDestinada, ResumoOtimizaPeriodo } from '../../api/gestaoEntradas';
+import type {
+  ChamadoDivergenciaPeriodo,
+  LinhaDestinada,
+  ResumoOtimizaPeriodo,
+} from '../../api/gestaoEntradas';
 import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
 import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalhoBtn';
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 
 const COR_ANDAMENTO = '#FBBF24';
-const COR_CONCLUIDO = '#34D399';
+const COR_CONCLUIDO = 'rgba(52, 211, 153, 0.7)';
 const COR_CANCELADO = '#94A3B8';
 const COR_SEM_STATUS = '#A78BFA';
 
@@ -157,6 +161,44 @@ function campoDoGrafico(campo: string): string {
 function camposDoChamadoParaBarra(chamado: ChamadoLinha): string[] {
   const campos = [...new Set((chamado.trilha?.campos ?? []).map(campoDoGrafico))];
   return campos.length > 0 ? campos : ['nao_descrito'];
+}
+
+/** Um chamado entra em um campo só, para a soma das barras fechar com o card. */
+function campoUnicoDoChamado(chamado: ChamadoLinha | undefined): string {
+  const campos = (chamado ? camposDoChamadoParaBarra(chamado) : ['nao_descrito']).filter(
+    (campo) => campo !== 'nao_descrito'
+  );
+  if (campos.length === 0) return 'nao_descrito';
+  const ordem = (campo: string) => {
+    const indice = ORDEM.indexOf(campo);
+    return indice === -1 ? ORDEM.length : indice;
+  };
+  return [...campos].sort((a, b) => ordem(a) - ordem(b))[0];
+}
+
+function statusDaBarra(
+  oficial: ChamadoDivergenciaPeriodo,
+  abertos: Set<number> | null
+): StatusCampo {
+  const aberto = abertos
+    ? abertos.has(oficial.numero)
+    : oficial.aberto || oficial.status === 'in_progress';
+  if (aberto) return 'emAndamento';
+  if (oficial.status === 'completed') return 'concluidos';
+  if (oficial.status === 'cancelled') return 'cancelados';
+  return 'semStatus';
+}
+
+function detalhesPorNumero(linhas: LinhaDestinada[]): Map<number, ChamadoLinha> {
+  const porNumero = new Map<number, { orfa: boolean; chamado: ChamadoLinha }>();
+  for (const linha of linhas) {
+    for (const chamado of linha.chamados) {
+      const atual = porNumero.get(chamado.numero);
+      const orfa = linha.idDestinada < 0;
+      if (!atual || (atual.orfa && !orfa)) porNumero.set(chamado.numero, { orfa, chamado });
+    }
+  }
+  return new Map([...porNumero].map(([numero, item]) => [numero, item.chamado]));
 }
 
 function chamadoPertenceAoCampo(chamado: ChamadoLinha, campo: string): boolean {
@@ -361,6 +403,74 @@ function renderCelulaLista(item: ItemLista, coluna: ColunaLista['id']) {
   return '—';
 }
 
+function linhaSemNfDestinada(numero: number): LinhaDestinada {
+  return {
+    idDestinada: -numero,
+    numero: '—',
+    serie: null,
+    nomeFornecedor: 'Chamado sem NF destinada no período',
+    dataEmissao: null,
+    valor: null,
+    statusNomus: null,
+    manifestacao: null,
+    finalidade: null,
+    idEmpresa: null,
+    nomeEmpresa: null,
+    idDocumento: null,
+    numeroDocumento: null,
+    idTipoMovimentacao: null,
+    nomeTipo: null,
+    dataEntrada: null,
+    pedidos: [],
+    conferencia: 'sem_documento',
+    conferidoPor: null,
+    fisica: 'sem_registro',
+    chamados: [],
+    situacao: 'aguardando_confirmacao',
+    etapa: 'sem_documento',
+    preEntradaCriada: false,
+    materialPreEntrada: null,
+  };
+}
+
+function itensDosChamadosOficiais(
+  chamados: ChamadoDivergenciaPeriodo[],
+  linhas: LinhaDestinada[]
+): ItemLista[] {
+  const porNumero = new Map<number, { linha: LinhaDestinada; chamado: ChamadoLinha }>();
+  for (const linha of linhas) {
+    for (const chamado of linha.chamados) {
+      const atual = porNumero.get(chamado.numero);
+      if (!atual || (atual.linha.idDestinada < 0 && linha.idDestinada > 0)) {
+        porNumero.set(chamado.numero, { linha, chamado });
+      }
+    }
+  }
+  return chamados.map((oficial) => {
+    const achado = porNumero.get(oficial.numero);
+    const chamado: ChamadoLinha = {
+      ...(achado?.chamado ?? {
+        numero: oficial.numero,
+        processo: null,
+        trilha: {
+          tipo: 'Divergência de PC x NF',
+          caminho: oficial.etapa ? [oficial.etapa] : [],
+          observacao: null,
+          tratativa: null,
+          resolvida: null,
+          campos: [],
+          divergencia: true,
+        },
+      }),
+      status: oficial.status,
+      responsavel: oficial.responsavel,
+      etapa: oficial.etapa,
+      atrasoDias: oficial.atrasoDias,
+    };
+    return { linha: achado?.linha ?? linhaSemNfDestinada(oficial.numero), chamados: [chamado] };
+  });
+}
+
 function linhaDoClique<T extends { chave?: string; campo?: string; label?: string }>(row: unknown): T {
   if (!row || typeof row !== 'object') return {} as T;
   const obj = row as T & { payload?: T };
@@ -372,11 +482,13 @@ function ListaNotas({
   lista,
   onClose,
   numerosAbertos = null,
+  chamadosOficiais = null,
 }: {
   linhas: LinhaDestinada[];
   lista: ListaAberta;
   onClose: () => void;
   numerosAbertos?: Set<number> | null;
+  chamadosOficiais?: ChamadoDivergenciaPeriodo[] | null;
 }) {
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -392,6 +504,13 @@ function ListaNotas({
         .filter((linha) => linha.idDestinada > 0)
         .filter((linha) => chamadosDeDivergencia(linha).length === 0)
         .map((linha) => ({ linha, chamados: chamadosDeReconhecimento(linha) }));
+    }
+    if ((lista.tipo === 'com' || lista.tipo === 'andamento') && chamadosOficiais) {
+      const fonte =
+        lista.tipo === 'andamento'
+          ? chamadosOficiais.filter((chamado) => chamado.aberto)
+          : chamadosOficiais;
+      return itensDosChamadosOficiais(fonte, linhas);
     }
     const com = linhas
       .map((linha) => ({ linha, chamados: chamadosDeDivergencia(linha) }))
@@ -419,6 +538,15 @@ function ListaNotas({
         (a, b) => (a.chamados[0]?.numero ?? 0) - (b.chamados[0]?.numero ?? 0)
       );
     }
+    if (lista.tipo === 'campo' && chamadosOficiais) {
+      const detalhes = detalhesPorNumero(linhas);
+      const fonte = chamadosOficiais.filter(
+        (oficial) =>
+          campoUnicoDoChamado(detalhes.get(oficial.numero)) === lista.campo &&
+          statusDaBarra(oficial, numerosAbertos) === lista.status
+      );
+      return itensDosChamadosOficiais(fonte, linhas);
+    }
     if (lista.tipo === 'campo') {
       return com
         .map((item) => ({
@@ -436,8 +564,11 @@ function ListaNotas({
         .filter((item) => item.chamados.length > 0);
     }
     return com;
-  }, [linhas, lista, numerosAbertos]);
+  }, [linhas, lista, numerosAbertos, chamadosOficiais]);
 
+  const listaDeChamados =
+    lista.tipo === 'andamento' ||
+    ((lista.tipo === 'com' || lista.tipo === 'campo') && chamadosOficiais != null);
   const colunas = useMemo<ColunaLista[]>(
     () =>
       lista.tipo === 'sem'
@@ -456,7 +587,7 @@ function ListaNotas({
               { id: 'chamado', label: 'Chamados' },
               { id: 'double_check', label: 'Double Check' },
             ]
-          : lista.tipo === 'andamento'
+          : listaDeChamados
             ? [
                 { id: 'chamado', label: 'Chamado' },
                 { id: 'etapa', label: 'Etapa' },
@@ -474,7 +605,7 @@ function ListaNotas({
             { id: 'campo', label: 'Divergência' },
             { id: 'double_check', label: 'Double Check' },
           ],
-    [lista.tipo]
+    [lista.tipo, listaDeChamados]
   );
   const getCellText = useCallback(
     (item: ItemLista, coluna: string) => textoCelulaLista(item, coluna as ColunaLista['id']),
@@ -508,7 +639,7 @@ function ListaNotas({
               {lista.titulo}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              {lista.tipo === 'andamento'
+              {listaDeChamados
                 ? `${exibidos.length} ${exibidos.length === 1 ? 'chamado' : 'chamados'}${
                     exibidos.length !== itens.length ? ` de ${itens.length}` : ''
                   }`
@@ -570,14 +701,16 @@ function ListaNotas({
               {exibidos.length === 0 ? (
                 <tr>
                   <td colSpan={colunas.length} className="px-3 py-8 text-center text-slate-500">
-                    Nenhuma nota com os filtros da grade.
+                    {listaDeChamados
+                      ? 'Nenhum chamado com os filtros da grade.'
+                      : 'Nenhuma nota com os filtros da grade.'}
                   </td>
                 </tr>
               ) : (
                 exibidos.map((item, indice) => (
                   <tr
                     key={
-                      lista.tipo === 'andamento'
+                      listaDeChamados
                         ? `ch-${item.chamados[0]?.numero ?? item.linha.idDestinada}`
                         : item.linha.idDestinada
                     }
@@ -667,17 +800,27 @@ export default function GestaoEntradasDivergenciaDestinadas({
       porCampo.set(campo, criado);
       return criado;
     };
-    for (const item of com) {
-      for (const chamado of item.chamados) {
-        for (const campo of camposDoChamadoParaBarra(chamado)) {
-          const bucket = garantir(campo);
-          const abertoOficial = abertosOficiais
-            ? abertosOficiais.has(chamado.numero)
-            : chamado.status === 'in_progress';
-          if (abertoOficial) bucket.emAndamento.add(chamado.numero);
-          else if (chamado.status === 'completed') bucket.concluidos.add(chamado.numero);
-          else if (chamado.status === 'cancelled') bucket.cancelados.add(chamado.numero);
-          else if (!abertosOficiais && chamado.status == null) bucket.semStatus.add(chamado.numero);
+    const usaOficiais = Array.isArray(otimizaPeriodo?.chamadosDivergencia);
+    const chamadosOficiais = usaOficiais ? otimizaPeriodo?.chamadosDivergencia ?? [] : null;
+    if (chamadosOficiais) {
+      const detalhes = detalhesPorNumero(linhas);
+      for (const oficial of chamadosOficiais) {
+        const bucket = garantir(campoUnicoDoChamado(detalhes.get(oficial.numero)));
+        bucket[statusDaBarra(oficial, abertosOficiais)].add(oficial.numero);
+      }
+    } else {
+      for (const item of com) {
+        for (const chamado of item.chamados) {
+          for (const campo of camposDoChamadoParaBarra(chamado)) {
+            const bucket = garantir(campo);
+            const abertoOficial = abertosOficiais
+              ? abertosOficiais.has(chamado.numero)
+              : chamado.status === 'in_progress';
+            if (abertoOficial) bucket.emAndamento.add(chamado.numero);
+            else if (chamado.status === 'completed') bucket.concluidos.add(chamado.numero);
+            else if (chamado.status === 'cancelled') bucket.cancelados.add(chamado.numero);
+            else if (!abertosOficiais && chamado.status == null) bucket.semStatus.add(chamado.numero);
+          }
         }
       }
     }
@@ -697,36 +840,27 @@ export default function GestaoEntradasDivergenciaDestinadas({
           notas: emAndamento + concluidos + cancelados + semStatus,
         };
       })
-      .sort((a, b) => b.notas - a.notas || ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo));
-    const emAndamento =
-      typeof otimizaPeriodo?.divergenciaAbertos === 'number'
+      .sort(
+        (a, b) =>
+          b.emAndamento - a.emAndamento ||
+          b.notas - a.notas ||
+          ORDEM.indexOf(a.campo) - ORDEM.indexOf(b.campo)
+      );
+    const emAndamento = usaOficiais
+      ? (otimizaPeriodo?.divergenciaAbertos ??
+        (chamadosOficiais ?? []).filter((chamado) => chamado.aberto).length)
+      : typeof otimizaPeriodo?.divergenciaAbertos === 'number'
         ? otimizaPeriodo.divergenciaAbertos
         : quantidadeChamados(
             com.flatMap((item) => item.chamados.filter((chamado) => chamado.status === 'in_progress'))
           );
-    const nfsEmAndamento = comNotas.filter((item) =>
-      item.chamados.some((chamado) =>
-        abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
-      )
-    ).length;
-    const orfasEmAndamento = new Set(
-      com
-        .filter((item) => item.linha.idDestinada < 0)
-        .flatMap((item) => item.chamados)
-        .filter((chamado) =>
-          abertosOficiais ? abertosOficiais.has(chamado.numero) : chamado.status === 'in_progress'
-        )
-        .map((chamado) => chamado.numero)
-    ).size;
-    const somaBarrasAndamento = campos.reduce((total, campo) => total + campo.emAndamento, 0);
+    const somaBarras = campos.reduce((total, campo) => total + campo.notas, 0);
     return {
       total: notasReais.length,
-      com: comNotas.length,
+      com: usaOficiais ? (otimizaPeriodo?.divergenciaTotal ?? chamadosOficiais?.length ?? 0) : comNotas.length,
       sem: notasReais.length - comNotas.length,
       emAndamento,
-      nfsEmAndamento,
-      orfasEmAndamento,
-      somaBarrasAndamento,
+      somaBarras,
       mediaChamados:
         comNotas.length > 0
           ? comNotas.reduce((total, item) => total + quantidadeChamados(item.chamados), 0) /
@@ -734,6 +868,10 @@ export default function GestaoEntradasDivergenciaDestinadas({
           : 0,
       campos,
       abertosOficiais,
+      chamadosOficiais,
+      listaCompleta: !usaOficiais || otimizaPeriodo?.divergenciaListaCompleta !== false,
+      saldoAtraso: otimizaPeriodo?.atrasados ?? null,
+      abertosTotal: otimizaPeriodo?.abertos ?? null,
     };
   }, [linhas, otimizaPeriodo]);
 
@@ -743,49 +881,10 @@ export default function GestaoEntradasDivergenciaDestinadas({
     <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))]">
       <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Divergência nas notas destinadas</h2>
       <p className="mt-0.5 max-w-4xl text-xs text-slate-500">
-        Notas destinadas usam a emissão no Nomus. Em andamento vem do Otimiza (list-requests): divergências
-        ainda abertas desde o início do período, mesmo sem NF destinada neste recorte. Reconhecimento não
-        entra neste card nem nas barras de campo.
+        Notas destinadas e sem divergência seguem pela emissão no Nomus. Com divergência reúne os chamados
+        do Otimiza de divergência de PC × NF no período. Em andamento são os desse tipo que ainda estão
+        abertos. A legenda mostra o saldo em atraso e os abertos no total do Otimiza.
       </p>
-      {otimizaPeriodo ? (
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Abertos (Otimiza)</span>
-            <span className="mt-1 block text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
-              {otimizaPeriodo.abertos.toLocaleString('pt-BR')}
-            </span>
-            <span className="mt-0.5 block text-[11px] text-slate-500">
-              Divergência {otimizaPeriodo.divergenciaAbertos} · Reconhecimento{' '}
-              {otimizaPeriodo.reconhecimentoAbertos}
-            </span>
-          </div>
-          <div className="rounded-xl border border-rose-300/60 bg-rose-50/70 px-3 py-2 dark:border-rose-500/25 dark:bg-rose-500/[0.06]">
-            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-700 dark:text-rose-300">
-              Atrasados
-            </span>
-            <span className="mt-1 block text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-300">
-              {otimizaPeriodo.atrasados.toLocaleString('pt-BR')}
-            </span>
-            <span className="mt-0.5 block text-[11px] text-slate-500">Mesmo ranking do Otimiza</span>
-          </div>
-          <div className="col-span-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-              Ranking atrasados
-            </span>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-700 dark:text-slate-200">
-              {otimizaPeriodo.rankingAtrasados.length === 0 ? (
-                <span className="text-slate-500">Nenhum atrasado no período.</span>
-              ) : (
-                otimizaPeriodo.rankingAtrasados.map((item) => (
-                  <span key={item.responsavel} className="tabular-nums">
-                    <span className="font-medium">{item.responsavel}</span> {item.qtde}
-                  </span>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_0.8fr]">
         <div className="grid min-h-[108px] grid-cols-2 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-white/10 dark:bg-white/[0.03]">
           <div className="px-3 py-2.5 text-left">
@@ -807,29 +906,31 @@ export default function GestaoEntradasDivergenciaDestinadas({
           <button
             type="button"
             className="px-3 py-2.5 text-left transition hover:bg-amber-50 dark:hover:bg-amber-500/[0.1]"
-            onClick={() => setLista({ tipo: 'com', titulo: 'Notas com chamado de divergência' })}
+            onClick={() => setLista({ tipo: 'com', titulo: 'Chamados de divergência PC × NF' })}
           >
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Com divergência</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.com}</span>
-            <span className="mt-0.5 block text-xs text-slate-500">NFs do Nomus com PC × NF</span>
+            <span className="mt-0.5 block text-xs text-slate-500">
+              {resumo.chamadosOficiais
+                ? resumo.listaCompleta
+                  ? 'Chamados de divergência PC × NF'
+                  : 'Lista do período incompleta — só os abertos confirmados'
+                : 'NFs do Nomus com PC × NF'}
+            </span>
           </button>
           <button
             type="button"
             className="border-l border-amber-300/70 px-3 py-2.5 text-left transition hover:bg-amber-50 dark:border-amber-500/25 dark:hover:bg-amber-500/[0.1]"
             onClick={() =>
-              setLista({ tipo: 'andamento', titulo: 'Chamados de divergência em andamento (Otimiza)' })
+              setLista({ tipo: 'andamento', titulo: 'Chamados de divergência PC × NF em andamento' })
             }
           >
             <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Em andamento</span>
             <span className="mt-1 block text-2xl font-semibold tabular-nums text-amber-500">{resumo.emAndamento}</span>
             <span className="mt-0.5 block text-xs text-slate-500">
-              Divergência aberta no Otimiza
-              {resumo.nfsEmAndamento > 0
-                ? ` · ${resumo.nfsEmAndamento} ${resumo.nfsEmAndamento === 1 ? 'NF' : 'NFs'}`
-                : ''}
-              {resumo.orfasEmAndamento > 0
-                ? ` · ${resumo.orfasEmAndamento} sem NF no período`
-                : ''}
+              {resumo.saldoAtraso != null && resumo.abertosTotal != null
+                ? `Saldo em atraso: ${resumo.saldoAtraso.toLocaleString('pt-BR')} · Abertos no total: ${resumo.abertosTotal.toLocaleString('pt-BR')}`
+                : 'Divergência PC × NF ainda aberta'}
             </span>
           </button>
         </div>
@@ -903,12 +1004,10 @@ export default function GestaoEntradasDivergenciaDestinadas({
           </div>
           {resumo.campos.length > 0 ? (
             <p className="mt-1.5 text-[11px] text-slate-500">
-              Soma Em andamento nas barras: {resumo.somaBarrasAndamento.toLocaleString('pt-BR')}
-              {resumo.somaBarrasAndamento === resumo.emAndamento
-                ? ' (fecha com o card).'
-                : resumo.somaBarrasAndamento > resumo.emAndamento
-                  ? ` (maior que o card ${resumo.emAndamento.toLocaleString('pt-BR')}: o mesmo chamado apontou mais de um campo).`
-                  : ` (menor que o card ${resumo.emAndamento.toLocaleString('pt-BR')}).`}
+              Soma das barras: {resumo.somaBarras.toLocaleString('pt-BR')}
+              {resumo.somaBarras === resumo.com
+                ? ' (fecha com o card Com divergência).'
+                : ` (o card Com divergência está em ${resumo.com.toLocaleString('pt-BR')}).`}
             </p>
           ) : null}
         </div>
@@ -923,6 +1022,7 @@ export default function GestaoEntradasDivergenciaDestinadas({
           linhas={linhas}
           lista={lista}
           numerosAbertos={resumo.abertosOficiais}
+          chamadosOficiais={resumo.chamadosOficiais}
           onClose={() => setLista(null)}
         />
       ) : null}

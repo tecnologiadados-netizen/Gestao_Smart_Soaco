@@ -12,6 +12,7 @@ import {
 } from '../../api/gestaoEntradas';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
 import FiltroRelatorioPendenciasModal from './FiltroRelatorioPendenciasModal';
+import PedidosMencionadosDestinadasModal from './PedidosMencionadosDestinadasModal';
 import {
   imprimirPendenciasDestinadas,
   opcoesMotivoRelatorio,
@@ -395,6 +396,7 @@ export default function GestaoEntradasDestinadasPanel() {
   const [loading, setLoading] = useState(true);
   const [imprimindo, setImprimindo] = useState(false);
   const [filtroRelatorioAberto, setFiltroRelatorioAberto] = useState(false);
+  const [pedidosMencionadosAberto, setPedidosMencionadosAberto] = useState(false);
   const [opcoesRelatorio, setOpcoesRelatorio] = useState<OpcaoMotivoRelatorio[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoImpressao, setAvisoImpressao] = useState<string | null>(null);
@@ -615,6 +617,14 @@ export default function GestaoEntradasDestinadasPanel() {
           onClick={abrirImpressao}
         >
           {imprimindo ? 'Imprimindo…' : 'Imprimir relatório'}
+        </button>
+        <button
+          type="button"
+          className={btnSecondary}
+          disabled={loading}
+          onClick={() => setPedidosMencionadosAberto(true)}
+        >
+          Pedidos mencionados em destinadas
         </button>
         <div className="min-w-[16rem] flex-1">
           <label className={labelClass} htmlFor="ge-dest-busca">
@@ -844,6 +854,12 @@ export default function GestaoEntradasDestinadasPanel() {
           if (!imprimindo) setFiltroRelatorioAberto(false);
         }}
         onImprimir={(motivos) => void imprimirRelatorio(motivos)}
+      />
+      <PedidosMencionadosDestinadasModal
+        aberto={pedidosMencionadosAberto}
+        dataInicio={dataInicio}
+        dataFim={dataFim}
+        onClose={() => setPedidosMencionadosAberto(false)}
       />
     </div>
   );

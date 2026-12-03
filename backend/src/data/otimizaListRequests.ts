@@ -1,6 +1,6 @@
 /**
  * Listagem de solicitações do Otimiza por período (list-requests).
- * Fonte do ranking de atrasados e do universo completo — não só NFs do Nomus.
+ * Fonte dos abertos, do saldo em atraso e das divergências de PC × NF — não só NFs do Nomus.
  */
 
 import { numeroSolicitacaoOtimizaValido } from './doubleCheckInOtimiza.js';
@@ -129,6 +129,63 @@ export function requestTypeEhReconhecimento(tipo: string | null | undefined): bo
     .replace(/\p{M}/gu, '')
     .toLowerCase();
   return n.includes('reconhec');
+}
+
+/** Texto enviado ao list-requests para o tipo de divergência de pedido × nota. */
+export const REQUEST_TYPE_DIVERGENCIA_PC_NF = 'Divergência de PC x NF';
+
+export type ChamadoDivergenciaPeriodo = {
+  numero: number;
+  status: SolicitacaoOtimizaLista['status'];
+  responsavel: string | null;
+  etapa: string | null;
+  atrasoDias: number | null;
+  aberto: boolean;
+};
+
+export function solicitacaoEstaAberta(item: {
+  isOpen: boolean;
+  status: SolicitacaoOtimizaLista['status'];
+}): boolean {
+  return item.isOpen || item.status === 'in_progress';
+}
+
+/**
+ * Chamados de divergência PC × NF, qualquer status.
+ * Aberto = ainda em andamento. Atrasado = aberto e com dias além do prazo.
+ */
+export function resumirDivergenciaPcNf(lista: SolicitacaoOtimizaLista[]): {
+  total: number;
+  abertos: number;
+  atrasados: number;
+  numeros: number[];
+  numerosAbertos: number[];
+  chamados: ChamadoDivergenciaPeriodo[];
+} {
+  const porNumero = new Map<number, SolicitacaoOtimizaLista>();
+  for (const item of lista) {
+    if (!requestTypeEhDivergencia(item.requestType)) continue;
+    porNumero.set(item.numero, item);
+  }
+  const chamados = [...porNumero.values()]
+    .map((item) => ({
+      numero: item.numero,
+      status: item.status,
+      responsavel: item.currentResponsible,
+      etapa: item.currentStage,
+      atrasoDias: item.overdueDays,
+      aberto: solicitacaoEstaAberta(item),
+    }))
+    .sort((a, b) => a.numero - b.numero);
+  const abertosLista = chamados.filter((chamado) => chamado.aberto);
+  return {
+    total: chamados.length,
+    abertos: abertosLista.length,
+    atrasados: abertosLista.filter((chamado) => (chamado.atrasoDias ?? 0) > 0).length,
+    numeros: chamados.map((chamado) => chamado.numero),
+    numerosAbertos: abertosLista.map((chamado) => chamado.numero),
+    chamados,
+  };
 }
 
 function diasEntreYmd(inicio: string, fim: string): number {
