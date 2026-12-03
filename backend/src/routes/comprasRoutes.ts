@@ -13,6 +13,8 @@ import {
   getConferenciaFisicaPainel,
   getGestaoEntradasComprador,
   getGestaoEntradasDestinadas,
+  getPedidosMencionadosDestinadas,
+  getSugestaoVinculoDestinadas,
   getGestaoEntradasDia,
   getGestaoEntradasPainel,
   getGestaoEntradasPreEntradas,
@@ -667,6 +669,16 @@ router.get(
   '/gestao-entradas/destinadas',
   requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
   async503(getGestaoEntradasDestinadas)
+);
+router.get(
+  '/gestao-entradas/destinadas/pedidos-mencionados',
+  requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
+  async503(getPedidosMencionadosDestinadas)
+);
+router.get(
+  '/gestao-entradas/destinadas/sugestao-vinculo',
+  requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
+  async503(getSugestaoVinculoDestinadas)
 );
 router.get(
   '/gestao-entradas/pre-entradas/impressao',

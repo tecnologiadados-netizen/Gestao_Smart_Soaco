@@ -40,8 +40,10 @@ import {
 } from './otimizaCamposDivergencia.js';
 import {
   listarSolicitacoesOtimiza,
+  REQUEST_TYPE_DIVERGENCIA_PC_NF,
   requestTypeEhDivergencia,
   requestTypeEhReconhecimento,
+  resumirDivergenciaPcNf,
   type SolicitacaoOtimizaLista,
 } from './otimizaListRequests.js';
 import {
@@ -224,6 +226,9 @@ function montarResumoOtimizaPeriodo(lista: SolicitacaoOtimizaLista[]): ResumoOti
       .sort((a, b) => b.qtde - a.qtde || a.responsavel.localeCompare(b.responsavel, 'pt-BR')),
     numerosDivergenciaAbertos: [...new Set(numerosDivergenciaAbertos)].sort((a, b) => a - b),
     numerosDivergenciaPeriodo: [...new Set(numerosDivergenciaPeriodo)].sort((a, b) => a - b),
+    divergenciaTotal: 0,
+    divergenciaListaCompleta: false,
+    chamadosDivergencia: [],
   };
 }
 
@@ -612,31 +617,83 @@ export async function queryGestaoEntradasDestinadas(params: {
   const linhas: LinhaDestinada[] = montadas.map((item) => item.linha);
 
   /**
-   * Universo oficial de Em andamento: só abertos no Otimiza desde dataInicio
-   * (sem openedTo — mesmo critério do ranking). Lista leve (~30), evita 429/timeout
-   * do dump completo do período.
+   * Abertos (qualquer tipo) desde dataInicio: saldo em atraso e quantidade aberta no total.
+   * A lista completa de divergência PC × NF usa o intervalo do filtro, em qualquer status.
+   * O filtro de tipo evita o dump de todas as solicitações do período.
    */
   let otimizaPeriodo: ResumoOtimizaPeriodo | null = null;
   let listaAbertos: SolicitacaoOtimizaLista[] = [];
+  let listaDivergencia: SolicitacaoOtimizaLista[] | null = null;
+  let falhaAbertos = false;
   try {
     listaAbertos = await listarSolicitacoesOtimiza({
       openedFrom: params.dataInicio,
       onlyOpen: true,
       onlyOverdue: false,
     });
-    otimizaPeriodo = montarResumoOtimizaPeriodo(listaAbertos);
+  } catch (err) {
+    falhaAbertos = true;
+    if (!otimizaIndisponivel) {
+      otimizaIndisponivel = true;
+      otimizaAviso = avisoConsultaOtimizaDestinadas(err);
+    }
+    console.error(
+      '[gestaoEntradasDestinadas] list-requests abertos:',
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+  try {
+    listaDivergencia = await listarSolicitacoesOtimiza({
+      openedFrom: params.dataInicio,
+      openedTo: params.dataFim,
+      onlyOpen: false,
+      requestType: REQUEST_TYPE_DIVERGENCIA_PC_NF,
+    });
   } catch (err) {
     if (!otimizaIndisponivel) {
       otimizaIndisponivel = true;
       otimizaAviso = avisoConsultaOtimizaDestinadas(err);
     }
     console.error(
-      '[gestaoEntradasDestinadas] list-requests:',
+      '[gestaoEntradasDestinadas] list-requests divergência:',
       err instanceof Error ? err.message : String(err)
     );
   }
 
-  const porLista = new Map(listaAbertos.map((item) => [item.numero, item]));
+  if (!falhaAbertos || listaDivergencia) {
+    const base = montarResumoOtimizaPeriodo(listaAbertos);
+    const abertosNoRecorte = listaAbertos.filter((item) => {
+      const dia = item.openedAt?.slice(0, 10) ?? '';
+      return (
+        requestTypeEhDivergencia(item.requestType) &&
+        dia >= params.dataInicio &&
+        dia <= params.dataFim
+      );
+    });
+    const doPeriodo = listaDivergencia ? resumirDivergenciaPcNf(listaDivergencia) : null;
+    const filtroTipoFalhou = doPeriodo != null && doPeriodo.total === 0 && abertosNoRecorte.length > 0;
+    const divergencia = !doPeriodo || filtroTipoFalhou
+      ? resumirDivergenciaPcNf(filtroTipoFalhou ? abertosNoRecorte : listaAbertos)
+      : resumirDivergenciaPcNf([...(listaDivergencia ?? []), ...abertosNoRecorte]);
+    otimizaPeriodo = {
+      ...base,
+      divergenciaTotal: divergencia.total,
+      divergenciaAbertos: divergencia.abertos,
+      divergenciaListaCompleta: doPeriodo != null && !filtroTipoFalhou,
+      numerosDivergenciaAbertos: divergencia.numerosAbertos,
+      numerosDivergenciaPeriodo: divergencia.numeros,
+      chamadosDivergencia: divergencia.chamados,
+    };
+    if (falhaAbertos) {
+      otimizaPeriodo.abertos = divergencia.abertos;
+      otimizaPeriodo.atrasados = divergencia.atrasados;
+    }
+  }
+
+  const porLista = new Map<number, SolicitacaoOtimizaLista>();
+  for (const item of [...(listaDivergencia ?? []), ...listaAbertos]) {
+    porLista.set(item.numero, item);
+  }
   const numerosNasLinhas = new Set<number>();
   for (const linha of linhas) {
     linha.chamados = linha.chamados.map((chamado) => {
@@ -646,9 +703,15 @@ export async function queryGestaoEntradasDestinadas(params: {
     });
   }
 
-  const orfaosDivergencia = listaAbertos.filter(
-    (item) => requestTypeEhDivergencia(item.requestType) && !numerosNasLinhas.has(item.numero)
-  );
+  const numerosEmAndamento = new Set(otimizaPeriodo?.numerosDivergenciaAbertos ?? []);
+  const vistosOrfa = new Set<number>();
+  const orfaosDivergencia: SolicitacaoOtimizaLista[] = [];
+  for (const item of [...(listaDivergencia ?? []), ...listaAbertos]) {
+    if (!numerosEmAndamento.has(item.numero) || numerosNasLinhas.has(item.numero)) continue;
+    if (vistosOrfa.has(item.numero)) continue;
+    vistosOrfa.add(item.numero);
+    orfaosDivergencia.push(item);
+  }
   const linhasOrfasDivergencia: LinhaDestinada[] = orfaosDivergencia.map((item) =>
     linhaOrfaOtimiza(chamadoDeLista(item))
   );

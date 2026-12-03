@@ -449,6 +449,15 @@ export type LinhaDestinada = {
   materialPreEntrada: 'disponivel' | 'indisponivel' | null;
 };
 
+export type ChamadoDivergenciaPeriodo = {
+  numero: number;
+  status: 'in_progress' | 'completed' | 'cancelled' | null;
+  responsavel: string | null;
+  etapa: string | null;
+  atrasoDias: number | null;
+  aberto: boolean;
+};
+
 export type ResumoOtimizaPeriodo = {
   abertos: number;
   atrasados: number;
@@ -457,6 +466,11 @@ export type ResumoOtimizaPeriodo = {
   rankingAtrasados: Array<{ responsavel: string; qtde: number }>;
   numerosDivergenciaAbertos: number[];
   numerosDivergenciaPeriodo: number[];
+  /** Chamados de divergência PC × NF no período, em qualquer status. */
+  divergenciaTotal?: number;
+  /** False quando a lista completa do tipo não veio e o total ficou só com os abertos. */
+  divergenciaListaCompleta?: boolean;
+  chamadosDivergencia?: ChamadoDivergenciaPeriodo[];
 };
 
 export type GradeDestinadas = {
@@ -468,6 +482,139 @@ export type GradeDestinadas = {
   linhas: LinhaDestinada[];
   linhasOrfasDivergencia?: LinhaDestinada[];
 };
+
+export type OrigemPedidoMencionado = 'xPed' | 'descricao' | 'item' | 'complemento' | 'fisco';
+
+export type LinhaPedidoMencionado = {
+  idDestinada: number;
+  numero: string;
+  serie: string | null;
+  nomeFornecedor: string | null;
+  dataEmissao: string | null;
+  valor: number | null;
+  pedido: string;
+  origens: OrigemPedidoMencionado[];
+  idPedido: number | null;
+  dataEmissaoPedido: string | null;
+  fornecedorPedido: string | null;
+  comprador: string | null;
+};
+
+export type GradePedidosMencionados = {
+  dataInicio: string;
+  dataFim: string;
+  notasSemDocumento: number;
+  notasComPedido: number;
+  linhas: LinhaPedidoMencionado[];
+};
+
+export async function fetchPedidosMencionadosDestinadas(params: {
+  dataInicio: string;
+  dataFim: string;
+}): Promise<{ data?: GradePedidosMencionados; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('dataInicio', params.dataInicio);
+  sp.set('dataFim', params.dataFim);
+  const res = await apiFetch(`/api/compras/gestao-entradas/destinadas/pedidos-mencionados?${sp}`);
+  const body = (await res.json().catch(() => ({}))) as GradePedidosMencionados & {
+    error?: string;
+    erro?: string;
+  };
+  if (!res.ok) return { erro: body.erro ?? body.error ?? res.statusText };
+  return { data: body };
+}
+
+export type StatusPedidoSugestao =
+  | 'liberado'
+  | 'aguardando_liberacao'
+  | 'atendido_parcialmente'
+  | 'atendido_totalmente'
+  | 'atendido_com_corte'
+  | 'cancelado';
+
+export type SinalBuscaPedido = 'cnpj' | 'codigo' | 'descricao' | 'mencionado';
+
+export type ItemComparadoSugestao = {
+  descricaoNota: string;
+  codigoNota: string | null;
+  unidadeNota: string | null;
+  qtdeNota: number;
+  unitarioNota: number;
+  totalNota: number;
+  descricaoPedido: string | null;
+  codigoPedido: string | null;
+  qtdePedido: number | null;
+  unitarioPedido: number | null;
+  totalPedido: number | null;
+  quantidadeIgual: boolean;
+  valorIgual: boolean;
+};
+
+export type SugestaoVinculoPedido = {
+  idPedido: number;
+  nome: string;
+  dataEmissao: string | null;
+  nomeFornecedor: string | null;
+  comprador: string | null;
+  cnpj: string | null;
+  valor: number | null;
+  qualidade: 'igual' | 'parecido';
+  confianca: 'firme' | 'duvida';
+  motivosDuvida: Array<'valor' | 'data'>;
+  status: StatusPedidoSugestao;
+  aguardandoLiberacao: boolean;
+  papel: 'sugerido' | 'tambem_igual';
+  desempate: boolean;
+  mencionado: boolean;
+  sinais: SinalBuscaPedido[];
+  itens: ItemComparadoSugestao[];
+};
+
+export type ItemNotaSugestao = {
+  codigo: string | null;
+  descricao: string;
+  unidade: string | null;
+  quantidade: number;
+  valorUnitario: number;
+  valorTotal: number;
+};
+
+export type LinhaSugestaoVinculo = {
+  idDestinada: number;
+  numero: string;
+  serie: string | null;
+  nomeFornecedor: string | null;
+  cnpj: string | null;
+  dataEmissao: string | null;
+  valor: number | null;
+  itens: ItemNotaSugestao[];
+  sugestoes: SugestaoVinculoPedido[];
+};
+
+export type GradeSugestaoVinculo = {
+  dataInicio: string;
+  dataFim: string;
+  notasDestinadas: number;
+  notasSemDocumento: number;
+  notasComSugestao: number;
+  linhas: LinhaSugestaoVinculo[];
+};
+
+export async function fetchSugestaoVinculoDestinadas(params: {
+  dataInicio: string;
+  dataFim: string;
+}): Promise<{ data?: GradeSugestaoVinculo; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('dataInicio', params.dataInicio);
+  sp.set('dataFim', params.dataFim);
+  const res = await apiFetch(`/api/compras/gestao-entradas/destinadas/sugestao-vinculo?${sp}`);
+  const body = (await res.json().catch(() => ({}))) as GradeSugestaoVinculo & {
+    error?: string;
+    erro?: string;
+  };
+  if (!res.ok) return { erro: body.erro ?? body.error ?? res.statusText };
+  return { data: body };
+}
 
 export async function fetchGestaoEntradasDestinadas(params: {
   dataInicio: string;

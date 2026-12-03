@@ -6,6 +6,7 @@
 
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
 import { palavraConsultavelNoOtimiza } from './otimizaLookupChamado.js';
+import type { ChamadoDivergenciaPeriodo } from './otimizaListRequests.js';
 import {
   ehTipoPreEntrada,
   materialPreEntradaDeTipo,
@@ -176,16 +177,30 @@ export function avisoConsultaOtimizaDestinadas(err: unknown): string {
 
 /** Universo do Otimiza no período (list-requests), independente do vínculo com NF do Nomus. */
 export type ResumoOtimizaPeriodo = {
+  /** Solicitações ainda abertas desde o início do período, de qualquer tipo. */
   abertos: number;
+  /** Dessas abertas, quantas seguem com atraso. */
   atrasados: number;
+  /** Divergência PC × NF ainda em andamento. */
   divergenciaAbertos: number;
   reconhecimentoAbertos: number;
   rankingAtrasados: Array<{ responsavel: string; qtde: number }>;
-  /** Números de divergência PC × NF ainda abertos no período. */
+  /** Números de divergência PC × NF ainda em andamento. */
   numerosDivergenciaAbertos: number[];
-  /** Todos os números de divergência PC × NF abertos no período (qualquer status). */
+  /** Números de divergência PC × NF do período, em qualquer status. */
   numerosDivergenciaPeriodo: number[];
+  /** Quantidade de chamados de divergência PC × NF no período, em qualquer status. */
+  divergenciaTotal: number;
+  /**
+   * False quando a lista completa do tipo não veio e o total ficou só com os abertos.
+   * Ausente em respostas antigas.
+   */
+  divergenciaListaCompleta?: boolean;
+  /** Um item por chamado de divergência PC × NF. A lista do card usa esta mesma relação. */
+  chamadosDivergencia: ChamadoDivergenciaPeriodo[];
 };
+
+export type { ChamadoDivergenciaPeriodo };
 
 export type GradeDestinadas = {
   dataInicio: string;
