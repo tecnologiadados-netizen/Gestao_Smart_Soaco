@@ -331,7 +331,39 @@ function fraseTotalOtimiza(total: number): string {
   return 'solicitações pendentes no período';
 }
 
-/** Três pendências do período: material na empresa, material a caminho com Otimiza aberto, e sem documento. */
+/** Manifestação SEFAZ 3 = Desconhecimento da operação. */
+function ehDesconhecimentoOperacao(linha: LinhaDestinada): boolean {
+  return linha.manifestacao === 3;
+}
+
+function temOtimizaConcluido(linha: LinhaDestinada): boolean {
+  return linha.chamados.some((chamado) => chamado.status === 'completed');
+}
+
+/** Sem documento com Otimiza já finalizado: falta só criar a pré-entrada. */
+function linhaComOtimizaConcluido(linha: LinhaDestinada): LinhaPendenciaRelatorio {
+  const concluidos = [...linha.chamados]
+    .filter((chamado) => chamado.status === 'completed')
+    .sort((a, b) => b.numero - a.numero);
+  return {
+    nf: linha.numero,
+    fornecedor: linha.nomeFornecedor?.trim() || '—',
+    motivo: 'Otimiza concluído ·\nsem documento',
+    otimiza: concluidos.map((chamado) => String(chamado.numero)).join('\n') || '—',
+    etapa: concluidos.map((chamado) => chamado.etapa?.trim() || '—').join('\n') || '—',
+    responsavel: '—',
+    atraso: '—',
+    atrasoDias: null,
+    destaque: false,
+    idDocumento: null,
+    linkDivergencia: null,
+  };
+}
+
+/**
+ * Três pendências do período: material na empresa, material a caminho com Otimiza aberto,
+ * e sem documento (Otimiza em aberto ou concluído, exceto desconhecimento da operação).
+ */
 export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPendenciaRelatorio[] {
   const naEmpresa: LinhaPendenciaRelatorio[] = [];
   const aCaminho: LinhaPendenciaRelatorio[] = [];
@@ -351,7 +383,12 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
     }
     if (linha.etapa === 'sem_documento') {
       semDocumentoNaGrade += 1;
-      if (queContam.length > 0) semDocumento.push(...linhasDaNota(linha, abertos));
+      if (ehDesconhecimentoOperacao(linha)) continue;
+      if (queContam.length > 0) {
+        semDocumento.push(...linhasDaNota(linha, abertos));
+      } else if (temOtimizaConcluido(linha)) {
+        semDocumento.push(linhaComOtimizaConcluido(linha));
+      }
     }
   }
 
@@ -360,8 +397,8 @@ export function montarBlocosPendenciasGerais(linhas: LinhaDestinada[]): BlocoPen
   const semDocumentoSoNaGrade = Math.max(0, semDocumentoNaGrade - semDocumentoAqui);
   const detalheSemDocumento =
     semDocumentoSoNaGrade > 0
-      ? `Com Otimiza em aberto · Na grade: ${semDocumentoNaGrade} = ${semDocumentoAqui} aqui + ${semDocumentoSoNaGrade} sem Otimiza`
-      : 'Nota sem pré-entrada e com Otimiza em aberto';
+      ? `Com Otimiza em aberto ou concluído · Na grade: ${semDocumentoNaGrade} = ${semDocumentoAqui} aqui + ${semDocumentoSoNaGrade} sem Otimiza`
+      : 'Nota sem pré-entrada e com Otimiza em aberto ou concluído';
 
   return [
     {
