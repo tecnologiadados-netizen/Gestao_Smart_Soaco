@@ -60,7 +60,7 @@ import {
   queryDreReceitaVendasDetalhe,
   queryDreReceitaVendasProdutos,
 } from '../data/dreReceitaVendasRepository.js';
-import { queryDreCpvSoAco } from '../data/dreCpvSoAcoRepository.js';
+import { queryDreCpvSoAco, queryDreCpvSoAcoDetalhe } from '../data/dreCpvSoAcoRepository.js';
 import { queryDreCpvMoveisDireto } from '../data/dreCpvMoveisDiretoRepository.js';
 import { queryDreDevolucoes, queryDreDevolucoesDetalhe } from '../data/dreDevolucoesRepository.js';
 import { carregarSaidasSoAcoDre, queryDreNomusSaidasDetalhe, queryDreFornecedorOpcoes, queryDreRateioFornecedorTotais } from '../data/dreSaidasSoAcoRepository.js';
@@ -1485,6 +1485,63 @@ export async function getDreCpvSoAco(req: Request, res: Response): Promise<void>
     return;
   }
   res.json({ direto, indireto, indiretoSemMkp, dataInicio, dataFim, idEmpresaSaida, erro });
+}
+
+/**
+ * GET /api/financeiro/dre/cpv-so-aco/detalhe
+ * Detalhe por NF/item do CPV (6.1.1 direto · 6.1.2 indireto · 6.2.2 margem MKP).
+ */
+export async function getDreCpvSoAcoDetalhe(req: Request, res: Response): Promise<void> {
+  const dataInicio = String(req.query.dataInicio ?? '').trim();
+  const dataFim = String(req.query.dataFim ?? '').trim();
+  const idEmpresaSaida = Math.trunc(Number(req.query.idEmpresaSaida ?? 1));
+  const escopoRaw = String(req.query.escopo ?? '').trim().toLowerCase();
+  const grupoProduto = String(req.query.grupoProduto ?? '').trim() || undefined;
+  const escopo =
+    escopoRaw === 'direto' || escopoRaw === 'indireto' || escopoRaw === 'margem_mkp'
+      ? escopoRaw
+      : null;
+
+  if (!DATE_RE.test(dataInicio) || !DATE_RE.test(dataFim)) {
+    res.status(400).json({ error: 'Informe dataInicio e dataFim no formato YYYY-MM-DD.' });
+    return;
+  }
+  const dIni = parseDate(dataInicio);
+  const dFim = parseDate(dataFim);
+  if (!dIni || !dFim || dFim < dIni) {
+    res.status(400).json({ error: 'Período inválido: dataFim deve ser >= dataInicio.' });
+    return;
+  }
+  if (!Number.isFinite(idEmpresaSaida) || idEmpresaSaida <= 0) {
+    res.status(400).json({ error: 'idEmpresaSaida inválido.' });
+    return;
+  }
+  if (!escopo) {
+    res.status(400).json({ error: 'escopo inválido. Use: direto | indireto | margem_mkp.' });
+    return;
+  }
+
+  const { detalhes, truncado, erro } = await queryDreCpvSoAcoDetalhe({
+    dataInicio,
+    dataFim,
+    idEmpresaSaida,
+    escopo,
+    grupoProduto,
+  });
+  if (erro && detalhes.length === 0) {
+    res.status(503).json({ detalhes: [], truncado: false, erro, error: erro });
+    return;
+  }
+  res.json({
+    detalhes,
+    truncado: truncado === true,
+    dataInicio,
+    dataFim,
+    idEmpresaSaida,
+    escopo,
+    grupoProduto,
+    erro,
+  });
 }
 
 /**

@@ -75,6 +75,7 @@ import {
   getDreReceitaVendasDetalhe,
   getDreReceitaVendasProdutos,
   getDreCpvSoAco,
+  getDreCpvSoAcoDetalhe,
   getDreCpvMoveisDireto,
   getDreDevolucoes,
   getDreDevolucoesDetalhe,
@@ -231,6 +232,7 @@ router.get('/dre/receita-indireta-produtos', verFinanceiroDre, getDreReceitaIndi
 router.get('/dre/receita-moveis-direto/detalhe', verFinanceiroDre, getDreReceitaMoveisDiretoDetalhe);
 router.get('/dre/receita-moveis-direto', verFinanceiroDre, getDreReceitaMoveisDireto);
 router.get('/dre/receita-refrigeracao-shop9', verFinanceiroDre, getDreReceitaRefrigeracaoShop9);
+router.get('/dre/cpv-so-aco/detalhe', verFinanceiroDre, getDreCpvSoAcoDetalhe);
 router.get('/dre/cpv-so-aco', verFinanceiroDre, getDreCpvSoAco);
 router.get('/dre/cpv-moveis-direto', verFinanceiroDre, getDreCpvMoveisDireto);
 router.get('/dre/devolucoes/detalhe', verFinanceiroDre, getDreDevolucoesDetalhe);

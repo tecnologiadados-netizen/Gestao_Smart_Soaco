@@ -10,9 +10,11 @@ import { fileURLToPath } from 'url';
 import {
   calcularValorFaturamentoIndireto,
   nomeGrupoProdutoDre,
+  normalizarGrupoProduto,
   variacaoMkpPorGrupo,
 } from './dreMkpVariacoes.js';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
+import { aplicarLimiteDetalhe, LIMITE_DETALHE_DRE_MODAL } from './detalheLimite.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +26,8 @@ const PSM_PEDIDO_EMISAO_MIN = '2024-01-01';
 const ID_SO_ACO = 'So Aco';
 const ID_SO_MOVEIS = 'So Moveis';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export type DreCpvSoAcoEscopoDetalhe = 'direto' | 'indireto' | 'margem_mkp';
 
 function aplicarSqlCpv(
   sql: string,
@@ -37,11 +41,53 @@ function aplicarSqlCpv(
     .replace(/\{\{ID_EMPRESA_SAIDA\}\}/g, String(params.idEmpresa));
 }
 
+function escaparSqlLiteral(v: string): string {
+  return v.replace(/'/g, "''");
+}
+
+function aplicarSqlCpvDetalhe(
+  sql: string,
+  params: {
+    dataInicio: string;
+    dataFim: string;
+    idEmpresa: number;
+    idSm: string;
+  },
+): string {
+  // Grupo é filtrado em JS (aliases Nomus → DRE); SQL só recorta canal SM.
+  return aplicarSqlCpv(sql, params)
+    .replace(/\{\{ID_SM\}\}/g, escaparSqlLiteral(params.idSm))
+    .replace(/\{\{GRUPO_FILTRO_SQL\}\}/g, '');
+}
+
 export type DreCpvSoAcoLinha = {
   mes: number;
   ano: number;
   grupoProduto: string;
   custoTotal: number;
+};
+
+export type DreCpvSoAcoDetalheRow = {
+  idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
+  idProduto: number | null;
+  produto: string | null;
+  idItemPedidoSM: string;
+  mes: number;
+  ano: number;
+  dataEmissao: string | null;
+  tipoMovimentacao: string | null;
+  numeroDocumentoFiscal: string | null;
+  numeroNfe: string | null;
+  pedido: string | null;
+  cliente: string | null;
+  qtde: number;
+  valorTotal: number;
+  grupoProduto: string;
+  /** Custo exibido na célula (já com MKP / margem conforme escopo). */
+  custoTotal: number;
+  /** Margem % = (valor − custo) / valor × 100, quando valor > 0. */
+  margemPct: number | null;
 };
 
 function toNum(v: unknown): number {
@@ -60,6 +106,39 @@ function aplicarMkpCpv(custototal: number, grupoProduto: string): number {
   if (custototal <= 0) return 0;
   const mkp = variacaoMkpPorGrupo(grupoProduto);
   return calcularValorFaturamentoIndireto(custototal, 1, mkp);
+}
+
+function custoParaEscopo(
+  custoBruto: number,
+  grupoProduto: string,
+  escopo: DreCpvSoAcoEscopoDetalhe,
+): number {
+  if (custoBruto <= 0) return 0;
+  if (escopo === 'direto') return Math.round(custoBruto * 100) / 100;
+  const liquido = aplicarMkpCpv(custoBruto, grupoProduto);
+  if (escopo === 'indireto') return Math.round(liquido * 100) / 100;
+  return Math.round(Math.max(0, custoBruto - liquido) * 100) / 100;
+}
+
+function margemPct(valorTotal: number, custoTotal: number): number | null {
+  if (!Number.isFinite(valorTotal) || valorTotal <= 0) return null;
+  return Math.round(((valorTotal - custoTotal) / valorTotal) * 10000) / 100;
+}
+
+function toDateYmd(v: unknown): string | null {
+  if (v == null) return null;
+  if (v instanceof Date) {
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  const s = String(v).trim();
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  return m ? m[1] : s || null;
+}
+
+function toStrOrNull(v: unknown): string | null {
+  if (v == null) return null;
+  const s = String(v).trim();
+  return s || null;
 }
 
 export async function queryDreCpvSoAco(params: {
@@ -146,5 +225,86 @@ export async function queryDreCpvSoAco(params: {
     const msg = e instanceof Error ? e.message : String(e);
     console.error('[queryDreCpvSoAco]', msg);
     return { direto: [], indireto: [], indiretoSemMkp: [], erro: msg };
+  }
+}
+
+/**
+ * Detalhe item/NF do CPV (mesma regra da grade).
+ * escopo: direto (6.1.1) · indireto com MKP (6.1.2) · margem_mkp (6.2.2).
+ */
+export async function queryDreCpvSoAcoDetalhe(params: {
+  dataInicio: string;
+  dataFim: string;
+  idEmpresaSaida?: number;
+  escopo: DreCpvSoAcoEscopoDetalhe;
+  grupoProduto?: string;
+  limite?: number | null;
+}): Promise<{ detalhes: DreCpvSoAcoDetalheRow[]; truncado?: boolean; erro?: string }> {
+  if (!isNomusEnabled()) {
+    return { detalhes: [], erro: 'Nomus não configurado (NOMUS_DB_URL).' };
+  }
+  const pool = getNomusPool();
+  if (!pool) return { detalhes: [], erro: 'Pool Nomus indisponível.' };
+
+  const idEmpresa = params.idEmpresaSaida ?? 1;
+  if (!DATE_RE.test(params.dataInicio) || !DATE_RE.test(params.dataFim)) {
+    return { detalhes: [], erro: 'Datas inválidas (use YYYY-MM-DD).' };
+  }
+  if (!Number.isFinite(idEmpresa) || idEmpresa <= 0) {
+    return { detalhes: [], erro: 'idEmpresaSaida inválido.' };
+  }
+
+  const idSm = params.escopo === 'direto' ? ID_SO_ACO : ID_SO_MOVEIS;
+  const grupoFiltro = (params.grupoProduto ?? '').trim();
+  const grupoNorm = grupoFiltro ? normalizarGrupoProduto(nomeGrupoProdutoDre(grupoFiltro)) : '';
+
+  try {
+    const sql = aplicarSqlCpvDetalhe(loadSql('dreCpvSoAcoDetalhe.sql'), {
+      dataInicio: params.dataInicio,
+      dataFim: params.dataFim,
+      idEmpresa,
+      idSm,
+    });
+    const [rows] = await pool.query(sql);
+    const detalhes: DreCpvSoAcoDetalheRow[] = [];
+
+    for (const r of rows as Record<string, unknown>[]) {
+      const grupoProduto = nomeGrupoProdutoDre(String(r.grupoProduto ?? 'Outros').trim() || 'Outros');
+      if (grupoNorm && normalizarGrupoProduto(grupoProduto) !== grupoNorm) continue;
+
+      const custoBruto = toNum(r.custoTotal ?? r.custototal);
+      if (custoBruto <= 0) continue;
+      const custoTotal = custoParaEscopo(custoBruto, grupoProduto, params.escopo);
+      if (custoTotal <= 0 && params.escopo === 'margem_mkp') continue;
+
+      const valorTotal = toNum(r.valorTotal);
+      detalhes.push({
+        idItemDocumentoEstoque: toInt(r.idItemDocumentoEstoque),
+        idDocumentoEstoque: toInt(r.idDocumentoEstoque),
+        idProduto: r.idProduto != null ? toInt(r.idProduto) : null,
+        produto: toStrOrNull(r.produto),
+        idItemPedidoSM: String(r.idItemPedidoSM ?? idSm),
+        mes: toInt(r.mes),
+        ano: toInt(r.ano),
+        dataEmissao: toDateYmd(r.dataEmissao),
+        tipoMovimentacao: toStrOrNull(r.tipoMovimentacao),
+        numeroDocumentoFiscal:
+          r.numeroDocumentoFiscal != null ? String(r.numeroDocumentoFiscal).trim() || null : null,
+        numeroNfe: toStrOrNull(r.numeroNfe),
+        pedido: toStrOrNull(r.pedido),
+        cliente: toStrOrNull(r.cliente),
+        qtde: toNum(r.qtde),
+        valorTotal,
+        grupoProduto,
+        custoTotal,
+        margemPct: margemPct(valorTotal, custoTotal),
+      });
+    }
+
+    return aplicarLimiteDetalhe(detalhes, params.limite, LIMITE_DETALHE_DRE_MODAL);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error('[queryDreCpvSoAcoDetalhe]', msg);
+    return { detalhes: [], erro: msg };
   }
 }

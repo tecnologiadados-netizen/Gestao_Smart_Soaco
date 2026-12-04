@@ -875,6 +875,61 @@ export async function fetchDreCpvMoveisDireto(params: {
   };
 }
 
+export interface DreCpvSoAcoDetalheLinha {
+  idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
+  idProduto: number | null;
+  produto: string | null;
+  idItemPedidoSM: string;
+  mes: number;
+  ano: number;
+  dataEmissao: string | null;
+  tipoMovimentacao: string | null;
+  numeroDocumentoFiscal: string | null;
+  numeroNfe: string | null;
+  pedido: string | null;
+  cliente: string | null;
+  qtde: number;
+  valorTotal: number;
+  grupoProduto: string;
+  custoTotal: number;
+  margemPct: number | null;
+}
+
+export async function fetchDreCpvSoAcoDetalhe(params: {
+  dataInicio: string;
+  dataFim: string;
+  idEmpresaSaida?: number;
+  escopo: 'direto' | 'indireto' | 'margem_mkp';
+  grupoProduto?: string;
+}): Promise<{ detalhes: DreCpvSoAcoDetalheLinha[]; truncado?: boolean; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('dataInicio', params.dataInicio);
+  sp.set('dataFim', params.dataFim);
+  sp.set('escopo', params.escopo);
+  if (params.idEmpresaSaida != null && params.idEmpresaSaida > 0) {
+    sp.set('idEmpresaSaida', String(params.idEmpresaSaida));
+  }
+  if (params.grupoProduto?.trim()) {
+    sp.set('grupoProduto', params.grupoProduto.trim());
+  }
+  const res = await apiFetch(`/api/financeiro/dre/cpv-so-aco/detalhe?${sp.toString()}`);
+  const body = (await res.json().catch(() => ({}))) as {
+    detalhes?: DreCpvSoAcoDetalheLinha[];
+    truncado?: boolean;
+    erro?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    return { detalhes: [], erro: body.error ?? body.erro ?? res.statusText };
+  }
+  return {
+    detalhes: Array.isArray(body.detalhes) ? body.detalhes : [],
+    truncado: body.truncado === true,
+    erro: body.erro,
+  };
+}
+
 export async function fetchDreCpvSoAco(params: {
   dataInicio: string;
   dataFim: string;

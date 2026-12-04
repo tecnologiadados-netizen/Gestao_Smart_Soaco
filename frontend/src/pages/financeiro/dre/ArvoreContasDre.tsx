@@ -4,7 +4,9 @@ import { rotuloPeriodoCabecalho } from '../dfc/dfcPeriodos';
 import DfcDetalheLancamentosModal from '../dfc/DfcDetalheLancamentosModal';
 import DreReceitaVendasDetalheModal from './DreReceitaVendasDetalheModal';
 import DreDevolucoesDetalheModal from './DreDevolucoesDetalheModal';
+import DreCpvDetalheModal from './DreCpvDetalheModal';
 import { contextoDetalheReceitaVendas, type DreReceitaDetalheContexto } from './dreReceitaDetalheUtils';
+import { contextoDetalheCpv, type DreCpvDetalheContexto } from './dreCpvDetalheUtils';
 import { montarValoresCpvSoAcoPorPathKey, type DreCpvSoAcoLinha } from './dreCpvSoAcoMap';
 import { montarValoresDescontosIncondicionaisPorPathKey } from './dreDescontosIncondicionaisMap';
 import { montarValoresDevolucoesPorPathKey } from './dreDevolucoesMap';
@@ -362,6 +364,12 @@ type DetalheDevolucaoState = {
   titulo: string;
   valorGrade: number;
 } | null;
+type DetalheCpvState = {
+  contexto: DreCpvDetalheContexto;
+  periodo: string | undefined;
+  titulo: string;
+  valorGrade: number;
+} | null;
 
 /** 2.1.1.1 → Só Aço (1); 2.1.1.2 → Só Móveis (2). Demais devoluções são Shop9. */
 const DEVOLUCAO_NOMUS_EMPRESA_POR_CODIGO: Record<string, number> = {
@@ -422,6 +430,12 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
   const [detalheAberto, setDetalheAberto] = useState<DetalheState>(null);
   const [detalheReceita, setDetalheReceita] = useState<DetalheReceitaState>(null);
   const [detalheDevolucao, setDetalheDevolucao] = useState<DetalheDevolucaoState>(null);
+  const [detalheCpv, setDetalheCpv] = useState<DetalheCpvState>(null);
+
+  const cpvNomusCarregado =
+    cpvSoAcoDiretoLinhas.length > 0 ||
+    cpvSoAcoIndiretoLinhas.length > 0 ||
+    cpvIndiretoSemMkpLinhas.length > 0;
 
   const todasChavesComFilhos = useMemo(() => coletarChavesComFilhos(roots), [roots]);
   const idsPorPathKey = useMemo(() => montarMapaIdsPorPathKey(roots), [roots]);
@@ -776,6 +790,20 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
     [],
   );
 
+  const abrirDetalheCpv = useCallback(
+    (
+      node: DreEstruturaNo,
+      periodo: string | undefined,
+      titulo: string,
+      valorGrade: number,
+    ) => {
+      const ctx = contextoDetalheCpv(node);
+      if (!ctx || !cpvNomusCarregado) return;
+      setDetalheCpv({ contexto: ctx, periodo, titulo, valorGrade });
+    },
+    [cpvNomusCarregado],
+  );
+
   const pathKeysDetalhe = useCallback(
     (node: DreEstruturaNo): string[] => {
       const pks = new Set(coletarPathKeysSaidasParaNo(node));
@@ -804,7 +832,9 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
           <h3 className="text-sm font-semibold text-black dark:text-black">Estrutura DRE</h3>
           <p className="text-xs text-black/70 dark:text-black/70 mt-0.5">
             Plano de contas do resultado.
-            {receitaNomusCarregada || Object.keys(idsPorPathKeySaidas).length > 0 ? (
+            {receitaNomusCarregada ||
+            cpvNomusCarregado ||
+            Object.keys(idsPorPathKeySaidas).length > 0 ? (
               <span className="ml-1">· clique nos valores para ver o detalhe</span>
             ) : null}
             {temPivot ? (
@@ -910,6 +940,19 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
           dataFim={dataFim}
           granularidade={granularidade}
           valorEsperadoGrade={detalheDevolucao.valorGrade}
+        />
+      ) : null}
+
+      {detalheCpv ? (
+        <DreCpvDetalheModal
+          onClose={() => setDetalheCpv(null)}
+          titulo={detalheCpv.titulo}
+          contexto={detalheCpv.contexto}
+          periodo={detalheCpv.periodo}
+          dataInicio={dataInicio}
+          dataFim={dataFim}
+          granularidade={granularidade}
+          valorEsperadoGrade={detalheCpv.valorGrade}
         />
       ) : null}
 
@@ -1056,12 +1099,15 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
               const receitaBrutaMedia = nMesesPeriodo > 0 ? receitaBrutaTotal / nMesesPeriodo : 0;
               const avMedia = calcularAnaliseVertical(mediaMensal, receitaBrutaMedia);
               const ctxReceita = contextoDetalheReceitaVendas(node);
+              const ctxCpv = contextoDetalheCpv(node);
               const provisaoCalculada = isProvisaoCalculadaDre(node.codigo);
               const podeDetalheReceita = receitaNomusCarregada && ctxReceita != null && !isTotal;
+              const podeDetalheCpv = cpvNomusCarregado && ctxCpv != null && !isTotal;
               const podeDetalhePlano =
                 (idsNomusAbertura.length > 0 || idsShop9Detalhe.length > 0) &&
                 !isTotal &&
-                noPermiteDetalheSaidas(node);
+                noPermiteDetalheSaidas(node) &&
+                !podeDetalheCpv;
               const podeDetalheDevolucao =
                 empresaDevolucaoNomus(node) != null && devolucoesLinhas.length > 0 && !isTotal;
               const detalheComRateioSimples = node.codigo === CODIGO_SIMPLES_NACIONAL;
@@ -1154,7 +1200,9 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                         const clicavelReceita = podeDetalheReceita;
                         const clicavelPlano = podeDetalhePlano;
                         const clicavelDevolucao = podeDetalheDevolucao;
-                        const clicavel = clicavelReceita || clicavelPlano || clicavelDevolucao;
+                        const clicavelCpv = podeDetalheCpv;
+                        const clicavel =
+                          clicavelReceita || clicavelPlano || clicavelDevolucao || clicavelCpv;
                         return (
                           <Fragment key={p}>
                             <td
@@ -1167,18 +1215,22 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                                   ? `${rotuloPeriodoCabecalho(p, granularidade)} — clique para detalhe Nomus`
                                   : clicavelDevolucao
                                     ? `${rotuloPeriodoCabecalho(p, granularidade)} — clique para detalhe das devoluções`
-                                    : clicavelPlano
-                                      ? `${rotuloPeriodoCabecalho(p, granularidade)} — clique para ver lançamentos`
-                                      : rotuloPeriodoCabecalho(p, granularidade)
+                                    : clicavelCpv
+                                      ? `${rotuloPeriodoCabecalho(p, granularidade)} — clique para detalhe do CPV por NF`
+                                      : clicavelPlano
+                                        ? `${rotuloPeriodoCabecalho(p, granularidade)} — clique para ver lançamentos`
+                                        : rotuloPeriodoCabecalho(p, granularidade)
                               }
                               onClick={
                                 clicavelReceita
                                   ? () => abrirDetalheReceita(node, p, tituloCel, v)
                                   : clicavelDevolucao
                                     ? () => abrirDetalheDevolucao(node, p, tituloCel, v)
-                                    : clicavelPlano
-                                      ? () => abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, p, tituloCel, optsDetalhePlano(v))
-                                      : undefined
+                                    : clicavelCpv
+                                      ? () => abrirDetalheCpv(node, p, tituloCel, v)
+                                      : clicavelPlano
+                                        ? () => abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, p, tituloCel, optsDetalhePlano(v))
+                                        : undefined
                               }
                               onKeyDown={
                                 clicavel
@@ -1187,6 +1239,7 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                                         e.preventDefault();
                                         if (clicavelReceita) abrirDetalheReceita(node, p, tituloCel, v);
                                         else if (clicavelDevolucao) abrirDetalheDevolucao(node, p, tituloCel, v);
+                                        else if (clicavelCpv) abrirDetalheCpv(node, p, tituloCel, v);
                                         else abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, p, tituloCel, optsDetalhePlano(v));
                                       }
                                     }
@@ -1215,7 +1268,7 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                       className={`py-2 px-2 text-right tabular-nums text-sm font-semibold bg-slate-100/95 dark:bg-slate-700/95 ${TD_STICKY_DIREITA} ${
                         totalGeral < 0 ? 'text-red-700 dark:text-red-700' : totalGeral > 0 ? 'text-black dark:text-black' : 'text-black/40 dark:text-black/40'
                       } ${isTotal ? 'font-bold' : ''} ${
-                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao
+                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao || podeDetalheCpv
                           ? 'cursor-pointer hover:bg-slate-200/80 dark:hover:bg-slate-600/50 underline decoration-dotted decoration-black/30'
                           : ''
                       }`}
@@ -1228,9 +1281,11 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                           ? 'Total do período — clique para detalhe Nomus'
                           : podeDetalheDevolucao
                             ? 'Total do período — clique para detalhe das devoluções'
-                            : podeDetalhePlano
-                              ? 'Total do período — clique para ver lançamentos'
-                              : undefined
+                            : podeDetalheCpv
+                              ? 'Total do período — clique para detalhe do CPV por NF'
+                              : podeDetalhePlano
+                                ? 'Total do período — clique para ver lançamentos'
+                                : undefined
                       }
                       onClick={
                         podeDetalheReceita
@@ -1249,12 +1304,20 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                                   `Total · ${node.nome} · ${dataInicio} → ${dataFim}`,
                                   totalGeral,
                                 )
-                            : podeDetalhePlano
-                              ? () => abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, undefined, `Total · ${node.nome}`, optsDetalhePlano(totalGeral))
-                              : undefined
+                            : podeDetalheCpv
+                              ? () =>
+                                  abrirDetalheCpv(
+                                    node,
+                                    undefined,
+                                    `Total · ${node.nome} · ${dataInicio} → ${dataFim}`,
+                                    totalGeral,
+                                  )
+                              : podeDetalhePlano
+                                ? () => abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, undefined, `Total · ${node.nome}`, optsDetalhePlano(totalGeral))
+                                : undefined
                       }
                       onKeyDown={
-                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao
+                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao || podeDetalheCpv
                           ? (e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
@@ -1272,6 +1335,13 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                                     `Total · ${node.nome} · ${dataInicio} → ${dataFim}`,
                                     totalGeral,
                                   );
+                                } else if (podeDetalheCpv) {
+                                  abrirDetalheCpv(
+                                    node,
+                                    undefined,
+                                    `Total · ${node.nome} · ${dataInicio} → ${dataFim}`,
+                                    totalGeral,
+                                  );
                                 } else {
                                   abrirDetalhe(idsNomusAbertura, idsShop9Detalhe, undefined, `Total · ${node.nome}`, optsDetalhePlano(totalGeral));
                                 }
@@ -1279,8 +1349,16 @@ const ArvoreContasDre = forwardRef<DreArvoreExportHandle, ArvoreContasDreProps>(
                             }
                           : undefined
                       }
-                      role={podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao ? 'button' : undefined}
-                      tabIndex={podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao ? 0 : undefined}
+                      role={
+                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao || podeDetalheCpv
+                          ? 'button'
+                          : undefined
+                      }
+                      tabIndex={
+                        podeDetalheReceita || podeDetalhePlano || podeDetalheDevolucao || podeDetalheCpv
+                          ? 0
+                          : undefined
+                      }
                     >
                       {totalGeral === 0 ? '—' : nf.format(totalGeral)}
                     </td>
