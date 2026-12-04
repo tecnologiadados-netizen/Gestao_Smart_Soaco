@@ -1,6 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchDreCpvSoAcoDetalhe, type DreCpvSoAcoDetalheLinha } from '../../../api/financeiro';
+import {
+  fetchDreCpvSoAcoDetalhe,
+  fetchDreCpvSoAcoFicha,
+  type DreCpvSoAcoDetalheLinha,
+  type DreCpvSoAcoFicha,
+} from '../../../api/financeiro';
 import { DFC_ID_EMPRESA_ACO } from '../dfc/dfcEmpresas';
 import { PLACEHOLDER_BUSCA_TEXTO_LIVRE, textoPassaBuscaLivre } from '../../../utils/textoLivreBusca';
 import {
@@ -144,7 +149,12 @@ export default function DreCpvDetalheModal({
   const [sortKey, setSortKey] = useState<ColSort>('dataEmissao');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [abertos, setAbertos] = useState<Set<string>>(() => new Set());
+  const [fichaItem, setFichaItem] = useState<DreCpvSoAcoDetalheLinha | null>(null);
+  const [ficha, setFicha] = useState<DreCpvSoAcoFicha | null>(null);
+  const [fichaLoading, setFichaLoading] = useState(false);
+  const [fichaErro, setFichaErro] = useState<string | undefined>();
   const loadId = useRef(0);
+  const fichaLoadId = useRef(0);
 
   const intervalo = useMemo(
     () => periodoReceitaParaIntervalo(periodo, granularidade, dataInicio, dataFim),
@@ -187,6 +197,7 @@ export default function DreCpvDetalheModal({
     return linhas.filter((row) => {
       const hay = [
         row.produto,
+        row.produtoDescricao,
         row.grupoProduto,
         row.tipoMovimentacao,
         row.numeroDocumentoFiscal,
@@ -200,6 +211,34 @@ export default function DreCpvDetalheModal({
       return textoPassaBuscaLivre(q, hay);
     });
   }, [linhas, busca]);
+
+  const abrirFicha = (item: DreCpvSoAcoDetalheLinha) => {
+    if (item.idProduto == null || item.idProduto <= 0) return;
+    const id = ++fichaLoadId.current;
+    setFichaItem(item);
+    setFicha(null);
+    setFichaErro(undefined);
+    setFichaLoading(true);
+    void fetchDreCpvSoAcoFicha({
+      idProduto: item.idProduto,
+      mes: item.mes,
+      ano: item.ano,
+      qtde: item.qtde,
+    }).then((r) => {
+      if (id !== fichaLoadId.current) return;
+      if (r.erro) setFichaErro(r.erro);
+      setFicha(r.ficha);
+      setFichaLoading(false);
+    });
+  };
+
+  const fecharFicha = () => {
+    fichaLoadId.current += 1;
+    setFichaItem(null);
+    setFicha(null);
+    setFichaErro(undefined);
+    setFichaLoading(false);
+  };
 
   const notas = useMemo(() => agruparPorNota(linhasFiltradas), [linhasFiltradas]);
 
@@ -297,7 +336,7 @@ export default function DreCpvDetalheModal({
                 ? fmtDataBr(intervalo.dataInicio)
                 : `${fmtDataBr(intervalo.dataInicio)} → ${fmtDataBr(intervalo.dataFim)}`}
               {' · '}
-              clique na nota para ver produtos, custo e margem %
+              clique na nota para ver produtos · clique no produto para a ficha técnica
             </p>
           </div>
           <button
@@ -460,11 +499,28 @@ export default function DreCpvDetalheModal({
                                     key={item.idItemDocumentoEstoque}
                                     className="border-t border-slate-200/80"
                                   >
-                                    <td
-                                      className={`${CELULA_CLASS} max-w-[260px] truncate`}
-                                      title={item.produto ?? ''}
-                                    >
-                                      {item.produto ?? '—'}
+                                    <td className={`${CELULA_CLASS} max-w-[320px]`}>
+                                      <button
+                                        type="button"
+                                        className="text-left underline decoration-dotted decoration-black/40 hover:text-primary-700"
+                                        title="Abrir ficha técnica (composição)"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          abrirFicha(item);
+                                        }}
+                                      >
+                                        <span className="font-medium block truncate">
+                                          {item.produto ?? '—'}
+                                        </span>
+                                        {item.produtoDescricao ? (
+                                          <span
+                                            className="block text-xs text-black/70 truncate"
+                                            title={item.produtoDescricao}
+                                          >
+                                            {item.produtoDescricao}
+                                          </span>
+                                        ) : null}
+                                      </button>
                                     </td>
                                     <td className={CELULA_CLASS}>{item.grupoProduto}</td>
                                     <td className={`${CELULA_CLASS} text-right`}>{nf.format(item.qtde)}</td>
@@ -519,6 +575,102 @@ export default function DreCpvDetalheModal({
           ) : null}
         </div>
       </div>
+
+      {fichaItem ? (
+        <div
+          className="fixed inset-0 z-[10060] flex items-center justify-center p-4 bg-black/50"
+          onClick={fecharFicha}
+          role="presentation"
+        >
+          <div
+            className="relative flex w-full max-w-3xl max-h-[min(85vh,720px)] min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-600 dark:bg-slate-800"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dre-cpv-ficha-titulo"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-600">
+              <div className="min-w-0 pr-2">
+                <h3 id="dre-cpv-ficha-titulo" className="text-lg font-semibold text-black">
+                  Ficha técnica — composição
+                </h3>
+                <p className="mt-0.5 text-sm text-black/80 break-words">
+                  <span className="font-medium">{fichaItem.produto ?? ficha?.produtoCodigo ?? '—'}</span>
+                  {fichaItem.produtoDescricao || ficha?.produtoDescricao ? (
+                    <>
+                      {' — '}
+                      {fichaItem.produtoDescricao ?? ficha?.produtoDescricao}
+                    </>
+                  ) : null}
+                </p>
+                <p className="mt-1 text-xs text-black/60">
+                  Qtde vendida: {nf.format(fichaItem.qtde)}
+                  {fichaItem.mes && fichaItem.ano
+                    ? ` · custo médio ${String(fichaItem.mes).padStart(2, '0')}/${fichaItem.ano}`
+                    : ''}
+                  {' · clique fora ou × para fechar'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fecharFicha}
+                className="shrink-0 rounded-lg p-2 text-black/70 hover:bg-slate-200 dark:hover:bg-slate-600"
+                aria-label="Fechar ficha"
+              >
+                ×
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              {fichaLoading ? (
+                <p className="px-4 py-10 text-center text-sm text-black/60 animate-pulse">
+                  Carregando composição…
+                </p>
+              ) : fichaErro ? (
+                <p className="px-4 py-8 text-sm text-red-700">{fichaErro}</p>
+              ) : !ficha || ficha.componentes.length === 0 ? (
+                <p className="px-4 py-8 text-sm text-black/60">
+                  Nenhuma composição encontrada para este produto.
+                </p>
+              ) : (
+                <table className="w-full text-sm border-collapse font-sans">
+                  <thead className="sticky top-0 z-[1]">
+                    <tr className="bg-slate-700 text-left text-xs text-white">
+                      <th className="px-3 py-2 font-semibold">Código</th>
+                      <th className="px-3 py-2 font-semibold">Componente</th>
+                      <th className="px-3 py-2 text-right font-semibold">Qtde</th>
+                      <th className="px-3 py-2 text-right font-semibold">Valor unit.</th>
+                      <th className="px-3 py-2 text-right font-semibold">Custo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ficha.componentes.map((c) => (
+                      <tr key={`${c.idComponente}-${c.componenteCodigo}`} className="border-t border-slate-100">
+                        <td className={`${CELULA_CLASS} whitespace-nowrap font-mono text-xs`}>
+                          {c.componenteCodigo ?? '—'}
+                        </td>
+                        <td className={`${CELULA_CLASS} max-w-[280px]`} title={c.componenteDescricao ?? ''}>
+                          {c.componenteDescricao ?? '—'}
+                        </td>
+                        <td className={`${CELULA_CLASS} text-right`}>{nf.format(c.qtde)}</td>
+                        <td className={`${CELULA_CLASS} text-right`}>{nf.format(c.valorUnitario)}</td>
+                        <td className={`${CELULA_CLASS} text-right font-medium`}>{nf.format(c.custoTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            {ficha && ficha.componentes.length > 0 ? (
+              <div className="shrink-0 border-t border-slate-200 px-4 py-3 bg-slate-50 dark:bg-slate-900/40 text-sm">
+                <div className="flex flex-wrap justify-between gap-2 text-black">
+                  <span>{ficha.componentes.length} componente(s)</span>
+                  <span className="font-semibold">Custo ficha: {nf.format(ficha.custoTotal)}</span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>,
     document.body,
   );

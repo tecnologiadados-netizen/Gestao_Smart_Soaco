@@ -880,6 +880,7 @@ export interface DreCpvSoAcoDetalheLinha {
   idDocumentoEstoque: number;
   idProduto: number | null;
   produto: string | null;
+  produtoDescricao: string | null;
   idItemPedidoSM: string;
   mes: number;
   ano: number;
@@ -894,6 +895,49 @@ export interface DreCpvSoAcoDetalheLinha {
   grupoProduto: string;
   custoTotal: number;
   margemPct: number | null;
+}
+
+export interface DreCpvSoAcoFichaComponente {
+  idComponente: number;
+  componenteCodigo: string | null;
+  componenteDescricao: string | null;
+  qtde: number;
+  valorUnitario: number;
+  custoTotal: number;
+}
+
+export interface DreCpvSoAcoFicha {
+  idProduto: number;
+  produtoCodigo: string | null;
+  produtoDescricao: string | null;
+  mes: number;
+  ano: number;
+  qtdeVendida: number;
+  componentes: DreCpvSoAcoFichaComponente[];
+  custoTotal: number;
+}
+
+export async function fetchDreCpvSoAcoFicha(params: {
+  idProduto: number;
+  mes: number;
+  ano: number;
+  qtde: number;
+}): Promise<{ ficha: DreCpvSoAcoFicha | null; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('idProduto', String(params.idProduto));
+  sp.set('mes', String(params.mes));
+  sp.set('ano', String(params.ano));
+  sp.set('qtde', String(params.qtde));
+  const res = await apiFetch(`/api/financeiro/dre/cpv-so-aco/ficha?${sp.toString()}`);
+  const body = (await res.json().catch(() => ({}))) as {
+    ficha?: DreCpvSoAcoFicha | null;
+    erro?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    return { ficha: null, erro: body.error ?? body.erro ?? res.statusText };
+  }
+  return { ficha: body.ficha ?? null, erro: body.erro };
 }
 
 export async function fetchDreCpvSoAcoDetalhe(params: {

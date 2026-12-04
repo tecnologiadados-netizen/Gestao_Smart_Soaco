@@ -72,6 +72,7 @@ export type DreCpvSoAcoDetalheRow = {
   idDocumentoEstoque: number;
   idProduto: number | null;
   produto: string | null;
+  produtoDescricao: string | null;
   idItemPedidoSM: string;
   mes: number;
   ano: number;
@@ -88,6 +89,26 @@ export type DreCpvSoAcoDetalheRow = {
   custoTotal: number;
   /** Margem % = (valor − custo) / valor × 100, quando valor > 0. */
   margemPct: number | null;
+};
+
+export type DreCpvSoAcoFichaComponente = {
+  idComponente: number;
+  componenteCodigo: string | null;
+  componenteDescricao: string | null;
+  qtde: number;
+  valorUnitario: number;
+  custoTotal: number;
+};
+
+export type DreCpvSoAcoFichaResult = {
+  idProduto: number;
+  produtoCodigo: string | null;
+  produtoDescricao: string | null;
+  mes: number;
+  ano: number;
+  qtdeVendida: number;
+  componentes: DreCpvSoAcoFichaComponente[];
+  custoTotal: number;
 };
 
 function toNum(v: unknown): number {
@@ -283,6 +304,7 @@ export async function queryDreCpvSoAcoDetalhe(params: {
         idDocumentoEstoque: toInt(r.idDocumentoEstoque),
         idProduto: r.idProduto != null ? toInt(r.idProduto) : null,
         produto: toStrOrNull(r.produto),
+        produtoDescricao: toStrOrNull(r.produtoDescricao),
         idItemPedidoSM: String(r.idItemPedidoSM ?? idSm),
         mes: toInt(r.mes),
         ano: toInt(r.ano),
@@ -306,5 +328,82 @@ export async function queryDreCpvSoAcoDetalhe(params: {
     const msg = e instanceof Error ? e.message : String(e);
     console.error('[queryDreCpvSoAcoDetalhe]', msg);
     return { detalhes: [], erro: msg };
+  }
+}
+
+/** Composição da ficha técnica (BOM) com qtde e custo unitário médio do mês. */
+export async function queryDreCpvSoAcoFicha(params: {
+  idProduto: number;
+  mes: number;
+  ano: number;
+  qtde: number;
+}): Promise<{ ficha: DreCpvSoAcoFichaResult | null; erro?: string }> {
+  if (!isNomusEnabled()) {
+    return { ficha: null, erro: 'Nomus não configurado (NOMUS_DB_URL).' };
+  }
+  const pool = getNomusPool();
+  if (!pool) return { ficha: null, erro: 'Pool Nomus indisponível.' };
+
+  const idProduto = Math.trunc(params.idProduto);
+  const mes = Math.trunc(params.mes);
+  const ano = Math.trunc(params.ano);
+  const qtde = toNum(params.qtde);
+  if (!Number.isFinite(idProduto) || idProduto <= 0) {
+    return { ficha: null, erro: 'idProduto inválido.' };
+  }
+  if (!Number.isFinite(mes) || mes < 1 || mes > 12 || !Number.isFinite(ano) || ano < 2000) {
+    return { ficha: null, erro: 'Mês/ano inválidos.' };
+  }
+  if (!Number.isFinite(qtde) || qtde <= 0) {
+    return { ficha: null, erro: 'qtde inválida.' };
+  }
+
+  try {
+    const sql = loadSql('dreCpvSoAcoFicha.sql')
+      .replace(/\{\{ID_PRODUTO\}\}/g, String(idProduto))
+      .replace(/\{\{MES\}\}/g, String(mes))
+      .replace(/\{\{ANO\}\}/g, String(ano))
+      .replace(/\{\{QTDE\}\}/g, String(qtde));
+    const [rows] = await pool.query(sql);
+    const list = rows as Record<string, unknown>[];
+    const componentes: DreCpvSoAcoFichaComponente[] = [];
+    let produtoCodigo: string | null = null;
+    let produtoDescricao: string | null = null;
+    let custoTotal = 0;
+
+    for (const r of list) {
+      const valorUnitario = toNum(r.valorUnitario);
+      const qtdeComp = toNum(r.qtde);
+      if (qtdeComp <= 0) continue;
+      const custoLinha = Math.round(valorUnitario * qtdeComp * 100) / 100;
+      if (!produtoCodigo) produtoCodigo = toStrOrNull(r.produtoCodigo);
+      if (!produtoDescricao) produtoDescricao = toStrOrNull(r.produtoDescricao);
+      componentes.push({
+        idComponente: toInt(r.idComponente),
+        componenteCodigo: toStrOrNull(r.componenteCodigo),
+        componenteDescricao: toStrOrNull(r.componenteDescricao),
+        qtde: qtdeComp,
+        valorUnitario: Math.round(valorUnitario * 100000) / 100000,
+        custoTotal: custoLinha,
+      });
+      custoTotal += custoLinha;
+    }
+
+    return {
+      ficha: {
+        idProduto,
+        produtoCodigo,
+        produtoDescricao,
+        mes,
+        ano,
+        qtdeVendida: qtde,
+        componentes,
+        custoTotal: Math.round(custoTotal * 100) / 100,
+      },
+    };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error('[queryDreCpvSoAcoFicha]', msg);
+    return { ficha: null, erro: msg };
   }
 }

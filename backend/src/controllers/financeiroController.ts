@@ -60,7 +60,11 @@ import {
   queryDreReceitaVendasDetalhe,
   queryDreReceitaVendasProdutos,
 } from '../data/dreReceitaVendasRepository.js';
-import { queryDreCpvSoAco, queryDreCpvSoAcoDetalhe } from '../data/dreCpvSoAcoRepository.js';
+import {
+  queryDreCpvSoAco,
+  queryDreCpvSoAcoDetalhe,
+  queryDreCpvSoAcoFicha,
+} from '../data/dreCpvSoAcoRepository.js';
 import { queryDreCpvMoveisDireto } from '../data/dreCpvMoveisDiretoRepository.js';
 import { queryDreDevolucoes, queryDreDevolucoesDetalhe } from '../data/dreDevolucoesRepository.js';
 import { carregarSaidasSoAcoDre, queryDreNomusSaidasDetalhe, queryDreFornecedorOpcoes, queryDreRateioFornecedorTotais } from '../data/dreSaidasSoAcoRepository.js';
@@ -1542,6 +1546,37 @@ export async function getDreCpvSoAcoDetalhe(req: Request, res: Response): Promis
     grupoProduto,
     erro,
   });
+}
+
+/**
+ * GET /api/financeiro/dre/cpv-so-aco/ficha
+ * Composição da ficha técnica (BOM) com qtde e valor unitário (custo médio do mês).
+ */
+export async function getDreCpvSoAcoFicha(req: Request, res: Response): Promise<void> {
+  const idProduto = Math.trunc(Number(req.query.idProduto ?? 0));
+  const mes = Math.trunc(Number(req.query.mes ?? 0));
+  const ano = Math.trunc(Number(req.query.ano ?? 0));
+  const qtde = Number(req.query.qtde ?? 0);
+
+  if (!Number.isFinite(idProduto) || idProduto <= 0) {
+    res.status(400).json({ error: 'idProduto inválido.' });
+    return;
+  }
+  if (!Number.isFinite(mes) || mes < 1 || mes > 12 || !Number.isFinite(ano) || ano < 2000) {
+    res.status(400).json({ error: 'Informe mes (1-12) e ano válidos.' });
+    return;
+  }
+  if (!Number.isFinite(qtde) || qtde <= 0) {
+    res.status(400).json({ error: 'qtde inválida.' });
+    return;
+  }
+
+  const { ficha, erro } = await queryDreCpvSoAcoFicha({ idProduto, mes, ano, qtde });
+  if (erro && !ficha) {
+    res.status(503).json({ ficha: null, erro, error: erro });
+    return;
+  }
+  res.json({ ficha, erro });
 }
 
 /**

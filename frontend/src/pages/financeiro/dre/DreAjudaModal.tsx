@@ -87,7 +87,7 @@ const SECOES: SecaoAjuda[] = [
       {
         titulo: 'Detalhe do CPV (Só Aço)',
         texto:
-          'Clique na célula de 6.1.1, 6.1.2 ou 6.2.2 (e nos grupos de produto) para abrir as notas no mesmo modelo das devoluções: NF, pedido, cliente, quantidade de itens, valor de venda e custo da nota. Expandindo a nota, cada produto mostra qtde, valor, custo e margem % ((valor − custo) / valor). O total de custo do modal deve bater com a célula da grade.',
+          'Clique na célula de 6.1.1, 6.1.2 ou 6.2.2 (e nos grupos de produto) para abrir as notas no mesmo modelo das devoluções: NF, pedido, cliente, quantidade de itens, valor de venda e custo da nota. Expandindo a nota, cada produto mostra código, descrição, qtde, valor, custo e margem % ((valor − custo) / valor). Clique no produto para ver a ficha técnica (composição BOM) com quantidade e valor unitário de cada componente. O total de custo do modal deve bater com a célula da grade.',
       },
     ],
   },
