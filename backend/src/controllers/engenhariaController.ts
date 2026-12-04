@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
 import { prisma } from '../config/prisma.js';
+import { injetarValorUnitarioEntrada } from '../data/valorUnitarioEntradaConvertido.js';
 
 const SQL_BASE = `
 SELECT
@@ -209,7 +210,7 @@ From
 `.trim();
 
 // Segunda consulta: valor unitário por idProduto (idcomponente da primeira). Parâmetro: IN (:idproduto) em dois lugares.
-const SQL_VALOR_UNITARIO_BASE = `
+const SQL_VALOR_UNITARIO_BASE = injetarValorUnitarioEntrada(`
 Select Distinct cunit.idProduto,
   round(Case When cunit.bobina <> '' Then bobin.valorUnitarioTotal
     Else cunit.valorUnitarioTotal End, 2) As valorUnitario,
@@ -256,15 +257,7 @@ From (Select ud.idProduto,
       d.valorTotalFrete,
       p.nome,
       ide.qtde,
-      Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End As valorUnitario
+      {{VALOR_UNITARIO_ENTRADA}} As valorUnitario
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -292,15 +285,7 @@ From (Select ud.idProduto,
     Group By ide.idDocumentoEstoque) q On q.idDocumentoEntrada =
       m.idDocumentoEntrada
     Left Join (Select ide.idDocumentoEstoque As idDocumentoEntrada,
-      Sum((ide.qtde * (Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End))) As totalnota
+      Sum((ide.qtde * ({{VALOR_UNITARIO_ENTRADA}}))) As totalnota
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -412,15 +397,7 @@ From (Select ud.idProduto,
         End) Else Upper(p.descricao)
       End, 'BOBINA INTEIRA', 'BOBINA SLITADA') As bobina,
       ide.qtde,
-      Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End As valorUnitario
+      {{VALOR_UNITARIO_ENTRADA}} As valorUnitario
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -448,15 +425,7 @@ From (Select ud.idProduto,
     Group By ide.idDocumentoEstoque) q On q.idDocumentoEntrada =
       m.idDocumentoEntrada
     Left Join (Select ide.idDocumentoEstoque As idDocumentoEntrada,
-      Sum((ide.qtde * (Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End))) As totalnota
+      Sum((ide.qtde * ({{VALOR_UNITARIO_ENTRADA}}))) As totalnota
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -515,7 +484,7 @@ From (Select ud.idProduto,
   From atributoprodutovalor apv
     Left Join atributolistaopcao alo On alo.id = apv.idListaOpcao
   Where apv.idAtributo = 540 and apv.idproduto in (__IN_IDS__)) tm On tm.idProduto = cunit.idProduto
-`.trim();
+`.trim());
 
 export interface ProdutoPrecificacaoRow {
   id: number;

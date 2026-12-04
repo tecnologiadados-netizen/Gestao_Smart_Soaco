@@ -89,6 +89,11 @@ const SECOES: SecaoAjuda[] = [
         texto:
           'Clique na célula de 6.1.1, 6.1.2 ou 6.2.2 (e nos grupos de produto) para abrir as notas no mesmo modelo das devoluções: NF, pedido, cliente, quantidade de itens, valor de venda e custo da nota. Expandindo a nota, cada produto mostra código, descrição, qtde, valor, custo e margem % ((valor − custo) / valor). Clique no produto para ver a ficha técnica (composição BOM) com quantidade e valor unitário de cada componente. O total de custo do modal deve bater com a célula da grade.',
       },
+      {
+        titulo: 'Conversão de unidade nas entradas (TN ↔ KG e similares)',
+        texto:
+          'No Nomus a quantidade da entrada pode já vir na unidade do estoque (ex.: kg) enquanto o valor unitário ainda está na unidade da NF (ex.: R$/tonelada). O CPV Só Aço (e a precificação / NCG que usam a mesma regra) normaliza esse unitário pelo fator de conversão do item antes de montar o custo médio: só divide quando o total da linha bate com a quantidade informada na NF. Assim o custo fica em R$/kg (e não ~1000× inflado), e a grade continua igual ao modal/ficha.',
+      },
     ],
   },
   {

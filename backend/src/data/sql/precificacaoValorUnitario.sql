@@ -1,6 +1,7 @@
--- Nota em tonelada com quantidade já em kg: o unitário fica em R$/t.
--- Mesma regra do double check (unidade da NF = tonelada, produto/PC = kg e
--- preço ainda ~1000× o do pedido): divide por 1000 antes de tirar impostos.
+-- Nota com conversão de UM (ex.: TN→KG): qtde já na UM do estoque e preço
+-- ainda na UM da NF. {{VALOR_UNITARIO_ENTRADA}} = fragmento
+-- fragments/valorUnitarioEntradaConvertido.sql (fator + integridade valorTotal
+-- + fallback TN/KG), mesma regra do Double Check / CPV DRE.
 Select Distinct cunit.idProduto,
   round(Case When cunit.bobina <> '' Then bobin.valorUnitarioTotal
     Else cunit.valorUnitarioTotal End, 2) As valorUnitario,
@@ -47,15 +48,7 @@ From (Select ud.idProduto,
       d.valorTotalFrete,
       p.nome,
       ide.qtde,
-      Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End As valorUnitario
+      {{VALOR_UNITARIO_ENTRADA}} As valorUnitario
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -83,15 +76,7 @@ From (Select ud.idProduto,
     Group By ide.idDocumentoEstoque) q On q.idDocumentoEntrada =
       m.idDocumentoEntrada
     Left Join (Select ide.idDocumentoEstoque As idDocumentoEntrada,
-      Sum((ide.qtde * (Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End))) As totalnota
+      Sum((ide.qtde * ({{VALOR_UNITARIO_ENTRADA}}))) As totalnota
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -203,15 +188,7 @@ From (Select ud.idProduto,
         End) Else Upper(p.descricao)
       End, 'BOBINA INTEIRA', 'BOBINA SLITADA') As bobina,
       ide.qtde,
-      Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End As valorUnitario
+      {{VALOR_UNITARIO_ENTRADA}} As valorUnitario
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto
@@ -239,15 +216,7 @@ From (Select ud.idProduto,
     Group By ide.idDocumentoEstoque) q On q.idDocumentoEntrada =
       m.idDocumentoEntrada
     Left Join (Select ide.idDocumentoEstoque As idDocumentoEntrada,
-      Sum((ide.qtde * (Case
-        When Lower(umi.nome) In ('t', 'ton', 'tonelada', 'toneladas')
-          And Lower(ump.nome) In ('kg', 'kgs', 'quilo', 'quilos', 'quilograma',
-            'quilogramas', 'kilograma', 'kilogramas')
-          And (pcKg.precoUnitario Is Null Or pcKg.precoUnitario <= 0
-            Or ide.valorUnitario / NullIf(pcKg.precoUnitario, 0) >= 100)
-        Then ide.valorUnitario / 1000
-        Else ide.valorUnitario
-      End))) As totalnota
+      Sum((ide.qtde * ({{VALOR_UNITARIO_ENTRADA}}))) As totalnota
     From itemdocumentoestoque ide
       Left Join documentoestoque d On d.id = ide.idDocumentoEstoque
       Left Join produto p On p.id = ide.idProduto

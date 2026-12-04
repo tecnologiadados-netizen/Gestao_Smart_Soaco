@@ -15,11 +15,12 @@ import {
 } from './dreMkpVariacoes.js';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
 import { aplicarLimiteDetalhe, LIMITE_DETALHE_DRE_MODAL } from './detalheLimite.js';
+import { injetarValorUnitarioEntrada } from './valorUnitarioEntradaConvertido.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function loadSql(name: string): string {
-  return readFileSync(join(__dirname, 'sql', name), 'utf-8');
+  return injetarValorUnitarioEntrada(readFileSync(join(__dirname, 'sql', name), 'utf-8'));
 }
 
 const PSM_PEDIDO_EMISAO_MIN = '2024-01-01';

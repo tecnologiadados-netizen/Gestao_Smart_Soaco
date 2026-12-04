@@ -7,6 +7,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import type { Pool } from 'mysql2/promise';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
+import { injetarValorUnitarioEntrada } from '../data/valorUnitarioEntradaConvertido.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,11 @@ function loadSqlBom(): string {
 }
 
 function loadSqlValor(): string {
-  if (!sqlValor) sqlValor = readFileSync(resolveSql('precificacaoValorUnitario.sql'), 'utf8');
+  if (!sqlValor) {
+    sqlValor = injetarValorUnitarioEntrada(
+      readFileSync(resolveSql('precificacaoValorUnitario.sql'), 'utf8'),
+    );
+  }
   return sqlValor;
 }
 
