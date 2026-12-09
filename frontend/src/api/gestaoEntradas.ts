@@ -532,7 +532,7 @@ export type StatusPedidoSugestao =
   | 'atendido_com_corte'
   | 'cancelado';
 
-export type SinalBuscaPedido = 'cnpj' | 'codigo' | 'descricao' | 'mencionado';
+export type SinalBuscaPedido = 'cnpj' | 'nome' | 'codigo' | 'descricao' | 'mencionado';
 
 export type ItemComparadoSugestao = {
   descricaoNota: string;
@@ -543,11 +543,16 @@ export type ItemComparadoSugestao = {
   totalNota: number;
   descricaoPedido: string | null;
   codigoPedido: string | null;
+  unidadePedido: string | null;
   qtdePedido: number | null;
   unitarioPedido: number | null;
   totalPedido: number | null;
+  fatorUnidade: number | null;
   quantidadeIgual: boolean;
   valorIgual: boolean;
+  peloSaldo?: boolean;
+  qtdeSaldo?: number | null;
+  qtdeAtendida?: number | null;
 };
 
 export type SugestaoVinculoPedido = {
@@ -565,6 +570,7 @@ export type SugestaoVinculoPedido = {
   aguardandoLiberacao: boolean;
   papel: 'sugerido' | 'tambem_igual';
   desempate: boolean;
+  criterioDesempate?: 'emissao' | 'saldo' | null;
   mencionado: boolean;
   sinais: SinalBuscaPedido[];
   itens: ItemComparadoSugestao[];

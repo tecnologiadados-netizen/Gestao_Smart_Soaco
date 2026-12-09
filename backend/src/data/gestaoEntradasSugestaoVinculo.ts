@@ -9,7 +9,10 @@ import { RECEBIMENTO_ID_EMPRESA_SO_ACO } from './recebimentoNomusRepository.js';
 import { extrairPedidosMencionadosXml, type PedidoMencionadoXml } from './pedidosMencionadosXml.js';
 import {
   extrairNotaParaBusca,
+  relacaoNomeFornecedor,
+  statusItemPedidoSugestao,
   sugestaoDePedidoMencionado,
+  juntarSugestoes,
   sugerirVinculos,
   type ItemNotaBusca,
   type ItemComparado,
@@ -18,6 +21,7 @@ import {
   type SinalBusca,
   type StatusPedidoSugestao,
   type SugestaoVinculo,
+  type VinculoFornecedor,
 } from './sugestaoVinculoPedido.js';
 
 export type LinhaSugestaoVinculo = {
@@ -93,17 +97,23 @@ SELECT
   DATE(pc.dataEmissao) AS dataEmissao,
   NULLIF(TRIM(forn.nome), '') AS nomeFornecedor,
   REPLACE(REPLACE(REPLACE(REPLACE(IFNULL(forn.cnpjCpf, ''), '.', ''), '/', ''), '-', ''), ' ', '') AS cnpj,
+  tt.vNF AS valorPedido,
   COALESCE(NULLIF(TRIM(u.nome), ''), NULLIF(TRIM(f.nome), ''), NULLIF(TRIM(pes.nome), '')) AS comprador,
   ipc.id AS idItem,
   ipc.status AS status,
+  ipc.liberado AS liberado,
   ipc.qtde AS qtde,
+  IFNULL(ipc.qtdeAtendida, 0) AS qtdeAtendida,
   ipc.precoUnitario AS precoUnitario,
   COALESCE(ipc.valorTotalComDesconto, ipc.valorTotal, 0) AS valorTotal,
   NULLIF(TRIM(prod.descricao), '') AS descricao,
+  NULLIF(TRIM(COALESCE(NULLIF(TRIM(um.abreviatura), ''), um.nome)), '') AS unidade,
   NULLIF(TRIM(cpe.codigo), '') AS codigoFornecedor
 FROM itempedidocompra ipc
 INNER JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
+LEFT JOIN totaltributacao tt ON tt.id = pc.idTotalTributacao
 INNER JOIN produto prod ON prod.id = ipc.idProduto
+LEFT JOIN unidademedida um ON um.id = ipc.idUnidadeMedida
 LEFT JOIN pessoa forn ON forn.id = pc.idFornecedor
 LEFT JOIN usuario u ON u.id = pc.idComprador
 LEFT JOIN funcionario f ON f.id = u.idFuncionario
@@ -112,6 +122,23 @@ LEFT JOIN codigoprodutoexterno cpe
   ON cpe.idProduto = ipc.idProduto AND cpe.idPessoa = pc.idFornecedor
 WHERE __FILTRO__
   AND ipc.status IN (2, 3, 4)
+`.trim();
+
+const SQL_CABECALHOS = `
+SELECT
+  pc.id AS idPedido,
+  NULLIF(TRIM(forn.nome), '') AS nomeFornecedor,
+  tt.vNF AS valorPedido
+FROM pedidocompra pc
+INNER JOIN pessoa forn ON forn.id = pc.idFornecedor
+LEFT JOIN totaltributacao tt ON tt.id = pc.idTotalTributacao
+WHERE pc.dataEmissao >= DATE_SUB(?, INTERVAL 24 MONTH)
+  AND EXISTS (
+    SELECT 1
+    FROM itempedidocompra ipc
+    WHERE ipc.idPedidoCompra = pc.id
+      AND ipc.status IN (2, 3, 4)
+  )
 `.trim();
 
 type NotaPronta = {
@@ -166,13 +193,21 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-function statusDe(codigo: number): StatusPedidoSugestao | null {
-  if (codigo === 1) return 'atendido_totalmente';
-  if (codigo === 2) return 'liberado';
-  if (codigo === 3) return 'aguardando_liberacao';
-  if (codigo === 4) return 'atendido_parcialmente';
-  if (codigo === 5) return 'atendido_com_corte';
-  if (codigo === 6) return 'cancelado';
+function totaisProximos(a: number | null, b: number | null, fracao: number): boolean {
+  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return false;
+  const base = Math.max(Math.abs(a), Math.abs(b));
+  if (base <= 0.05) return true;
+  return Math.abs(a - b) / base <= fracao;
+}
+
+function vinculoDoFornecedor(
+  nota: { cnpj: string | null; nomeFornecedor: string | null; valor: number | null },
+  pedido: { cnpj: string | null; nomeFornecedor: string | null; valorTotal?: number | null },
+): VinculoFornecedor | null {
+  if (nota.cnpj && pedido.cnpj && nota.cnpj === pedido.cnpj) return 'cnpj';
+  const relacao = relacaoNomeFornecedor(nota.nomeFornecedor, pedido.nomeFornecedor);
+  if (relacao === 'igual' || relacao === 'contem') return 'nome';
+  if (relacao === 'token' && totaisProximos(nota.valor, pedido.valorTotal ?? null, 0.02)) return 'nome_total';
   return null;
 }
 
@@ -209,6 +244,7 @@ function fundirPedido(destino: Map<number, PedidoMontado>, pedido: PedidoMontado
       if (!existe.codigosFornecedor.includes(codigo)) existe.codigosFornecedor.push(codigo);
     }
   }
+  if (atual.valorTotal == null && pedido.valorTotal != null) atual.valorTotal = pedido.valorTotal;
 }
 
 function montarPedidos(rows: Record<string, unknown>[]): PedidoMontado[] {
@@ -217,7 +253,7 @@ function montarPedidos(rows: Record<string, unknown>[]): PedidoMontado[] {
   for (const row of rows) {
     const idPedido = toInt(row.idPedido);
     const idItem = toInt(row.idItem);
-    const status = statusDe(toInt(row.status));
+    const status = statusItemPedidoSugestao(toInt(row.status), toInt(row.liberado) === 1);
     const descricao = strOrNull(row.descricao);
     if (idPedido <= 0 || idItem <= 0 || !status || !descricao) continue;
     let pedido = porPedido.get(idPedido);
@@ -228,6 +264,7 @@ function montarPedidos(rows: Record<string, unknown>[]): PedidoMontado[] {
         dataEmissao: formatSqlDateYmd(row.dataEmissao),
         nomeFornecedor: strOrNull(row.nomeFornecedor),
         comprador: strOrNull(row.comprador),
+        valorTotal: toValor(row.valorPedido),
         mesmoFornecedor: false,
         cnpj: soDigitos(strOrNull(row.cnpj)) || null,
         itens: [],
@@ -242,8 +279,10 @@ function montarPedidos(rows: Record<string, unknown>[]): PedidoMontado[] {
         codigosFornecedor: [],
         descricao,
         quantidade: toNum(row.qtde),
+        qtdeAtendida: toNum(row.qtdeAtendida),
         valorUnitario: toNum(row.precoUnitario),
         valorTotal: toNum(row.valorTotal),
+        unidade: strOrNull(row.unidade),
       };
       porItem.set(idItem, item);
       pedido.itens.push(item);
@@ -317,6 +356,35 @@ export async function querySugestaoVinculoDestinadas(params: {
     );
     const pedidos = new Map<number, PedidoMontado>();
     for (const pedido of [...porFornecedor, ...porCodigo]) fundirPedido(pedidos, pedido);
+
+    const [cabecalhos] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, SQL_CABECALHOS, [
+      params.dataInicio,
+    ]);
+    const idsPorNota = new Map<number, Set<number>>();
+    const idsNome = new Set<number>();
+    for (const nota of notas) {
+      const ids = new Set<number>();
+      for (const row of Array.isArray(cabecalhos) ? cabecalhos : []) {
+        const idPedido = toInt(row.idPedido);
+        if (idPedido <= 0) continue;
+        const relacao = relacaoNomeFornecedor(nota.nomeFornecedor, strOrNull(row.nomeFornecedor));
+        const serve =
+          relacao === 'igual' ||
+          relacao === 'contem' ||
+          (relacao === 'token' && totaisProximos(nota.valor, toValor(row.valorPedido), 0.02));
+        if (!serve) continue;
+        ids.add(idPedido);
+        idsNome.add(idPedido);
+      }
+      idsPorNota.set(nota.idDestinada, ids);
+    }
+    const faltantes = [...idsNome].filter((id) => !pedidos.has(id));
+    for (const pedido of montarPedidos(
+      await queryIn(SQL_ITENS.replace('__FILTRO__', 'pc.id IN (__LISTA__)'), '__LISTA__', faltantes),
+    )) {
+      fundirPedido(pedidos, pedido);
+    }
+
     const lista = [...pedidos.values()];
     const pedidosPorCnpj = new Map<string, PedidoMontado[]>();
     const pedidosPorCodigo = new Map<string, PedidoMontado[]>();
@@ -368,15 +436,20 @@ export async function querySugestaoVinculoDestinadas(params: {
         if (chave.length < 3) continue;
         for (const pedido of pedidosPorCodigo.get(chave) ?? []) candidatos.set(pedido.idPedido, pedido);
       }
+      for (const idPedido of idsPorNota.get(nota.idDestinada) ?? []) {
+        const pedido = pedidos.get(idPedido);
+        if (pedido) candidatos.set(pedido.idPedido, pedido);
+      }
+      const notaBusca = { dataEmissao: nota.dataEmissao, valor: nota.valor, itens: nota.itens };
       const busca =
         nota.itens.length === 0
           ? []
           : sugerirVinculos(
-              { dataEmissao: nota.dataEmissao, itens: nota.itens },
-              [...candidatos.values()].map((pedido) => ({
-                ...pedido,
-                mesmoFornecedor: nota.cnpj != null && pedido.cnpj === nota.cnpj,
-              }))
+              notaBusca,
+              [...candidatos.values()].map((pedido) => {
+                const vinculo = vinculoDoFornecedor(nota, pedido);
+                return { ...pedido, mesmoFornecedor: vinculo != null, vinculoFornecedor: vinculo ?? undefined };
+              }),
             );
       const citados: SugestaoVinculo[] = [];
       const idsCitados = new Set<number>();
@@ -384,14 +457,16 @@ export async function querySugestaoVinculoDestinadas(params: {
         const pedido = porNome.get(chaveNome(mencionado.nome));
         if (!pedido || idsCitados.has(pedido.idPedido)) continue;
         idsCitados.add(pedido.idPedido);
+        const vinculo = vinculoDoFornecedor(nota, pedido);
         citados.push(
-          sugestaoDePedidoMencionado(
-            { dataEmissao: nota.dataEmissao, itens: nota.itens },
-            { ...pedido, mesmoFornecedor: nota.cnpj != null && pedido.cnpj === nota.cnpj },
-          ),
+          sugestaoDePedidoMencionado(notaBusca, {
+            ...pedido,
+            mesmoFornecedor: vinculo != null,
+            vinculoFornecedor: vinculo ?? undefined,
+          }),
         );
       }
-      const sugestoes = [...citados, ...busca.filter((item) => !idsCitados.has(item.idPedido))];
+      const sugestoes = juntarSugestoes(citados, busca);
       linhas.push({
         idDestinada: nota.idDestinada,
         numero: nota.numero,
