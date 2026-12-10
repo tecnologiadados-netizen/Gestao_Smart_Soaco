@@ -1523,6 +1523,8 @@ export type DoubleCheckInNota = {
     status: 'in_progress' | 'completed' | 'cancelled' | null;
     responsavel?: string | null;
   }>;
+  /** Código da avaliação negativa gerada na confirmação da conferência. */
+  avaliacaoFornecedorId?: number | null;
   /** Orientação do financeiro quando esta nota carrega a tarefa pendente. */
   tarefaFinanceiro?: {
     itemId: number;
@@ -1750,6 +1752,8 @@ export async function conferirDoubleCheckIn(params: {
   jaConferido?: boolean;
   reconferido?: boolean;
   alertaNfPcEnviado?: boolean;
+  avaliacaoFornecedorId?: number | null;
+  avaliacaoAviso?: string | null;
   erro?: string;
 }> {
   const res = await apiFetch('/api/compras/double-checkin/conferir', {
@@ -1769,6 +1773,8 @@ export async function conferirDoubleCheckIn(params: {
     jaConferido?: boolean;
     reconferido?: boolean;
     alertaNfPcEnviado?: boolean;
+    avaliacaoFornecedorId?: number | null;
+    avaliacaoAviso?: string | null;
     error?: string;
   };
   if (!res.ok) {
@@ -1787,6 +1793,9 @@ export async function conferirDoubleCheckIn(params: {
     jaConferido: body.jaConferido,
     reconferido: body.reconferido,
     alertaNfPcEnviado: body.alertaNfPcEnviado,
+    avaliacaoFornecedorId:
+      typeof body.avaliacaoFornecedorId === 'number' ? body.avaliacaoFornecedorId : null,
+    avaliacaoAviso: body.avaliacaoAviso ?? null,
   };
 }
 
@@ -2339,6 +2348,8 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
   ok: boolean;
   decisao?: DoubleCheckInComparativoDecisao;
   decisoesReplicadas?: DoubleCheckInComparativoDecisao[];
+  avaliacaoGerada?: boolean;
+  avaliacaoAviso?: string | null;
   erro?: string;
 }> {
   const res = await apiFetch('/api/compras/double-checkin/comparativo-decisao', {
@@ -2349,6 +2360,8 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
     ok?: boolean;
     decisao?: DoubleCheckInComparativoDecisao;
     decisoesReplicadas?: DoubleCheckInComparativoDecisao[];
+    avaliacaoGerada?: boolean;
+    avaliacaoAviso?: string | null;
     error?: string;
   };
   if (!res.ok) {
@@ -2358,7 +2371,46 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
     ok: true,
     decisao: body.decisao,
     decisoesReplicadas: Array.isArray(body.decisoesReplicadas) ? body.decisoesReplicadas : [],
+    avaliacaoGerada: body.avaliacaoGerada === true,
+    avaliacaoAviso: body.avaliacaoAviso ?? null,
   };
+}
+
+export type DoubleCheckInAvaliacaoDestinatario = {
+  id: number;
+  login: string;
+  nome: string | null;
+  email: string | null;
+};
+
+export async function fetchDoubleCheckInAvaliacaoDestinatarios(): Promise<{
+  usuarioIds: number[];
+  usuarios: DoubleCheckInAvaliacaoDestinatario[];
+  erro?: string;
+}> {
+  const res = await apiFetch('/api/compras/double-checkin/avaliacao-destinatarios');
+  const body = (await res.json().catch(() => ({}))) as {
+    usuarioIds?: number[];
+    usuarios?: DoubleCheckInAvaliacaoDestinatario[];
+    error?: string;
+  };
+  if (!res.ok) return { usuarioIds: [], usuarios: [], erro: body.error ?? res.statusText };
+  return {
+    usuarioIds: body.usuarioIds ?? [],
+    usuarios: body.usuarios ?? [],
+  };
+}
+
+export async function saveDoubleCheckInAvaliacaoDestinatarios(
+  usuarioIds: number[]
+): Promise<{ ok: boolean; usuarioIds: number[]; erro?: string }> {
+  const res = await apiFetch('/api/compras/double-checkin/avaliacao-destinatarios', {
+    method: 'PUT',
+    body: { usuarioIds },
+  });
+  const body = (await res.json().catch(() => ({}))) as { usuarioIds?: number[]; error?: string };
+  if (!res.ok) return { ok: false, usuarioIds, erro: body.error ?? res.statusText };
+  return { ok: true, usuarioIds: body.usuarioIds ?? usuarioIds };
 }
 
 export async function addDoubleCheckInComparativoObservacao(params: {

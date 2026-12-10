@@ -9,6 +9,7 @@ import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPorta
 import GradeCelulaModalBtn from '../../components/pcp/GradeCelulaModalBtn';
 import { useAuth } from '../../contexts/AuthContext';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
+import { criarMatcherTextoLivre, PLACEHOLDER_BUSCA_TEXTO_LIVRE } from '../../utils/textoLivreBusca';
 import {
   podeAcessarDigitacaoConferencia,
   podeAbrirTelaDigitacaoConferencia,
@@ -19,8 +20,10 @@ import { imprimirItensConferencia } from './imprimirItensConferencia';
 import {
   fetchRecebimentoDigitacaoDocumento,
   fetchRecebimentoDigitacaoPendencias,
+  fetchRecebimentoQualidadeEmail,
   postRecebimentoDigitacaoDevolver,
   postRecebimentoDigitacaoItem,
+  saveRecebimentoQualidadeEmail,
   type RecebimentoDigitacaoDetalhe,
   type RecebimentoPendenciaConferente,
   type RecebimentoProdutoConferente,
@@ -147,6 +150,16 @@ export default function DigitacaoConferenciaPage() {
   );
   const qtdeRef = useRef<HTMLInputElement>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [avisoQualidade, setAvisoQualidade] = useState<string | null>(null);
+  const [modalQualidade, setModalQualidade] = useState(false);
+  const [emailAberto, setEmailAberto] = useState(false);
+  const [emailUsuarios, setEmailUsuarios] = useState<
+    { id: number; nome: string | null; login: string; email: string | null }[]
+  >([]);
+  const [emailIds, setEmailIds] = useState<number[]>([]);
+  const [emailBusca, setEmailBusca] = useState('');
+  const [emailErro, setEmailErro] = useState<string | null>(null);
+  const [emailSalvando, setEmailSalvando] = useState(false);
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -316,9 +329,19 @@ export default function DigitacaoConferenciaPage() {
       });
       atualizarProduto(modalDoc.idDocumento, r.produto);
       setQtde('');
+      if (r.contatarQualidade) {
+        setModalDoc((prev) =>
+          prev ? { ...prev, status: r.status, statusLabel: r.statusLabel } : prev
+        );
+        setAvisoQualidade(r.emailAviso ?? null);
+        setModalQualidade(true);
+        return;
+      }
       if (r.retornouMesa) {
         fecharAposRetornoMesa(
-          r.status === 'DIVERGENCIA'
+          r.status === 'AGUARDANDO_QUALIDADE'
+            ? 'Conferência encerrada. A falta é relevante: a linha foi para a Qualidade emitir a RNC.'
+            : r.status === 'DIVERGENCIA'
             ? 'Conferência encerrada. Os itens com erro voltam para a Mesa; os conferidos ficam concluídos.'
             : 'Conferência ok. O documento fica aguardando a Mesa alterar a movimentação no Nomus.'
         );
@@ -357,7 +380,15 @@ export default function DigitacaoConferenciaPage() {
     setDevolviendo(true);
     setFeedbackRetorno('loading');
     try {
-      await postRecebimentoDigitacaoDevolver(modalDoc.idDocumento);
+      const r = await postRecebimentoDigitacaoDevolver(modalDoc.idDocumento);
+      if (r.contatarQualidade) {
+        setModalDoc((prev) =>
+          prev ? { ...prev, status: r.status, statusLabel: r.statusLabel } : prev
+        );
+        setAvisoQualidade(r.emailAviso);
+        setModalQualidade(true);
+        return;
+      }
       fecharAposRetornoMesa(
         temDivergencia
           ? 'Conferência encerrada. Os itens com erro voltam para a Mesa; os conferidos ficam concluídos.'
@@ -384,6 +415,26 @@ export default function DigitacaoConferenciaPage() {
           <h1 className="mt-1 text-xl font-semibold text-slate-800 dark:text-slate-100">
             Digitação conferência
           </h1>
+          {podePendencias && (
+            <button
+              type="button"
+              className={`${btnSecondary} mt-3`}
+              onClick={() => {
+                setEmailAberto(true);
+                setEmailErro(null);
+                void fetchRecebimentoQualidadeEmail()
+                  .then((cfg) => {
+                    setEmailUsuarios(cfg.usuarios);
+                    setEmailIds(cfg.ids);
+                  })
+                  .catch((e) =>
+                    setEmailErro(e instanceof Error ? e.message : 'Não foi possível carregar os destinatários.')
+                  );
+              }}
+            >
+              E-mail da qualidade
+            </button>
+          )}
           {podeHistorico && podePendencias && (
             <div
               className="mt-3 flex gap-1 border-b border-slate-200 dark:border-slate-700"
@@ -601,8 +652,8 @@ export default function DigitacaoConferenciaPage() {
                   Selecione o produto do documento e informe a quantidade física. Se o item era para vir e não
                   veio, digite 0: as 3 chances valem igual e, se não bater com a nota, o sistema marca a
                   divergência. A quantidade da NF não aparece nesta tela. Na terceira divergência o item fica
-                  marcado e a conferência continua nos demais. O documento volta para a Mesa só quando todos os
-                  itens forem encerrados.
+                  marcado e a conferência continua nos demais. Quando todos os itens encerram e algum ficou
+                  divergente, a tela pede para contatar a Qualidade e envia o e-mail configurado.
                 </p>
                 <table className="min-w-full text-sm">
                   <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900">
@@ -666,6 +717,22 @@ export default function DigitacaoConferenciaPage() {
                 }`}
                 aria-busy={detalheLoading}
               >
+                {(modalDoc.status === 'AGUARDANDO_QUALIDADE' ||
+                  modalDoc.status === 'AGUARDANDO_COMPRAS') && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+                    <p className="font-semibold">
+                      {modalDoc.status === 'AGUARDANDO_QUALIDADE'
+                        ? 'Contate o setor de qualidade'
+                        : 'Em tratamento do setor de compras'}
+                    </p>
+                    <p className="mt-1">
+                      {modalDoc.status === 'AGUARDANDO_QUALIDADE'
+                        ? 'O e-mail já foi enviado. Mesmo assim, entre em contato com a Qualidade para ela tratar o caso.'
+                        : 'A Qualidade já vinculou a RNC. Aguarde a Mesa devolver esta conferência.'}
+                    </p>
+                    {avisoQualidade ? <p className="mt-1 text-xs">{avisoQualidade}</p> : null}
+                  </div>
+                )}
                 <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Incluir contagem</p>
                 <form
                   className="flex flex-wrap items-end gap-3"
@@ -680,7 +747,13 @@ export default function DigitacaoConferenciaPage() {
                       className={`${inputClass} w-full`}
                       value={idItem === '' ? '' : String(idItem)}
                       onChange={(e) => setIdItem(e.target.value ? Number(e.target.value) : '')}
-                      disabled={!itensCarregados || salvando || devolviendo || pendentes.length === 0}
+                      disabled={
+                        !itensCarregados ||
+                        salvando ||
+                        devolviendo ||
+                        pendentes.length === 0 ||
+                        modalDoc.status !== 'EM_CONFERENCIA'
+                      }
                     >
                       <option value="">Selecione…</option>
                       {pendentes.map((p) => (
@@ -697,21 +770,39 @@ export default function DigitacaoConferenciaPage() {
                       className={`${inputClass} w-full`}
                       value={qtde}
                       onChange={(e) => setQtde(e.target.value)}
-                      disabled={!itensCarregados || salvando || devolviendo || idItem === ''}
+                      disabled={
+                        !itensCarregados ||
+                        salvando ||
+                        devolviendo ||
+                        idItem === '' ||
+                        modalDoc.status !== 'EM_CONFERENCIA'
+                      }
                       inputMode="decimal"
                     />
                   </div>
                   <button
                     type="submit"
                     className={btnPrimary}
-                    disabled={!itensCarregados || salvando || devolviendo || idItem === ''}
+                    disabled={
+                      !itensCarregados ||
+                      salvando ||
+                      devolviendo ||
+                      idItem === '' ||
+                      modalDoc.status !== 'EM_CONFERENCIA'
+                    }
                   >
                     Adicionar
                   </button>
                   <button
                     type="button"
                     className={btnPrimary}
-                    disabled={!itensCarregados || salvando || devolviendo || !todosEncerrados}
+                    disabled={
+                      !itensCarregados ||
+                      salvando ||
+                      devolviendo ||
+                      !todosEncerrados ||
+                      modalDoc.status !== 'EM_CONFERENCIA'
+                    }
                     onClick={() => void devolver()}
                   >
                     Devolver à Mesa
@@ -722,10 +813,10 @@ export default function DigitacaoConferenciaPage() {
                     Todos os itens conferidos. Devolva à Mesa para ela alterar a movimentação no Nomus.
                   </p>
                 )}
-                {todosEncerrados && temDivergencia && (
+                {todosEncerrados && temDivergencia && modalDoc.status === 'EM_CONFERENCIA' && (
                   <p className="text-sm text-rose-700 dark:text-rose-300">
-                    Há itens com 3 tentativas esgotadas. Devolva à Mesa para avaliar só esses. Os conferidos
-                    permanecem concluídos.
+                    Há itens com 3 tentativas esgotadas. Ao devolver, a tela pede para contatar a Qualidade. Os
+                    conferidos permanecem concluídos.
                   </p>
                 )}
                 {acaoOk && (
@@ -766,6 +857,152 @@ export default function DigitacaoConferenciaPage() {
               <p className="max-w-sm text-center text-sm font-medium tracking-tight text-white/90">
                 {feedbackRetorno === 'loading' ? 'Carregando...' : feedbackMsg}
               </p>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {modalQualidade &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[10200] flex items-center justify-center bg-slate-950/55 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl dark:border-amber-700 dark:bg-slate-800"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="contato-qualidade-titulo"
+            >
+              <h3 id="contato-qualidade-titulo" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Contate o setor de qualidade
+              </h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                O e-mail já foi enviado. Mesmo assim, entre em contato com a Qualidade para ela tratar o caso.
+              </p>
+              {avisoQualidade ? (
+                <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{avisoQualidade}</p>
+              ) : null}
+              <div className="mt-4 flex justify-end">
+                <button type="button" className={btnPrimary} onClick={() => setModalQualidade(false)}>
+                  Entendi
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {emailAberto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10060] flex items-center justify-center bg-slate-900/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setEmailAberto(false)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-600 dark:bg-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">E-mail da qualidade</h3>
+                <p className="text-sm text-slate-500">
+                  Quem recebe o aviso quando a conferência às cegas encontra divergência de quantidade. O usuário precisa ter e-mail cadastrado.
+                </p>
+                <input
+                  className={`${inputClass} mt-3 w-full`}
+                  value={emailBusca}
+                  onChange={(e) => setEmailBusca(e.target.value)}
+                  placeholder={PLACEHOLDER_BUSCA_TEXTO_LIVRE}
+                />
+              </div>
+              <div className="relative min-h-[10rem] flex-1 overflow-auto px-5 py-3">
+                {emailErro && <p className="mb-2 text-sm text-rose-600">{emailErro}</p>}
+                <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-600">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium uppercase tracking-wide text-slate-500 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-400">
+                        <th className="w-10 border-r border-slate-200 px-2 py-2 dark:border-slate-600" />
+                        <th className="border-r border-slate-200 px-3 py-2 dark:border-slate-600">Nome</th>
+                        <th className="px-3 py-2">E-mail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {emailUsuarios
+                        .filter((u) =>
+                          criarMatcherTextoLivre(emailBusca)(`${u.nome ?? ''} ${u.login} ${u.email ?? ''}`)
+                        )
+                        .map((u) => {
+                          const checked = emailIds.includes(u.id);
+                          const semEmail = !u.email?.trim();
+                          const inputId = `digitacao-qualidade-email-${u.id}`;
+                          return (
+                            <tr
+                              key={u.id}
+                              className="border-b border-slate-200 last:border-b-0 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700/40"
+                            >
+                              <td className="border-r border-slate-200 px-2 py-2 text-center dark:border-slate-600">
+                                <input
+                                  id={inputId}
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={semEmail}
+                                  onChange={() => {
+                                    setEmailIds((prev) =>
+                                      checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                    );
+                                  }}
+                                />
+                              </td>
+                              <td className="border-r border-slate-200 px-3 py-2 dark:border-slate-600">
+                                <label htmlFor={inputId} className={semEmail ? 'block' : 'block cursor-pointer'}>
+                                  <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">
+                                    {u.nome || u.login}
+                                  </span>
+                                  <span className="block text-xs text-slate-500">{u.login}</span>
+                                </label>
+                              </td>
+                              <td className="px-3 py-2">
+                                <label
+                                  htmlFor={inputId}
+                                  className={`block break-all text-xs ${
+                                    semEmail
+                                      ? 'text-slate-400'
+                                      : 'cursor-pointer text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {semEmail ? 'sem e-mail' : u.email}
+                                </label>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnSecondary} onClick={() => setEmailAberto(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={emailSalvando}
+                  onClick={() => {
+                    setEmailSalvando(true);
+                    setEmailErro(null);
+                    void saveRecebimentoQualidadeEmail(emailIds)
+                      .then(() => setEmailAberto(false))
+                      .catch((e) =>
+                        setEmailErro(e instanceof Error ? e.message : 'Não foi possível salvar.')
+                      )
+                      .finally(() => setEmailSalvando(false));
+                  }}
+                >
+                  Salvar
+                </button>
+              </div>
             </div>
           </div>,
           document.body

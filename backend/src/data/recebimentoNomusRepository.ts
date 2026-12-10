@@ -68,6 +68,8 @@ export const RECEBIMENTO_STATUS = {
   TRATAMENTO_COMPRAS: 'TRATAMENTO_COMPRAS',
   AGUARDANDO_DEVOLUCAO: 'AGUARDANDO_DEVOLUCAO',
   DEVOLUCAO_VINCULADA: 'DEVOLUCAO_VINCULADA',
+  AGUARDANDO_QUALIDADE: 'AGUARDANDO_QUALIDADE',
+  AGUARDANDO_COMPRAS: 'AGUARDANDO_COMPRAS',
   FINALIZADO: 'FINALIZADO',
   CANCELADO: 'CANCELADO',
 } as const;
@@ -83,6 +85,8 @@ export const RECEBIMENTO_STATUS_LABEL: Record<RecebimentoStatus, string> = {
   TRATAMENTO_COMPRAS: 'Tratamento compras',
   AGUARDANDO_DEVOLUCAO: 'Aguardando documento de devolução',
   DEVOLUCAO_VINCULADA: 'Devolução vinculada',
+  AGUARDANDO_QUALIDADE: 'Em contato com a qualidade',
+  AGUARDANDO_COMPRAS: 'Em tratamento do setor de compras',
   FINALIZADO: 'Concluído',
   CANCELADO: 'Cancelado',
 };

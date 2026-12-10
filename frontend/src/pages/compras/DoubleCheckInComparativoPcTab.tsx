@@ -33,6 +33,17 @@ const nfBrl4 = new Intl.NumberFormat('pt-BR', {
 });
 const nfNum = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
 
+/** Mesma comparação do backend: alíquota da nota maior que a do pedido é divergência real. */
+function aliquotaIpiNfMaiorQuePc(nf: number | null | undefined, pc: number | null | undefined): boolean {
+  const fator = 10 ** 4;
+  const arredondar = (n: number | null | undefined) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return 0;
+    return Math.round((v + Number.EPSILON) * fator) / fator;
+  };
+  return arredondar(nf) > arredondar(pc);
+}
+
 const UNIDADES_TONELADA = new Set(['t', 'ton', 'tonelada', 'toneladas']);
 const UNIDADES_QUILOGRAMA = new Set([
   'kg',
@@ -1207,17 +1218,22 @@ export default function DoubleCheckInComparativoPcTab({
       chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, c.id)
     );
     const decVigente = dec?.vigente === false ? undefined : dec;
+    const aliquotaIpiMaiorNaNota =
+      c.id === 'ipi' &&
+      linha.conferenciaIpi === 'percentual' &&
+      aliquotaIpiNfMaiorQuePc(linha.aliquotaIpiNF, linha.aliquotaIpiPC);
     const marcadoFaturadoParcial =
       c.id === 'qtde' &&
       faturadoParcialKeys.has(
         chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
       );
-    const natureza =
-      marcadoFaturadoParcial ||
-      (decVigente &&
-        ['arredondamento', 'ipi_reflexo', 'pedido_faturado_parcial'].includes(
-          decVigente.justificativaCodigo
-        ))
+    const natureza = aliquotaIpiMaiorNaNota
+      ? 'real'
+      : marcadoFaturadoParcial ||
+          (decVigente &&
+            ['arredondamento', 'ipi_reflexo', 'pedido_faturado_parcial'].includes(
+              decVigente.justificativaCodigo
+            ))
         ? 'benigna'
         : linha.naturezaDivergencias?.[c.id];
     const hist = historicoDaDecisao(dec);

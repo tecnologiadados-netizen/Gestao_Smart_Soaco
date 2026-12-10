@@ -440,11 +440,17 @@ export function buildFinanceiroMenuForUser(hasPermission: HasPermission): Financ
   return filtered;
 }
 
-export function buildRecebimentoMenuForUser(hasPermission: HasPermission): NavMenuEntry[] {
+export function buildRecebimentoMenuForUser(
+  hasPermission: HasPermission,
+  opts?: { recebeEmailQualidade?: boolean }
+): NavMenuEntry[] {
   const filtered: NavMenuEntry[] = [];
   for (const entry of RECEBIMENTO_MENU) {
     if (entry.kind !== 'link') continue;
-    if (entry.to === '/recebimento/mesa' && podeAcessarGestaoMesa(hasPermission)) {
+    if (
+      entry.to === '/recebimento/mesa' &&
+      (podeAcessarGestaoMesa(hasPermission) || opts?.recebeEmailQualidade)
+    ) {
       filtered.push(entry);
     }
     if (entry.to === '/recebimento/digitacao' && podeAbrirTelaDigitacaoConferencia(hasPermission)) {

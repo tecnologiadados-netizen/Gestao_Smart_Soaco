@@ -88,6 +88,12 @@ function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferen
             {volta.atribuidoEm ? ` · Enviado para conferência ${fmtDateTimeBr(volta.atribuidoEm)}` : ''}
             {volta.retornadoEm ? ` · Devolvido à Mesa ${fmtDateTimeBr(volta.retornadoEm)}` : ''}
           </p>
+          {volta.rncNumero ? (
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+              RNC {volta.rncNumero} vinculada nesta conferência
+              {volta.rncVinculadoPorLogin ? ` · ${volta.rncVinculadoPorLogin}` : ''}
+            </p>
+          ) : null}
         </div>
         {badgeStatus(volta.status, volta.statusLabel)}
       </div>

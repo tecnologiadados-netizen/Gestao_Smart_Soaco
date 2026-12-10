@@ -82,6 +82,12 @@ import {
   observacaoNaturezaDivergencia,
   type NaturezaDivergencia,
 } from '../services/doubleCheckInNatureza.js';
+import {
+  getDestinatariosAvaliacaoDoubleCheck,
+  listarIdsAvaliacaoDoubleCheck,
+  registrarAvaliacaoNaConferencia,
+  setDestinatariosAvaliacaoDoubleCheck,
+} from '../services/doubleCheckInAvaliacaoFornecedor.js';
 import { documentoConferidoComDivergencia } from '../services/doubleCheckInStatusConferencia.js';
 import {
   resolveDoubleCheckInFormularioAbsPath,
@@ -388,6 +394,8 @@ export type DoubleCheckInNotaComConferencia = DoubleCheckInNota & {
     status: 'in_progress' | 'completed' | 'cancelled' | null;
     responsavel: string | null;
   }>;
+  /** Avaliação negativa gerada na confirmação, quando houve divergência real aceita. */
+  avaliacaoFornecedorId: number | null;
 };
 
 type StatusOtimizaGravado = 'in_progress' | 'completed' | 'cancelled' | null;
@@ -443,10 +451,11 @@ async function enriquecerNotasComConferencia(
   const idsConferenciaCompleta = notas
     .filter((n) => regimeConferenciaPorDataEntrada(n.dataEntrada) === 'completa')
     .map((n) => n.idDocumento);
-  const [map, resumosAtuais, solicitacoesOtimiza] = await Promise.all([
+  const [map, resumosAtuais, solicitacoesOtimiza, avaliacoes] = await Promise.all([
     listarDocumentosConferidos(ids),
     carregarResumosDivergenciasAtuais(idsConferenciaCompleta),
     listarSolicitacoesOtimizaPorDocumentos(ids),
+    listarIdsAvaliacaoDoubleCheck(ids),
   ]);
   const consultadosOtimiza = await refrescarStatusOtimiza([...solicitacoesOtimiza.values()].flat());
   const nomes = await nomesConferidores([...map.values()]);
@@ -484,6 +493,7 @@ async function enriquecerNotasComConferencia(
         regimeConferencia === 'completa' && Boolean(atual?.temBenigna),
       temDivergenciaRealHistorica: Boolean(c?.temDivergenciaRealHistorica),
       totalDivergenciasReaisHistorica: c?.totalDivergenciasReaisHistorica ?? 0,
+      avaliacaoFornecedorId: avaliacoes.get(n.idDocumento) ?? null,
       otimizaVinculados: (solicitacoesOtimiza.get(n.idDocumento) ?? []).map((solicitacao) => {
         const status = statusOtimizaEfetivo(solicitacao.numero, solicitacao.status, consultadosOtimiza);
         return {
@@ -1936,6 +1946,22 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
     });
 
     const conferidoPor = await nomeConferidor(created.usuarioId, created.usuarioLogin);
+    let avaliacaoFornecedorId: number | null = null;
+    let avaliacaoAviso: string | null = null;
+    try {
+      const avaliacao = await registrarAvaliacaoNaConferencia({
+        idDocumento,
+        usuarioLogin: usuario.login,
+        linhas,
+        decisoes,
+      });
+      avaliacaoFornecedorId = avaliacao.id;
+      avaliacaoAviso = avaliacao.aviso;
+    } catch (errAvaliacao) {
+      const msgAvaliacao = errAvaliacao instanceof Error ? errAvaliacao.message : String(errAvaliacao);
+      console.error('[postDoubleCheckInConferir] avaliação de fornecedor', msgAvaliacao);
+      avaliacaoAviso = `A conferência foi confirmada, mas a avaliação não foi gravada: ${msgAvaliacao}`;
+    }
     const relato = montarRelatoConferencia({
       meta: {
         numeroNfe: typeof req.body?.numeroNfe === 'string' ? req.body.numeroNfe : null,
@@ -1998,6 +2024,8 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
       totalDivergenciasReaisHistorica: totalReaisHistorica,
       idDocumento,
       alertaNfPcEnviado,
+      avaliacaoFornecedorId,
+      avaliacaoAviso,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2091,6 +2119,17 @@ export async function putDoubleCheckInParametros(req: Request, res: Response): P
 /**
  * GET /api/compras/double-checkin/destinatarios
  */
+export async function getDoubleCheckInAvaliacaoDestinatarios(_req: Request, res: Response): Promise<void> {
+  const data = await getDestinatariosAvaliacaoDoubleCheck();
+  res.json(data);
+}
+
+export async function putDoubleCheckInAvaliacaoDestinatarios(req: Request, res: Response): Promise<void> {
+  const usuarioIds = Array.isArray(req.body?.usuarioIds) ? req.body.usuarioIds : [];
+  const ids = await setDestinatariosAvaliacaoDoubleCheck(usuarioIds);
+  res.json({ ok: true, usuarioIds: ids });
+}
+
 export async function getDoubleCheckInDestinatariosCtrl(_req: Request, res: Response): Promise<void> {
   try {
     const data = await getDoubleCheckInDestinatarios();

@@ -15,6 +15,8 @@ interface AuthContextValue {
   telaInicialPath: string | null;
   permissoes: string[];
   isMaster: boolean;
+  /** Recebe o e-mail de contato com a qualidade e pode vincular a RNC na Mesa. */
+  recebeEmailQualidade: boolean;
   /** Minutos sem interação antes do logout automático (definido no grupo). */
   logoutInatividadeMinutos: number | null;
   /** True após a primeira tentativa de carregar o perfil (independente de sucesso/falha). */
@@ -38,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [telaInicialPath, setTelaInicialPath] = useState<string | null>(null);
   const [permissoes, setPermissoes] = useState<string[]>([]);
   const [isMaster, setIsMaster] = useState(false);
+  const [recebeEmailQualidade, setRecebeEmailQualidade] = useState(false);
   const [logoutInatividadeMinutos, setLogoutInatividadeMinutos] = useState<number | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
 
@@ -50,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTelaInicialPath(null);
     setPermissoes([]);
     setIsMaster(false);
+    setRecebeEmailQualidade(false);
     setLogoutInatividadeMinutos(null);
   }, []);
 
@@ -70,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setTelaInicialPath(me.telaInicialPath ?? null);
       setPermissoes(me.permissoes ?? []);
       setIsMaster(!!me.isMaster);
+      setRecebeEmailQualidade(!!me.recebeEmailQualidade);
       setLogoutInatividadeMinutos(
         me.logoutInatividadeMinutos != null && me.logoutInatividadeMinutos > 0 ? me.logoutInatividadeMinutos : null
       );
@@ -134,13 +139,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       telaInicialPath,
       permissoes,
       isMaster,
+      recebeEmailQualidade,
       logoutInatividadeMinutos,
       profileLoaded,
       hasPermission,
       setUser,
       refreshUser,
     }),
-    [login, nome, grupo, isCommercialTeam, mustChangePassword, telaInicialPath, permissoes, isMaster, logoutInatividadeMinutos, profileLoaded, hasPermission, setUser, refreshUser]
+    [login, nome, grupo, isCommercialTeam, mustChangePassword, telaInicialPath, permissoes, isMaster, recebeEmailQualidade, logoutInatividadeMinutos, profileLoaded, hasPermission, setUser, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -15,9 +15,18 @@ import {
   fetchRecebimentoMesaConferentes,
   fetchRecebimentoMesaDocumentos,
   fetchRecebimentoMesaItens,
+  fetchRecebimentoTratativa,
   postRecebimentoMesaAcao,
   postRecebimentoMesaCancelar,
   postRecebimentoMesaDeliberar,
+  postRecebimentoMesaDevolverConferente,
+  fetchRecebimentoQualidadeEmail,
+  fetchRecebimentoRncsDisponiveis,
+  postRecebimentoMesaVincularRnc,
+  saveRecebimentoQualidadeEmail,
+  type RecebimentoRncDisponivel,
+  saveRecebimentoTratativa,
+  type RecebimentoTratativaConfig,
   type RecebimentoConferenteOpcao,
   type RecebimentoDetalhe,
   type RecebimentoDocumentoGrade,
@@ -172,7 +181,10 @@ function badgeStatus(status: RecebimentoStatusCodigo, label: string) {
         ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/40 dark:text-sky-200'
         : status === 'DIVERGENCIA'
           ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-500 dark:bg-rose-950/40 dark:text-rose-200'
-          : status === 'TRATAMENTO_COMPRAS' || status === 'AGUARDANDO_DEVOLUCAO'
+          : status === 'TRATAMENTO_COMPRAS' ||
+            status === 'AGUARDANDO_DEVOLUCAO' ||
+            status === 'AGUARDANDO_QUALIDADE' ||
+            status === 'AGUARDANDO_COMPRAS'
             ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500 dark:bg-amber-950/40 dark:text-amber-200'
           : status === 'CONFERIDO'
             ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500 dark:bg-amber-950/40 dark:text-amber-200'
@@ -205,6 +217,12 @@ function HistoricoVolta({
             {volta.atribuidoEm ? ` · Atribuído ${fmtDateTimeBr(volta.atribuidoEm)}` : ''}
             {` · Retorno ${fmtDateTimeBr(volta.retornadoEm)}`}
           </p>
+          {volta.rncNumero ? (
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+              RNC {volta.rncNumero} vinculada nesta conferência
+              {volta.rncVinculadoPorLogin ? ` · ${volta.rncVinculadoPorLogin}` : ''}
+            </p>
+          ) : null}
         </div>
         {badgeStatus(volta.status, volta.statusLabel)}
       </div>
@@ -265,8 +283,8 @@ function HistoricoVolta({
 }
 
 export default function GestaoMesaPage() {
-  const { hasPermission, nome, login } = useAuth();
-  const podeMesa = podeAcessarGestaoMesa(hasPermission);
+  const { hasPermission, nome, login, recebeEmailQualidade } = useAuth();
+  const podeMesa = podeAcessarGestaoMesa(hasPermission) || recebeEmailQualidade;
 
   const [aba, setAba] = useState<'fila' | 'historico'>('fila');
   const [documentos, setDocumentos] = useState<RecebimentoDocumentoGrade[]>([]);
@@ -301,6 +319,19 @@ export default function GestaoMesaPage() {
   const [cancelando, setCancelando] = useState(false);
   const [cancelarErro, setCancelarErro] = useState<string | null>(null);
   const [cancelamentoAberto, setCancelamentoAberto] = useState(false);
+  const [tratativaAberta, setTratativaAberta] = useState(false);
+  const [tratativa, setTratativa] = useState<RecebimentoTratativaConfig | null>(null);
+  const [percentualDraft, setPercentualDraft] = useState('20');
+  const [qualidadeIds, setQualidadeIds] = useState<number[]>([]);
+  const [tratativaBusca, setTratativaBusca] = useState('');
+  const [tratativaErro, setTratativaErro] = useState<string | null>(null);
+  const [tratativaSalvando, setTratativaSalvando] = useState(false);
+  const [levarComprasAberto, setLevarComprasAberto] = useState(false);
+  const [podeVincularRnc, setPodeVincularRnc] = useState(false);
+  const [somenteQualidade, setSomenteQualidade] = useState(false);
+  const [rncLista, setRncLista] = useState<RecebimentoRncDisponivel[]>([]);
+  const [rncId, setRncId] = useState<number | ''>('');
+  const [tratandoLinha, setTratandoLinha] = useState(false);
 
   const filtrar = useCallback(async () => {
     setLoading(true);
@@ -311,6 +342,8 @@ export default function GestaoMesaPage() {
     try {
       const r = await fetchRecebimentoMesaDocumentos();
       setDocumentos(r.documentos);
+      setPodeVincularRnc(r.podeVincularRnc);
+      setSomenteQualidade(r.somenteQualidade);
       if (r.erro) setErro(r.erro);
       if (r.concluidos.length > 0) {
         const nums = r.concluidos.map((item) => item.numeroDocumento ?? String(item.idDocumento));
@@ -340,6 +373,13 @@ export default function GestaoMesaPage() {
     void fetchRecebimentoMesaConferentes()
       .then(setConferentes)
       .catch(() => setConferentes([]));
+    void Promise.all([fetchRecebimentoTratativa(), fetchRecebimentoQualidadeEmail().catch(() => null)])
+      .then(([cfg, email]) => {
+        setTratativa(cfg);
+        setPercentualDraft(String(cfg.percentualFalta));
+        setQualidadeIds(email?.ids ?? cfg.qualidadeIds);
+      })
+      .catch(() => setTratativa(null));
   }, [podeMesa]);
 
   useEffect(() => {
@@ -373,6 +413,12 @@ export default function GestaoMesaPage() {
     setCancelamentoAberto(false);
     setConferenteBusca('');
     setConferenteId(doc.conferenteUsuarioId ?? '');
+    setRncId('');
+    if (doc.status === 'AGUARDANDO_QUALIDADE' && podeVincularRnc) {
+      void fetchRecebimentoRncsDisponiveis()
+        .then(setRncLista)
+        .catch(() => setRncLista([]));
+    }
     const cached = detalheCacheRef.current.get(doc.idDocumento);
     if (cached) {
       setDetalhe(cached);
@@ -398,6 +444,94 @@ export default function GestaoMesaPage() {
   const conferentesFiltrados = conferentes.filter(
     (c) => conferenteMatch(c.nome ?? '') || conferenteMatch(c.login)
   );
+  const tratativaMatch = useMemo(() => criarMatcherTextoLivre(tratativaBusca), [tratativaBusca]);
+  const usuariosTratativa = (tratativa?.usuarios ?? []).filter(
+    (u) =>
+      !tratativaBusca.trim() ||
+      tratativaMatch(u.nome ?? '') ||
+      tratativaMatch(u.login) ||
+      tratativaMatch(u.email ?? '')
+  );
+
+  const salvarTratativa = async () => {
+    const percentual = Number(percentualDraft.replace(',', '.'));
+    setTratativaSalvando(true);
+    setTratativaErro(null);
+    try {
+      await saveRecebimentoTratativa({ percentualFalta: percentual, qualidadeIds, comprasIds: [] });
+      await saveRecebimentoQualidadeEmail(qualidadeIds);
+      setTratativa((atual) =>
+        atual ? { ...atual, percentualFalta: percentual, qualidadeIds, comprasIds: [] } : atual
+      );
+      setTratativaAberta(false);
+    } catch (e) {
+      setTratativaErro(e instanceof Error ? e.message : 'Não foi possível salvar a tratativa.');
+    } finally {
+      setTratativaSalvando(false);
+    }
+  };
+
+  const enviarRnc = async () => {
+    if (!modalDoc || rncId === '') {
+      setMesaAcaoErro('Selecione a RNC para vincular.');
+      return;
+    }
+    setTratandoLinha(true);
+    setMesaAcaoErro(null);
+    try {
+      const r = await postRecebimentoMesaVincularRnc({
+        idDocumento: modalDoc.idDocumento,
+        registroId: rncId,
+      });
+      if (somenteQualidade) {
+        setDocumentos((prev) => prev.filter((d) => d.idDocumento !== modalDoc.idDocumento));
+      } else {
+        aplicarDeliberacaoNaGrade(modalDoc.idDocumento, {
+          status: r.status,
+          statusLabel: r.statusLabel,
+          conferenteUsuarioId: modalDoc.conferenteUsuarioId,
+          conferenteLogin: modalDoc.conferenteLogin,
+          conferenteNome: modalDoc.conferenteNome,
+          atribuidoEm: modalDoc.atribuidoEm,
+        });
+        setModalDoc((prev) =>
+          prev ? { ...prev, status: r.status, statusLabel: r.statusLabel } : prev
+        );
+      }
+      detalheCacheRef.current.delete(modalDoc.idDocumento);
+      setRncId('');
+      setMesaAcaoOk(null);
+      setLevarComprasAberto(true);
+    } catch (e) {
+      setMesaAcaoErro(e instanceof Error ? e.message : 'Não foi possível vincular a RNC.');
+    } finally {
+      setTratandoLinha(false);
+    }
+  };
+
+  const devolverAoConferente = async () => {
+    if (!modalDoc) return;
+    setTratandoLinha(true);
+    setMesaAcaoErro(null);
+    try {
+      const r = await postRecebimentoMesaDevolverConferente(modalDoc.idDocumento);
+      aplicarDeliberacaoNaGrade(modalDoc.idDocumento, {
+        status: r.status,
+        statusLabel: r.statusLabel,
+        conferenteUsuarioId: r.conferenteUsuarioId,
+        conferenteLogin: r.conferenteLogin,
+        conferenteNome: r.conferenteNome,
+        atribuidoEm: r.atribuidoEm,
+      });
+      setModalDoc(null);
+      setDetalhe(null);
+      setMesaAcaoOk('Caso devolvido ao conferente.');
+    } catch (e) {
+      setMesaAcaoErro(e instanceof Error ? e.message : 'Não foi possível devolver ao conferente.');
+    } finally {
+      setTratandoLinha(false);
+    }
+  };
 
   const somaQtdeModal = detalhe?.itens.reduce((acc, it) => acc + it.qtde, 0) ?? 0;
 
@@ -613,7 +747,7 @@ export default function GestaoMesaPage() {
             {(
               [
                 ['fila', 'Fila'],
-                ['historico', 'Histórico'],
+                ...(somenteQualidade ? [] : [['historico', 'Histórico'] as const]),
               ] as const
             ).map(([id, label]) => (
               <button
@@ -628,7 +762,7 @@ export default function GestaoMesaPage() {
                 }`}
                 onClick={() => {
                   if (id !== 'fila') fecharModalDocumento();
-                  setAba(id);
+                  setAba(id as 'fila' | 'historico');
                 }}
               >
                 {label}
@@ -638,7 +772,9 @@ export default function GestaoMesaPage() {
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {aba === 'historico'
               ? 'Deliberações já feitas: conferente escolhido, data e quem deliberou. O detalhe mostra as voltas da contagem, como no histórico do conferente.'
-              : 'Só entra o documento de pré-entrada da SÓ AÇO INDUSTRIAL cuja conferência no Double Check já foi concluída, com ou sem divergência. Entrada que ainda não passou por essa conferência não aparece, inclusive as anteriores a 19/09/2026. Conferência ok fica aguardando a Mesa alterar a movimentação no Nomus. Quando o tipo muda, o documento é concluído e permanece no histórico.'}
+              : somenteQualidade
+                ? 'Aqui aparecem só os documentos em contato com a qualidade. Vincule a RNC em aberto ou em andamento e leve o caso ao setor de compras.'
+                : 'Só entra o documento de pré-entrada da SÓ AÇO INDUSTRIAL cuja conferência no Double Check já foi concluída, com ou sem divergência. Qualquer diferença de quantidade na conferência às cegas fica em contato com a qualidade. Quem recebe o e-mail dessa notificação vincula a RNC. Os demais veem a linha e só consultam. O master continua vendo a fila inteira.'}
           </p>
         </div>
         {aba === 'fila' && (
@@ -658,6 +794,11 @@ export default function GestaoMesaPage() {
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
           </button>
+          {!somenteQualidade && (
+            <button type="button" className={btnSecondary} onClick={() => setTratativaAberta(true)}>
+              Tratativa
+            </button>
+          )}
         </div>
         )}
       </div>
@@ -724,7 +865,9 @@ export default function GestaoMesaPage() {
                   {loading
                     ? 'Carregando…'
                     : documentos.length === 0
-                      ? 'Nenhum documento com a conferência do Double Check concluída.'
+                      ? somenteQualidade
+                        ? 'Nenhum documento em contato com a qualidade.'
+                        : 'Nenhum documento com a conferência do Double Check concluída.'
                       : 'Nenhum documento com os filtros da grade. Ajuste ou limpe os filtros por coluna.'}
                 </td>
               </tr>
@@ -1175,6 +1318,70 @@ export default function GestaoMesaPage() {
                           : 'A conferência fechou sem divergência. Troque o tipo de movimentação deste documento no Nomus. Ao atualizar a lista, o Gestão conclui o documento e mantém só o histórico.'}
                       </p>
                     </div>
+                  ) : modalDoc.status === 'AGUARDANDO_QUALIDADE' ? (
+                    <div className="space-y-3">
+                      <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                        Em contato com a qualidade
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Vincule uma RNC em aberto ou em andamento. Depois leve o caso ao setor de compras. A Mesa vê o item em tratamento do setor de compras e devolve a conferência quando for necessário.
+                      </p>
+                      {podeVincularRnc ? (
+                        <>
+                          <select
+                            className={`${inputClass} w-full`}
+                            value={rncId === '' ? '' : String(rncId)}
+                            onChange={(e) => setRncId(e.target.value ? Number(e.target.value) : '')}
+                          >
+                            <option value="">Selecione a RNC…</option>
+                            {rncLista.map((rnc) => (
+                              <option key={rnc.id} value={rnc.id}>
+                                {rnc.numero} · {rnc.statusLabel}
+                              </option>
+                            ))}
+                          </select>
+                          {rncLista.length === 0 ? (
+                            <p className="text-xs text-slate-500">Não há RNC em aberto ou em andamento.</p>
+                          ) : null}
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              className={btnPrimary}
+                              disabled={tratandoLinha || rncId === ''}
+                              onClick={() => void enviarRnc()}
+                            >
+                              {tratandoLinha ? 'Vinculando…' : 'Vincular RNC'}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-sm text-amber-800 dark:text-amber-200">
+                          Esta linha está em contato com a qualidade. Quem vincula a RNC é quem recebe o e-mail dessa notificação. Aqui a consulta é só visual.
+                        </p>
+                      )}
+                    </div>
+                  ) : modalDoc.status === 'AGUARDANDO_COMPRAS' ? (
+                    <div className="space-y-3">
+                      <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                        Em tratamento do setor de compras
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        A Qualidade já vinculou a RNC e levou o caso ao setor de compras. Quando for necessário, envie a conferência de novo ao conferente. Só os itens não conferidos reabrem.
+                        {detalhe?.rncVinculo?.numero
+                          ? ` RNC ${detalhe.rncVinculo.numero} vinculada${detalhe.rncVinculo.vinculadoPorLogin ? ` por ${detalhe.rncVinculo.vinculadoPorLogin}` : ''}.`
+                          : ''}
+                      </p>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          className={btnPrimary}
+                          disabled={tratandoLinha}
+                          onClick={() => void devolverAoConferente()}
+                        >
+                          {tratandoLinha ? 'Enviando…' : 'Enviar novamente ao conferente'}
+                        </button>
+                      </div>
+                    </div>
                   ) : modalDoc.status === 'FINALIZADO' ? (
                     <p className="text-sm text-slate-600 dark:text-slate-300">
                       Documento concluído. O registro permanece apenas no histórico da conferência.
@@ -1389,6 +1596,143 @@ export default function GestaoMesaPage() {
                 >
                   <Printer className="h-4 w-4" aria-hidden />
                   {gerandoApoio ? 'Gerando…' : 'Gerar PDF'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {tratativaAberta &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10060] flex items-center justify-center bg-slate-900/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setTratativaAberta(false)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-600 dark:bg-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Tratativa da falta</h3>
+                <p className="text-sm text-slate-500">
+                  Marque quem recebe o e-mail quando a conferência fica em contato com a qualidade. Essas pessoas vinculam a RNC e, na Mesa, veem só esses documentos. O master continua vendo a fila inteira. Os demais veem a linha e só consultam. O usuário precisa ter e-mail cadastrado.
+                </p>
+                <input
+                  className={`${inputClass} mt-3 w-full`}
+                  value={tratativaBusca}
+                  onChange={(e) => setTratativaBusca(e.target.value)}
+                  placeholder={PLACEHOLDER_BUSCA_TEXTO_LIVRE}
+                />
+              </div>
+              <div className="relative min-h-[10rem] flex-1 overflow-auto px-5 py-3">
+                {tratativaErro && <p className="mb-2 text-sm text-rose-600">{tratativaErro}</p>}
+                <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-600">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium uppercase tracking-wide text-slate-500 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-400">
+                        <th className="w-10 border-r border-slate-200 px-2 py-2 dark:border-slate-600" />
+                        <th className="border-r border-slate-200 px-3 py-2 dark:border-slate-600">Nome</th>
+                        <th className="px-3 py-2">E-mail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {usuariosTratativa.map((u) => {
+                        const marcado = qualidadeIds.includes(u.id);
+                        const semEmail = !u.email?.trim();
+                        const inputId = `tratativa-qualidade-${u.id}`;
+                        return (
+                          <tr
+                            key={u.id}
+                            className="border-b border-slate-200 last:border-b-0 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700/40"
+                          >
+                            <td className="border-r border-slate-200 px-2 py-2 text-center dark:border-slate-600">
+                              <input
+                                id={inputId}
+                                type="checkbox"
+                                checked={marcado}
+                                disabled={semEmail}
+                                onChange={() => {
+                                  setQualidadeIds((prev) =>
+                                    marcado ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                  );
+                                }}
+                              />
+                            </td>
+                            <td className="border-r border-slate-200 px-3 py-2 dark:border-slate-600">
+                              <label htmlFor={inputId} className={semEmail ? 'block' : 'block cursor-pointer'}>
+                                <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">
+                                  {u.nome || u.login}
+                                </span>
+                                <span className="block text-xs text-slate-500">{u.login}</span>
+                              </label>
+                            </td>
+                            <td className="px-3 py-2">
+                              <label
+                                htmlFor={inputId}
+                                className={`block break-all text-xs ${
+                                  semEmail
+                                    ? 'text-slate-400'
+                                    : 'cursor-pointer text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {semEmail ? 'sem e-mail' : u.email}
+                              </label>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnSecondary} onClick={() => setTratativaAberta(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={tratativaSalvando}
+                  onClick={() => void salvarTratativa()}
+                >
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {levarComprasAberto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10250] flex items-center justify-center bg-slate-950/70 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="levar-compras-titulo"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl dark:border-amber-700 dark:bg-slate-800">
+              <h3 id="levar-compras-titulo" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Leve o caso ao setor de compras
+              </h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                A RNC foi vinculada. Procure o setor de compras agora e entregue o caso. A Mesa já pode abrir este item, em tratamento do setor de compras, e devolver a conferência quando for necessário.
+              </p>
+              <div className="mt-4 flex justify-end">
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  onClick={() => {
+                    setLevarComprasAberto(false);
+                    fecharModalDocumento();
+                  }}
+                >
+                  Entendi
                 </button>
               </div>
             </div>

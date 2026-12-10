@@ -445,6 +445,20 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
   });
 
+  it('mantém real a alíquota maior na nota mesmo com IPI reflexo', () => {
+    expect(
+      classificarNaturezaDivergencia({
+        linha: {
+          conferenciaIpi: 'percentual',
+          aliquotaIpiNF: 5,
+          aliquotaIpiPC: 0,
+        },
+        campo: 'ipi',
+        justificativaCodigo: 'ipi_reflexo',
+      })
+    ).toBe('real');
+  });
+
   it('mantém real o IPI que existe só na nota mesmo com divergência só na tela', () => {
     expect(
       classificarNaturezaDivergencia({
