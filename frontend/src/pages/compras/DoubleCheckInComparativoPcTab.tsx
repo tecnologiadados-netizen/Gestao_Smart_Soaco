@@ -557,6 +557,7 @@ export default function DoubleCheckInComparativoPcTab({
     contexto?: string;
   } | null>(null);
   const [draft, setDraft] = useState<DraftJustif | null>(null);
+  const [faturadoParcialKeys, setFaturadoParcialKeys] = useState<Set<string>>(() => new Set());
   const [opcaoId, setOpcaoId] = useState<number | ''>('');
   const [obs, setObs] = useState('');
   const [numeroOtimiza, setNumeroOtimiza] = useState('');
@@ -788,25 +789,35 @@ export default function DoubleCheckInComparativoPcTab({
   const abrirJustificativa = (
     linha: DoubleCheckInComparativoLinha,
     campo: DoubleCheckInCampoComparativo,
-    decisao: 'aceita' | 'recusa'
+    decisao: 'aceita' | 'recusa',
+    opts?: {
+      forcarBenigna?: boolean;
+      justificativaOpcaoId?: number;
+      dispensarOtimiza?: boolean;
+    }
   ) => {
-    const existente = decisaoMap.get(
-      chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo)
-    );
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo);
+    const existente = decisaoMap.get(chave);
     // Após conferida, só permite decidir campos ainda pendentes (ex.: divergência nova).
     if (conferido && existente?.vigente !== false) return;
-    const salva = solicitacaoMap.get(
-      chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo)
-    );
-    const benigna = linha.naturezaDivergencias?.[campo] === 'benigna';
+    const salva = solicitacaoMap.get(chave);
+    const marcadoParcial = campo === 'qtde' && faturadoParcialKeys.has(chave);
+    const benigna =
+      opts?.forcarBenigna ||
+      marcadoParcial ||
+      linha.naturezaDivergencias?.[campo] === 'benigna';
     const chamadoFinalizado =
       salva?.status === 'completed' || salva?.status === 'cancelled';
     if (!benigna && !chamadoFinalizado) return;
     setDraft({ linha, campo, decisao });
-    setOpcaoId(existente?.justificativaOpcaoId ?? '');
+    setOpcaoId(opts?.justificativaOpcaoId ?? existente?.justificativaOpcaoId ?? '');
     setObs(existente?.observacao ?? '');
     setQuerInserirOtimiza(
-      decisao === 'aceita' && benigna && chamadoFinalizado ? true : null
+      opts?.dispensarOtimiza
+        ? false
+        : decisao === 'aceita' && benigna && chamadoFinalizado
+          ? true
+          : null
     );
     setNumeroOtimiza(salva != null ? String(salva.numero) : '');
     setNumeroGravado(salva?.numero ?? null);
@@ -820,6 +831,21 @@ export default function DoubleCheckInComparativoPcTab({
         ? `A solicitação ${salva.numero} do Otimiza ainda está em andamento. O número permanece nesta divergência e o aceite continua pendente.`
         : null
     );
+  };
+
+  const marcarPedidoFaturadoParcial = (linha: DoubleCheckInComparativoLinha) => {
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde');
+    setFaturadoParcialKeys((prev) => {
+      const next = new Set(prev);
+      next.add(chave);
+      return next;
+    });
+    const opcaoParcial = justificativas.find((j) => j.codigo === 'pedido_faturado_parcial');
+    abrirJustificativa(linha, 'qtde', 'aceita', {
+      forcarBenigna: true,
+      justificativaOpcaoId: opcaoParcial?.id,
+      dispensarOtimiza: true,
+    });
   };
 
   const abrirNovaObservacao = (
@@ -840,7 +866,16 @@ export default function DoubleCheckInComparativoPcTab({
     numeroGravado != null && numeroOtimiza.trim() === String(numeroGravado);
   const solicitacaoConcluida = statusGravado === 'completed' || statusGravado === 'cancelled';
   const divergenciaBenigna =
-    draft?.decisao === 'aceita' && draft.linha.naturezaDivergencias?.[draft.campo] === 'benigna';
+    draft?.decisao === 'aceita' &&
+    (draft.linha.naturezaDivergencias?.[draft.campo] === 'benigna' ||
+      (draft.campo === 'qtde' &&
+        faturadoParcialKeys.has(
+          chaveDecisao(
+            draft.linha.idItemDocumentoEstoque,
+            draft.linha.idItemPedidoCompra,
+            'qtde'
+          )
+        )));
   const dispensouOtimiza = divergenciaBenigna && querInserirOtimiza === false;
   const aceiteLiberado =
     draft?.decisao !== 'aceita' ||
@@ -1160,9 +1195,17 @@ export default function DoubleCheckInComparativoPcTab({
       chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, c.id)
     );
     const decVigente = dec?.vigente === false ? undefined : dec;
+    const marcadoFaturadoParcial =
+      c.id === 'qtde' &&
+      faturadoParcialKeys.has(
+        chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
+      );
     const natureza =
-      decVigente &&
-      ['arredondamento', 'ipi_reflexo'].includes(decVigente.justificativaCodigo)
+      marcadoFaturadoParcial ||
+      (decVigente &&
+        ['arredondamento', 'ipi_reflexo', 'pedido_faturado_parcial'].includes(
+          decVigente.justificativaCodigo
+        ))
         ? 'benigna'
         : linha.naturezaDivergencias?.[c.id];
     const hist = historicoDaDecisao(dec);
@@ -1176,7 +1219,7 @@ export default function DoubleCheckInComparativoPcTab({
       dec?.numeroSolicitacaoOtimiza ?? solicitacaoCampo?.numero ?? null;
     const otimizaEmAndamento = !decVigente && solicitacaoCampo?.status === 'in_progress';
     const cardConferido = Boolean(decVigente);
-    const divergenciaReal = diverg && linha.naturezaDivergencias?.[c.id] !== 'benigna';
+    const divergenciaReal = diverg && natureza !== 'benigna';
     const chamadoFinalizado =
       solicitacaoCampo?.status === 'completed' || solicitacaoCampo?.status === 'cancelled';
     const podeInserirChamado =
@@ -1406,14 +1449,26 @@ export default function DoubleCheckInComparativoPcTab({
               )}
             </div>
             {podeInserirChamado && (
-              <button
-                type="button"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-sky-400 bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950"
-                onClick={() => abrirChamadoOtimiza(linha, c.id)}
-              >
-                <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                Inserir chamado do otimiza
-              </button>
+              <div className="space-y-1.5">
+                {c.id === 'qtde' && (
+                  <button
+                    type="button"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-400/80 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-600/80 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
+                    onClick={() => marcarPedidoFaturadoParcial(linha)}
+                  >
+                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    Pedido foi faturado parcial? Sim
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-sky-400 bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950"
+                  onClick={() => abrirChamadoOtimiza(linha, c.id)}
+                >
+                  <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  Inserir chamado do otimiza
+                </button>
+              </div>
             )}
             {hist.length > 0 && (
               <div className="space-y-1 rounded-md bg-slate-100/80 px-1.5 py-1 dark:bg-slate-800/80">

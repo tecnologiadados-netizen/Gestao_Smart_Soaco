@@ -62,6 +62,7 @@ const JUSTIFICATIVAS_BENIGNAS = new Set([
   'arredondamento',
   'frete_lancado_na_entrada',
   'ipi_reflexo',
+  'pedido_faturado_parcial',
 ]);
 
 /** A NF pode vencer até estes dias antes do PC sem virar divergência real. */
