@@ -79,6 +79,7 @@ import {
   persistConsultaEstoqueColWidths,
   readConsultaEstoqueColWidths,
 } from '../../utils/consultaEstoqueGradeUi';
+import { baixarConsultaEstoqueXlsx } from '../../utils/exportConsultaEstoqueXlsx';
 
 /** Acima do modal de filtros (10040) e de seus dropdowns em portal (10100). */
 const MODAL_Z_ESCOLHAS_PEDIDO = 10120;
@@ -138,6 +139,9 @@ const CONSULTA_ESTOQUE_CONFIRM_ROWS = 50;
 
 const BTN_PRIMARY =
   'inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50';
+
+const BTN_EXPORTAR =
+  'inline-flex items-center justify-center rounded-lg border border-emerald-700 bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50 dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500';
 
 const BTN_COLUNAS_OCULTAS =
   'inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
@@ -246,6 +250,11 @@ export default function ConsultaEstoquePage() {
   const [linhas, setLinhas] = useState<ConsultaEstoqueLinha[]>([]);
   const [mostrarGrade, setMostrarGrade] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [mensagemCarregando, setMensagemCarregando] = useState('Consultando estoque no Nomus…');
+  const [exportandoGrade, setExportandoGrade] = useState(false);
+  /** A exportação só baixa o arquivo depois que a consulta do Filtrar termina com sucesso. */
+  const exportarAposConsultaRef = useRef(false);
+  const [exportacaoPendente, setExportacaoPendente] = useState(false);
   const [erroApi, setErroApi] = useState<string | null>(null);
   const [modalAjudaAberto, setModalAjudaAberto] = useState(false);
   const [considerarRequisicoes, setConsiderarRequisicoes] = useState(true);
@@ -504,11 +513,13 @@ export default function ConsultaEstoquePage() {
       f: FiltrosConsultaEstoqueState,
       pf: PedidoFiltroConsultaEstoque,
       req: boolean,
-      prodF: ProdutoFiltroConsultaEstoque = EMPTY_PRODUTO_FILTRO
+      prodF: ProdutoFiltroConsultaEstoque = EMPTY_PRODUTO_FILTRO,
+      opts?: { exportar?: boolean }
     ) => {
       detalheCacheRef.current.clear();
       pcDetalheCacheRef.current.clear();
       gradeResetRef.current();
+      setMensagemCarregando('Consultando estoque no Nomus…');
       setLoading(true);
       setErroApi(null);
       const payload = filtrosStateToPayload(f, pf, prodF);
@@ -516,8 +527,8 @@ export default function ConsultaEstoquePage() {
         filtros: payload,
         considerarRequisicoes: req,
       });
-      setLoading(false);
       if (r.error) {
+        setLoading(false);
         setErroApi(r.error);
         setLinhas([]);
         return;
@@ -543,6 +554,15 @@ export default function ConsultaEstoquePage() {
       }
       setLinhas(r.data);
       setMostrarGrade(true);
+      if (opts?.exportar) {
+        setMensagemCarregando('Gerando planilha do Excel…');
+        try {
+          await baixarConsultaEstoqueXlsx(r.data ?? []);
+        } catch (e) {
+          setErroApi(e instanceof Error ? e.message : 'Não foi possível gerar o Excel.');
+        }
+      }
+      setLoading(false);
     },
     []
   );
@@ -628,8 +648,14 @@ export default function ConsultaEstoquePage() {
   const dispararConsultaComProduto = useCallback(
     async (f: FiltrosConsultaEstoqueState, prodF: ProdutoFiltroConsultaEstoque) => {
       const pf = pedidoFiltroRef.current;
-      if (!filtrosConsultaTemAlgumSelecionado(f, pf.pedido)) return;
+      if (!filtrosConsultaTemAlgumSelecionado(f, pf.pedido)) {
+        exportarAposConsultaRef.current = false;
+        setExportacaoPendente(false);
+        return;
+      }
       if (pf.pedido && (!pf.modoPedido || !pf.empenhoEscopo)) {
+        exportarAposConsultaRef.current = false;
+        setExportacaoPendente(false);
         setMsgFiltro('Conclua as escolhas do pedido de venda (visualização e empenho).');
         return;
       }
@@ -642,6 +668,8 @@ export default function ConsultaEstoquePage() {
       });
       setLoading(false);
       if (countRes.error) {
+        exportarAposConsultaRef.current = false;
+        setExportacaoPendente(false);
         setErroApi(countRes.error);
         setFiltrosPopoverAberto(true);
         return;
@@ -651,7 +679,10 @@ export default function ConsultaEstoquePage() {
         setConfirmVolumeAberto(true);
         return;
       }
-      void executarConsulta(f, pf, considerarRequisicoes, prodF);
+      const exportar = exportarAposConsultaRef.current;
+      exportarAposConsultaRef.current = false;
+      setExportacaoPendente(false);
+      void executarConsulta(f, pf, considerarRequisicoes, prodF, { exportar });
     },
     [considerarRequisicoes, executarConsulta]
   );
@@ -727,11 +758,15 @@ export default function ConsultaEstoquePage() {
 
       if (r.error) {
         consultarAposEscolhaRef.current = false;
+        exportarAposConsultaRef.current = false;
+        setExportacaoPendente(false);
         setMsgFiltro(r.error);
         return;
       }
       if (selecaoProdutoTemMisturaBom(r)) {
         consultarAposEscolhaRef.current = false;
+        exportarAposConsultaRef.current = false;
+        setExportacaoPendente(false);
         setMsgFiltro(MSG_MISTURA_BOM_PRODUTO);
         return;
       }
@@ -805,6 +840,8 @@ export default function ConsultaEstoquePage() {
   const cancelarEscolhasProduto = () => {
     const vinhaDoFiltrar = consultarAposEscolhaRef.current;
     consultarAposEscolhaRef.current = false;
+    exportarAposConsultaRef.current = false;
+    setExportacaoPendente(false);
     setConfirmEscolhasProdutoAberto(false);
     setEscolhaModoProdutoTemp(null);
     setProdutoBomCarregando(false);
@@ -879,12 +916,16 @@ export default function ConsultaEstoquePage() {
     setConfirmEscolhasPedidoAberto(true);
   };
 
-  const handleFiltrar = async () => {
+  const executarFluxoFiltro = async () => {
     if (!filtrosConsultaTemAlgumSelecionado(filtros, pedidoFiltro.pedido)) {
+      exportarAposConsultaRef.current = false;
+      setExportacaoPendente(false);
       setMsgFiltro('Informe ao menos um filtro.');
       return;
     }
     if (pedidoFiltro.pedido && (!pedidoFiltro.modoPedido || !pedidoFiltro.empenhoEscopo)) {
+      exportarAposConsultaRef.current = false;
+      setExportacaoPendente(false);
       setMsgFiltro('Conclua as escolhas do pedido de venda (visualização e empenho).');
       return;
     }
@@ -899,13 +940,47 @@ export default function ConsultaEstoquePage() {
     await dispararConsultaComProduto(filtros, produtoFiltro);
   };
 
+  const handleFiltrar = async () => {
+    exportarAposConsultaRef.current = false;
+    setExportacaoPendente(false);
+    setConfirmVolumeAberto(false);
+    await executarFluxoFiltro();
+  };
+
+  const handleExportarExcel = async () => {
+    exportarAposConsultaRef.current = true;
+    setExportacaoPendente(true);
+    setConfirmVolumeAberto(false);
+    await executarFluxoFiltro();
+  };
+
+  /** A grade já está na tela: baixa essas linhas, na ordem exibida, sem consultar de novo. */
+  const exportarGradeCarregada = async () => {
+    const rows = grade.rowsExibidas.length > 0 ? grade.rowsExibidas : linhas;
+    if (rows.length === 0 || exportandoGrade) return;
+    setExportandoGrade(true);
+    setErroApi(null);
+    try {
+      await baixarConsultaEstoqueXlsx(rows, { manterOrdem: true });
+    } catch (e) {
+      setErroApi(e instanceof Error ? e.message : 'Não foi possível gerar o Excel.');
+    } finally {
+      setExportandoGrade(false);
+    }
+  };
+
   const confirmarVolume = (sim: boolean) => {
     setConfirmVolumeAberto(false);
     if (!sim) {
+      exportarAposConsultaRef.current = false;
+      setExportacaoPendente(false);
       setFiltrosPopoverAberto(true);
       return;
     }
-    void executarConsulta(filtros, pedidoFiltro, considerarRequisicoes, produtoFiltro);
+    const exportar = exportarAposConsultaRef.current;
+    exportarAposConsultaRef.current = false;
+    setExportacaoPendente(false);
+    void executarConsulta(filtros, pedidoFiltro, considerarRequisicoes, produtoFiltro, { exportar });
   };
 
   useRegisterModalEscape({
@@ -1025,7 +1100,7 @@ export default function ConsultaEstoquePage() {
     <div className="relative flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:p-4">
       <CarregandoInformacoesOverlay
         show={loading}
-        mensagem="Consultando estoque no Nomus…"
+        mensagem={mensagemCarregando}
         mode="contained"
       />
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -1092,6 +1167,17 @@ export default function ConsultaEstoquePage() {
                 </div>
               )}
             </div>
+          )}
+          {mostrarGrade && (
+            <button
+              type="button"
+              className={BTN_EXPORTAR}
+              disabled={loading || exportandoGrade || linhas.length === 0}
+              onClick={() => void exportarGradeCarregada()}
+              title="Baixa em Excel a grade que está na tela"
+            >
+              Exportar Excel
+            </button>
           )}
           <button type="button" className={BTN_PRIMARY} onClick={handleConsultarClick}>
             Consultar estoque
@@ -1374,6 +1460,7 @@ export default function ConsultaEstoquePage() {
         onAlterarEscolhasPedido={handleAlterarEscolhasPedido}
         onLimpar={handleLimparFiltros}
         onFiltrar={handleFiltrar}
+        onExportarExcel={() => void handleExportarExcel()}
         onBuscarCodigo={buscarCodigoAsync}
         onBuscarDescricao={buscarDescricaoAsync}
       />
@@ -1475,8 +1562,8 @@ export default function ConsultaEstoquePage() {
         >
           <div className="max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
             <p className="text-sm text-slate-800 dark:text-slate-100">
-              Sua busca irá trazer o resultado de <strong>{confirmVolumeTotal}</strong> produtos, deseja
-              continuar?
+              Sua busca irá trazer o resultado de <strong>{confirmVolumeTotal}</strong> produtos
+              {exportacaoPendente ? ' e gerar o Excel' : ''}, deseja continuar?
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
