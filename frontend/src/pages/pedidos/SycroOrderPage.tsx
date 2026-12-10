@@ -1316,14 +1316,14 @@ export default function SycroOrderPage() {
             {replyingTo && modalHistorico.can_respond !== false ? (
               <form
                 onSubmit={enviarRespostaComentario}
-                className="border-t border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 px-6 py-4 space-y-3 shrink-0"
+                className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/90 px-6 py-4 space-y-3 shrink-0"
               >
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-primary-200 dark:border-primary-800/60 bg-primary-50/60 dark:bg-primary-950/30 px-3 py-2 text-xs">
+                <div className="flex items-start justify-between gap-3 rounded-lg border border-indigo-200 dark:border-indigo-500/40 border-l-4 border-l-indigo-500 bg-indigo-50/90 dark:bg-slate-800 px-3 py-2.5 text-xs">
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-primary-800 dark:text-primary-300">
+                    <p className="font-semibold text-indigo-800 dark:text-indigo-300">
                       Respondendo a {replyingTo.user_name || 'Usuário'}
                     </p>
-                    <p className="text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                    <p className="text-slate-700 dark:text-slate-200 truncate mt-0.5">
                       {replyingTo.observation?.trim() ||
                         (replyingTo.motivo ? `Motivo: ${replyingTo.motivo}` : 'Registro do histórico')}
                     </p>
@@ -1334,9 +1334,11 @@ export default function SycroOrderPage() {
                       setReplyingTo(null);
                       setReplyError(null);
                     }}
-                    className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 text-xs font-medium shrink-0"
+                    aria-label="Cancelar resposta"
+                    title="Cancelar resposta"
+                    className="rounded p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700 transition shrink-0"
                   >
-                    Cancelar
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                   </button>
                 </div>
                 <textarea
@@ -1369,17 +1371,30 @@ export default function SycroOrderPage() {
                 {replyError ? (
                   <p className="text-xs text-red-600 dark:text-red-400">{replyError}</p>
                 ) : null}
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     O autor do comentário respondido receberá um e-mail com a prévia.
                   </span>
-                  <button
-                    type="submit"
-                    disabled={replySaving}
-                    className="rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white transition shrink-0"
-                  >
-                    {replySaving ? 'Enviando...' : 'Enviar resposta'}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={replySaving}
+                      onClick={() => {
+                        setReplyingTo(null);
+                        setReplyError(null);
+                      }}
+                      className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={replySaving}
+                      className="rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white transition"
+                    >
+                      {replySaving ? 'Enviando...' : 'Enviar resposta'}
+                    </button>
+                  </div>
                 </div>
               </form>
             ) : null}
