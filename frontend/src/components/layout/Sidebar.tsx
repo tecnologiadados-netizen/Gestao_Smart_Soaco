@@ -441,6 +441,7 @@ export default function Sidebar({
     (hasPermission(PERMISSOES.LOGISTICA_VER) ||
       hasPermission(PERMISSOES.LOGISTICA_TOTAL) ||
       hasPermission(PERMISSOES.LOGISTICA_CUBAGEM_VER) ||
+      hasPermission(PERMISSOES.LOGISTICA_PD_DINAMICO_VER) ||
       hasPermission(PERMISSOES.HEATMAP_VER)) &&
     logisticaMenu.length > 0;
 

@@ -97,6 +97,7 @@ export const PERMISSOES = {
   LOGISTICA_TOTAL: 'logistica.total',
   LOGISTICA_CUBAGEM_VER: 'logistica.cubagem.ver',
   LOGISTICA_CUBAGEM_EDITAR: 'logistica.cubagem.editar',
+  LOGISTICA_PD_DINAMICO_VER: 'logistica.pd_dinamico.ver',
 
   // Recebimento (conferência às cegas)
   RECEBIMENTO_MESA: 'recebimento.mesa',
@@ -298,6 +299,7 @@ export const TODAS_PERMISSOES: CodigoPermissao[] = [
   PERMISSOES.LOGISTICA_TOTAL,
   PERMISSOES.LOGISTICA_CUBAGEM_VER,
   PERMISSOES.LOGISTICA_CUBAGEM_EDITAR,
+  PERMISSOES.LOGISTICA_PD_DINAMICO_VER,
   PERMISSOES.RECEBIMENTO_MESA,
   PERMISSOES.RECEBIMENTO_CONFERENTE,
   PERMISSOES.RECEBIMENTO_TOTAL,
@@ -491,6 +493,7 @@ export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
   [PERMISSOES.LOGISTICA_TOTAL]: 'Logística — permissão total',
   [PERMISSOES.LOGISTICA_CUBAGEM_VER]: 'Cubagem — visualizar',
   [PERMISSOES.LOGISTICA_CUBAGEM_EDITAR]: 'Cubagem — editar cadastros',
+  [PERMISSOES.LOGISTICA_PD_DINAMICO_VER]: 'PD Dinâmico — visualizar',
   [PERMISSOES.RECEBIMENTO_MESA]: 'Mesa',
   [PERMISSOES.RECEBIMENTO_CONFERENTE]: 'Recebimento',
   [PERMISSOES.RECEBIMENTO_TOTAL]: 'Permissão total',

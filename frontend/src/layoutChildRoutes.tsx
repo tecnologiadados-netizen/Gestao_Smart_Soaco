@@ -73,6 +73,7 @@ import MindMapsPage, { MindMapsLegacyRedirect } from './pages/mind-maps/MindMaps
 import VeiculosPage from './pages/logistica/VeiculosPage';
 import ProdutosCubagemPage from './pages/logistica/ProdutosCubagemPage';
 import SimulacaoCubagemPage from './pages/logistica/SimulacaoCubagemPage';
+import PdDinamicoPage from './pages/logistica/PdDinamicoPage';
 import RecebimentoRedirectPage from './pages/recebimento/RecebimentoRedirectPage';
 import GestaoMesaPage from './pages/recebimento/GestaoMesaPage';
 import DigitacaoConferenciaPage from './pages/recebimento/DigitacaoConferenciaPage';
@@ -186,6 +187,7 @@ export const layoutChildRoutes: RouteObject[] = [
   { path: 'comercial/comissionamento', element: <ErrorBoundary><ComissionamentoPage /></ErrorBoundary> },
   { path: 'comercial/porta-pallets', element: <ErrorBoundary><PortaPalletsComercialPage /></ErrorBoundary> },
   { path: 'loja/estoque-kits', element: <ErrorBoundary><EstoqueKitsPage /></ErrorBoundary> },
+  { path: 'logistica/pd-dinamico', element: <ErrorBoundary><PdDinamicoPage /></ErrorBoundary> },
   { path: 'logistica/cubagem/veiculos', element: <ErrorBoundary><VeiculosPage /></ErrorBoundary> },
   { path: 'logistica/cubagem/produtos', element: <ErrorBoundary><ProdutosCubagemPage /></ErrorBoundary> },
   { path: 'logistica/cubagem/simulacao', element: <ErrorBoundary><SimulacaoCubagemPage /></ErrorBoundary> },

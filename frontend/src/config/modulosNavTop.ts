@@ -102,7 +102,12 @@ export const MODULOS_NAV_TOP: ModuloNavTopDef[] = [
   {
     code: 'logistica',
     label: 'Logística',
-    permissoes: [PERMISSOES.LOGISTICA_VER, PERMISSOES.LOGISTICA_TOTAL, PERMISSOES.LOGISTICA_CUBAGEM_VER],
+    permissoes: [
+      PERMISSOES.LOGISTICA_VER,
+      PERMISSOES.LOGISTICA_TOTAL,
+      PERMISSOES.LOGISTICA_CUBAGEM_VER,
+      PERMISSOES.LOGISTICA_PD_DINAMICO_VER,
+    ],
   },
   { code: 'integracao', label: 'Integração', permissoes: [PERMISSOES.INTEGRACAO_VER] },
   {
