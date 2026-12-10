@@ -43,6 +43,15 @@ export type RecebimentoConferenciaLocal = {
   numeroDocumentoDevolucao: string | null;
   numeroNfeDevolucao: string | null;
   devolucaoVinculadaEm: Date | null;
+  rncNomeArquivo: string | null;
+  rncCaminhoArquivo: string | null;
+  rncMimeType: string | null;
+  rncAnexadoEm: Date | null;
+  rncAnexadoPorLogin: string | null;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 };
 
 export type RecebimentoConferenteOpcao = {
@@ -79,6 +88,15 @@ function mapRow(row: {
   numeroDocumentoDevolucao: string | null;
   numeroNfeDevolucao: string | null;
   devolucaoVinculadaEm: Date | null;
+  rncNomeArquivo: string | null;
+  rncCaminhoArquivo: string | null;
+  rncMimeType: string | null;
+  rncAnexadoEm: Date | null;
+  rncAnexadoPorLogin: string | null;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 }): RecebimentoConferenciaLocal {
   return {
     id: row.id,
@@ -102,6 +120,15 @@ function mapRow(row: {
     numeroDocumentoDevolucao: row.numeroDocumentoDevolucao,
     numeroNfeDevolucao: row.numeroNfeDevolucao,
     devolucaoVinculadaEm: row.devolucaoVinculadaEm,
+    rncNomeArquivo: row.rncNomeArquivo,
+    rncCaminhoArquivo: row.rncCaminhoArquivo,
+    rncMimeType: row.rncMimeType,
+    rncAnexadoEm: row.rncAnexadoEm,
+    rncAnexadoPorLogin: row.rncAnexadoPorLogin,
+    rncRegistroId: row.rncRegistroId,
+    rncNumero: row.rncNumero,
+    rncVinculadoEm: row.rncVinculadoEm,
+    rncVinculadoPorLogin: row.rncVinculadoPorLogin,
   };
 }
 
@@ -244,6 +271,10 @@ export async function deliberarConferente(params: {
             atribuidoEm: existente.atribuidoEm,
             finalizadoEm: existente.finalizadoEm,
             itensJson: JSON.stringify(itens.map(mapItem)),
+            rncRegistroId: existente.rncRegistroId,
+            rncNumero: existente.rncNumero,
+            rncVinculadoEm: existente.rncVinculadoEm,
+            rncVinculadoPorLogin: existente.rncVinculadoPorLogin,
           },
         });
       }
@@ -286,6 +317,15 @@ export async function deliberarConferente(params: {
         numeroDocumentoDevolucao: null,
         numeroNfeDevolucao: null,
         devolucaoVinculadaEm: null,
+        rncRegistroId: null,
+        rncNumero: null,
+        rncVinculadoEm: null,
+        rncVinculadoPorLogin: null,
+        rncNomeArquivo: null,
+        rncCaminhoArquivo: null,
+        rncMimeType: null,
+        rncAnexadoEm: null,
+        rncAnexadoPorLogin: null,
       },
     });
     if (existente) {
@@ -306,7 +346,13 @@ export async function listarPendenciasConferente(
   const rows = await prisma.recebimentoConferencia.findMany({
     where: {
       conferenteUsuarioId,
-      status: RECEBIMENTO_STATUS.EM_CONFERENCIA,
+      status: {
+        in: [
+          RECEBIMENTO_STATUS.EM_CONFERENCIA,
+          RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+          RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+        ],
+      },
     },
     orderBy: [{ atribuidoEm: 'desc' }, { id: 'desc' }],
   });
@@ -432,6 +478,10 @@ export type RecebimentoCicloArquivado = {
   atribuidoEm: Date | null;
   finalizadoEm: Date | null;
   itens: RecebimentoContagemLinha[];
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 };
 
 function mapCicloArquivado(ciclo: {
@@ -442,6 +492,10 @@ function mapCicloArquivado(ciclo: {
   atribuidoEm: Date | null;
   finalizadoEm: Date | null;
   itensJson: string;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 }): RecebimentoCicloArquivado {
   let itens: RecebimentoContagemLinha[] = [];
   try {
@@ -458,6 +512,10 @@ function mapCicloArquivado(ciclo: {
     atribuidoEm: ciclo.atribuidoEm,
     finalizadoEm: ciclo.finalizadoEm,
     itens,
+    rncRegistroId: ciclo.rncRegistroId,
+    rncNumero: ciclo.rncNumero,
+    rncVinculadoEm: ciclo.rncVinculadoEm,
+    rncVinculadoPorLogin: ciclo.rncVinculadoPorLogin,
   };
 }
 
@@ -652,6 +710,54 @@ export async function registrarTentativaContagem(params: {
     conferido,
     esgotado: !conferido && tentativas >= RECEBIMENTO_TENTATIVAS_MAX,
   };
+}
+
+export async function anexarRncConferencia(params: {
+  conferenciaId: number;
+  nomeArquivo: string;
+  caminhoArquivo: string;
+  mimeType: string;
+  login: string;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
+  const row = await prisma.recebimentoConferencia.update({
+    where: { id: params.conferenciaId },
+    data: {
+      status: RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+      rncNomeArquivo: params.nomeArquivo,
+      rncCaminhoArquivo: params.caminhoArquivo,
+      rncMimeType: params.mimeType,
+      rncAnexadoEm: agora,
+      rncAnexadoPorLogin: params.login,
+      mesaUltimaAcao: 'RNC_ENVIADA_COMPRAS',
+      mesaAcaoEm: agora,
+      mesaAcaoPorLogin: params.login,
+    },
+  });
+  return mapRow(row);
+}
+
+export async function vincularRncRegistroConferencia(params: {
+  conferenciaId: number;
+  registroId: number;
+  numero: string;
+  login: string;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
+  const row = await prisma.recebimentoConferencia.update({
+    where: { id: params.conferenciaId },
+    data: {
+      status: RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+      rncRegistroId: params.registroId,
+      rncNumero: params.numero,
+      rncVinculadoEm: agora,
+      rncVinculadoPorLogin: params.login,
+      mesaUltimaAcao: 'RNC_VINCULADA',
+      mesaAcaoEm: agora,
+      mesaAcaoPorLogin: params.login,
+    },
+  });
+  return mapRow(row);
 }
 
 export async function devolverConferenciaParaMesa(

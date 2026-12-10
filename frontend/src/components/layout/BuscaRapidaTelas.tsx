@@ -76,7 +76,7 @@ export default function BuscaRapidaTelas({ className = '' }: { className?: strin
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { hasPermission, isMaster, grupo } = useAuth();
+  const { hasPermission, isMaster, grupo, recebeEmailQualidade } = useAuth();
   const { favoritos } = useFavoritos();
   const { visao } = useFavoritoVisaoAtual();
 
@@ -126,8 +126,8 @@ export default function BuscaRapidaTelas({ className = '' }: { className?: strin
   }, []);
 
   const telas = useMemo(
-    () => buildTelasBuscaRapidaForUser({ hasPermission, isMaster, grupo }),
-    [hasPermission, isMaster, grupo],
+    () => buildTelasBuscaRapidaForUser({ hasPermission, isMaster, grupo, recebeEmailQualidade }),
+    [hasPermission, isMaster, grupo, recebeEmailQualidade],
   );
 
   const sugestoes = useMemo(() => filtrarTelasBuscaRapida(telas, termo), [telas, termo]);

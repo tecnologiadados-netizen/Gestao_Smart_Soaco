@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { CRITERIOS_AVALIACAO, NOTA_MAX } from "@qualidade/lib/avaliacao-fornecedor/criterios";
+import { criteriosClassificados, NOTA_MAX } from "@qualidade/lib/avaliacao-fornecedor/criterios";
 import type { AvaliacaoDetalheViewModel } from "@qualidade/lib/avaliacao-fornecedor/montar-detalhe-avaliacao";
 import type { AvaliacaoFornecedor } from "@qualidade/types/avaliacao-fornecedor";
 
@@ -235,6 +235,7 @@ export function gerarAvaliacaoFornecedorPdf(
   const colW = (dadosLargura - dadosPad * 2) / 2 - 2;
 
   const campos: Array<[string, string, boolean]> = [
+    ["Código", avaliacao.codigo != null ? String(avaliacao.codigo) : "—", false],
     ["Data referência", viewModel.dataReferenciaFormatada, false],
     ["Data avaliação", viewModel.dataAvaliacaoFormatada, false],
     ["Responsável", viewModel.avaliadorNome, false],
@@ -315,13 +316,14 @@ export function gerarAvaliacaoFornecedorPdf(
   );
   layout.y = cardsY + cardH + 6;
 
+  const criterios = criteriosClassificados(avaliacao.notas);
   const criteriosInicioY = layout.y;
-  layout.novaPaginaSeNecessario(CRITERIOS_AVALIACAO.length * 12 + 14);
+  layout.novaPaginaSeNecessario(Math.max(criterios.length, 1) * 12 + 14);
   const criteriosX = MARGIN;
   const criteriosPad = 4;
   const criteriosLargura = CONTENT_W;
   const itemH = 10;
-  const criteriosAltura = 8 + CRITERIOS_AVALIACAO.length * (itemH + 2);
+  const criteriosAltura = 8 + criterios.length * (itemH + 2);
 
   setDraw(doc, C.fieldBorder);
   doc.setLineWidth(0.6);
@@ -357,7 +359,7 @@ export function gerarAvaliacaoFornecedorPdf(
   );
   doc.text(tituloCriterios, criteriosX + criteriosPad + 2, criteriosInicioY + 3);
 
-  CRITERIOS_AVALIACAO.forEach((criterio, index) => {
+  criterios.forEach((criterio, index) => {
     const iy = criteriosInicioY + 8 + index * (itemH + 2);
     setFill(doc, C.cardBg);
     setDraw(doc, C.border);
@@ -377,30 +379,22 @@ export function gerarAvaliacaoFornecedorPdf(
     setText(doc, C.text);
     doc.text(criterio.label, criteriosX + criteriosPad + 3, iy + 6.5);
 
-    const nota = avaliacao.notas[criterio.id];
-    if (typeof nota === "number") {
-      desenharEstrelas(
-        doc,
-        criteriosX + criteriosLargura - criteriosPad - 28,
-        iy + 2.5,
-        nota,
-        1.7,
-        4.2
-      );
-      doc.setFontSize(7);
-      setText(doc, C.muted);
-      doc.text(
-        `${nota}/${NOTA_MAX}`,
-        criteriosX + criteriosLargura - criteriosPad - 3,
-        iy + 8.5,
-        { align: "right" }
-      );
-    } else {
-      setText(doc, C.muted);
-      doc.text("—", criteriosX + criteriosLargura - criteriosPad - 6, iy + 6.5, {
-        align: "right",
-      });
-    }
+    desenharEstrelas(
+      doc,
+      criteriosX + criteriosLargura - criteriosPad - 28,
+      iy + 2.5,
+      criterio.nota,
+      1.7,
+      4.2
+    );
+    doc.setFontSize(7);
+    setText(doc, C.muted);
+    doc.text(
+      `${criterio.nota}/${NOTA_MAX}`,
+      criteriosX + criteriosLargura - criteriosPad - 3,
+      iy + 8.5,
+      { align: "right" }
+    );
   });
 
   layout.y = criteriosInicioY + criteriosAltura + 10;

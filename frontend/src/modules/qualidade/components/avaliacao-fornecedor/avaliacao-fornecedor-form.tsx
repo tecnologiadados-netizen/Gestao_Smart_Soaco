@@ -8,40 +8,88 @@ import { AvaliacaoCriteriosForm } from "@qualidade/components/avaliacao-forneced
 import { AvaliacaoMetadadosForm } from "@qualidade/components/avaliacao-fornecedor/avaliacao-metadados-form";
 import {
   criarNotasVazias,
+  criteriosClassificados,
+  notaClassificada,
   validarNotas,
   type CriterioId,
 } from "@qualidade/lib/avaliacao-fornecedor/criterios";
 import { validarMetadados } from "@qualidade/lib/avaliacao-fornecedor/validacao";
+import { resolverNomeAvaliador } from "@qualidade/lib/avaliacao-fornecedor/resolver-nome-avaliador";
 import { useAvaliacaoFornecedorStore } from "@qualidade/lib/store/avaliacao-fornecedor-store";
 import { useConfigStore } from "@qualidade/lib/store/config-store";
 import { formatarData } from "@qualidade/lib/utils/dates";
 import {
   criarMetadadosVazios,
   getDataAvaliacao,
+  type AvaliacaoFornecedor,
+  type AvaliacaoMetadadosInput,
   type Fornecedor,
 } from "@qualidade/types/avaliacao-fornecedor";
 
 interface AvaliacaoFornecedorFormProps {
   onSuccess?: () => void;
+  onCancel?: () => void;
+  /** Quando informada, o formulário altera essa avaliação em vez de criar outra. */
+  avaliacao?: AvaliacaoFornecedor | null;
 }
 
-export function AvaliacaoFornecedorForm({ onSuccess }: AvaliacaoFornecedorFormProps) {
+function notasDoRegistro(
+  avaliacao: AvaliacaoFornecedor
+): Record<CriterioId, number | ""> {
+  const notas = criarNotasVazias();
+  for (const criterio of criteriosClassificados(avaliacao.notas)) {
+    notas[criterio.id] = criterio.nota;
+  }
+  return notas;
+}
+
+function metadadosDoRegistro(avaliacao: AvaliacaoFornecedor): AvaliacaoMetadadosInput {
+  return {
+    dataReferencia: avaliacao.dataReferencia || getDataAvaliacao(avaliacao),
+    dataAvaliacao: getDataAvaliacao(avaliacao),
+    numeroDocumento: avaliacao.numeroDocumento ?? "",
+    fornecedorAprovado:
+      typeof avaliacao.fornecedorAprovado === "boolean"
+        ? avaliacao.fornecedorAprovado
+        : "",
+    rncNumero: avaliacao.rncNumero ?? "",
+  };
+}
+
+export function AvaliacaoFornecedorForm({
+  onSuccess,
+  onCancel,
+  avaliacao = null,
+}: AvaliacaoFornecedorFormProps) {
+  const editando = Boolean(avaliacao);
   const currentUserId = useConfigStore((s) => s.currentUserId);
   const users = useConfigStore((s) => s.users);
   const salvarAvaliacao = useAvaliacaoFornecedorStore((s) => s.salvarAvaliacao);
+  const atualizarAvaliacao = useAvaliacaoFornecedorStore(
+    (s) => s.atualizarAvaliacao
+  );
   const getUltimaAvaliacao = useAvaliacaoFornecedorStore(
     (s) => s.getUltimaAvaliacao
   );
 
-  const responsavelNome =
-    users.find((u) => u.id === currentUserId)?.nome ?? "—";
+  const responsavelNome = avaliacao
+    ? resolverNomeAvaliador(avaliacao.avaliadorId, users)
+    : (users.find((u) => u.id === currentUserId)?.nome ?? "—");
 
   const [fornecedorSelecionado, setFornecedorSelecionado] =
-    useState<Fornecedor | null>(null);
+    useState<Fornecedor | null>(
+      avaliacao
+        ? { id: avaliacao.fornecedorId, nome: avaliacao.fornecedorNome }
+        : null
+    );
 
-  const [metadados, setMetadados] = useState(criarMetadadosVazios);
-  const [notas, setNotas] = useState(criarNotasVazias);
-  const [observacoes, setObservacoes] = useState("");
+  const [metadados, setMetadados] = useState(
+    avaliacao ? metadadosDoRegistro(avaliacao) : criarMetadadosVazios
+  );
+  const [notas, setNotas] = useState(
+    avaliacao ? notasDoRegistro(avaliacao) : criarNotasVazias
+  );
+  const [observacoes, setObservacoes] = useState(avaliacao?.observacoes ?? "");
   const [error, setError] = useState("");
   const [sucesso, setSucesso] = useState("");
   const [avaliacaoSalvaNaSessao, setAvaliacaoSalvaNaSessao] = useState(false);
@@ -58,7 +106,7 @@ export function AvaliacaoFornecedorForm({ onSuccess }: AvaliacaoFornecedorFormPr
 
   function selecionarFornecedor(fornecedor: Fornecedor) {
     setFornecedorSelecionado(fornecedor);
-    limparFormulario();
+    if (!editando) limparFormulario();
     setError("");
     setSucesso("");
     setAvaliacaoSalvaNaSessao(false);
@@ -90,32 +138,56 @@ export function AvaliacaoFornecedorForm({ onSuccess }: AvaliacaoFornecedorFormPr
       return;
     }
 
-    if (!validarNotas(notas)) {
+    const notasClassificadas = Object.fromEntries(
+      criteriosClassificados(notas).map((criterio) => [criterio.id, criterio.nota])
+    ) as Partial<Record<CriterioId, number>>;
+    const algumaInvalida = Object.values(notas).some(
+      (nota) => nota !== "" && !notaClassificada(nota)
+    );
+    if (algumaInvalida) {
+      setError("Cada estrela informada deve ser de 1 a 5.");
+      return;
+    }
+    if (editando) {
+      if (Object.keys(notasClassificadas).length === 0) {
+        setError("Classifique ao menos um critério com estrelas (1 a 5).");
+        return;
+      }
+    } else if (!validarNotas(notas)) {
       setError("Classifique todos os critérios com estrelas (1 a 5).");
       return;
     }
 
-    const ok = salvarAvaliacao({
+    const payload = {
       fornecedorId: fornecedorSelecionado.id,
       fornecedorNome: fornecedorSelecionado.nome,
-      avaliadorId: currentUserId,
+      avaliadorId: avaliacao?.avaliadorId || currentUserId,
       dataReferencia: metadados.dataReferencia,
       dataAvaliacao: metadados.dataAvaliacao,
       numeroDocumento: metadados.numeroDocumento,
       fornecedorAprovado: metadados.fornecedorAprovado as boolean,
       rncNumero: metadados.rncNumero,
-      notas,
       observacoes,
-    });
+    };
+    const ok = editando
+      ? atualizarAvaliacao(avaliacao!.id, { ...payload, notas: notasClassificadas })
+      : salvarAvaliacao({
+          ...payload,
+          notas: notas as Record<CriterioId, number>,
+        });
 
     if (!ok) {
       setError("Não foi possível salvar a avaliação.");
       return;
     }
 
+    setError("");
+    if (editando) {
+      onSuccess?.();
+      return;
+    }
     setAvaliacaoSalvaNaSessao(true);
     limparFormulario();
-    setError("");
     setSucesso("Avaliação registrada com sucesso.");
     onSuccess?.();
   }
@@ -164,6 +236,13 @@ export function AvaliacaoFornecedorForm({ onSuccess }: AvaliacaoFornecedorFormPr
             onChange={setMetadados}
           />
 
+          {editando ? (
+            <p className="text-sm text-muted-foreground">
+              Critérios sem estrela não aparecem na avaliação. Atribua uma nota
+              para que passem a constar.
+            </p>
+          ) : null}
+
           <AvaliacaoCriteriosForm notas={notas} onChange={alterarNota} />
 
           <div className="space-y-2">
@@ -184,10 +263,18 @@ export function AvaliacaoFornecedorForm({ onSuccess }: AvaliacaoFornecedorFormPr
           ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-            <Button type="button" variant="outline" onClick={reiniciar}>
-              Limpar
+            {editando ? (
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Cancelar
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={reiniciar}>
+                Limpar
+              </Button>
+            )}
+            <Button type="submit">
+              {editando ? "Salvar alterações" : "Salvar avaliação"}
             </Button>
-            <Button type="submit">Salvar avaliação</Button>
           </div>
         </form>
       ) : null}

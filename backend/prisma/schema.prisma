@@ -530,6 +530,17 @@ model RecebimentoConferencia {
   numeroDocumentoDevolucao  String?
   numeroNfeDevolucao        String?
   devolucaoVinculadaEm      DateTime?
+  /// RNC anexada pela Qualidade na divergência de quantidade para menos.
+  rncNomeArquivo        String?
+  rncCaminhoArquivo     String?
+  rncMimeType           String?
+  rncAnexadoEm          DateTime?
+  rncAnexadoPorLogin    String?
+  /// RNC do SGQ vinculada à volta atual. Ao reenviar, o número fica no ciclo arquivado.
+  rncRegistroId         Int?
+  rncNumero             String?
+  rncVinculadoEm        DateTime?
+  rncVinculadoPorLogin  String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
   itens                 RecebimentoConferenciaItem[]
@@ -573,6 +584,10 @@ model RecebimentoConferenciaCiclo {
   atribuidoEm           DateTime?
   finalizadoEm          DateTime?
   itensJson             String
+  rncRegistroId         Int?
+  rncNumero             String?
+  rncVinculadoEm        DateTime?
+  rncVinculadoPorLogin  String?
   arquivadoEm           DateTime @default(now())
   conferencia           RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
 
@@ -1898,11 +1913,15 @@ model SgqAvaliacaoFornecedor {
   media            Float
   observacoes      String?
   origemImport     Boolean  @default(false)
+  /// Preenchido quando a avaliação nasce do aceite no Double Check.
+  idDocumentoEstoque Int?
+  origem           String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@index([fornecedorId])
   @@index([dataAvaliacao])
+  @@index([idDocumentoEstoque])
   @@map("sgq_avaliacao_fornecedor")
 }
 

@@ -20,6 +20,8 @@ export type SendSystemEmailInput = {
   cc?: string | string[];
   bcc?: string | string[];
   attachments?: EmailAttachment[];
+  /** Envia mesmo com o dry-run global. Uso: ação explícita do usuário, não rotina automática. */
+  forcarEnvio?: boolean;
 };
 
 export type SanitizedEmailSettings = {
@@ -293,7 +295,7 @@ export async function sendSystemEmail(
   prisma: PrismaClient,
   input: SendSystemEmailInput
 ): Promise<void> {
-  if (!envioNotificacoesHabilitado()) {
+  if (!envioNotificacoesHabilitado() && !input.forcarEnvio) {
     logEnvioSuprimido('email', normalizeRecipients(input.to).join(', '), input.subject);
     return;
   }

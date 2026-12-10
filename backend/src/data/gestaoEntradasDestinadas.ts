@@ -337,8 +337,10 @@ export function fisicaDeStatus(status: string | null | undefined): ConferenciaFi
     case 'EM_CONFERENCIA':
       return 'em_conferencia';
     case 'DIVERGENCIA':
+    case 'AGUARDANDO_QUALIDADE':
       return 'divergencia';
     case 'TRATAMENTO_COMPRAS':
+    case 'AGUARDANDO_COMPRAS':
       return 'tratamento_compras';
     case 'AGUARDANDO_DEVOLUCAO':
       return 'aguardando_devolucao';

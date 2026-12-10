@@ -410,7 +410,19 @@ export function classificarNaturezaDivergencia(params: {
   campo: DoubleCheckInCampoComparativo;
   justificativaCodigo?: string | null;
 }): NaturezaDivergencia {
-  if (justificativaIndicaDivergenciaBenigna(params.justificativaCodigo)) return 'benigna';
+  // "IPI reflexo" cobre o valor em reais que acompanha quantidade ou preço.
+  // Alíquota maior na nota continua divergência real, mesmo com essa justificativa.
+  const reflexoNaoEscondeAliquotaMaior =
+    params.campo === 'ipi' &&
+    (params.justificativaCodigo ?? '').trim() === 'ipi_reflexo' &&
+    params.linha.conferenciaIpi === 'percentual' &&
+    aliquotaIpiNfMaior(params.linha.aliquotaIpiNF, params.linha.aliquotaIpiPC);
+  if (
+    !reflexoNaoEscondeAliquotaMaior &&
+    justificativaIndicaDivergenciaBenigna(params.justificativaCodigo)
+  ) {
+    return 'benigna';
+  }
 
   const { linha, campo } = params;
   if (campo === 'valor_unitario') {

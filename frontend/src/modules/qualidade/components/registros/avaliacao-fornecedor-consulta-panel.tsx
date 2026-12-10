@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Pencil } from "lucide-react";
 import { Button } from "@qualidade/components/ui/button";
+import { Dialog, DialogContent } from "@qualidade/components/ui/dialog";
+import { FormModalHeader } from "@qualidade/components/ui/form-modal";
+import { AvaliacaoFornecedorForm } from "@qualidade/components/avaliacao-fornecedor/avaliacao-fornecedor-form";
 import { Badge } from "@qualidade/components/ui/badge";
 import {
   Table,
@@ -31,6 +34,7 @@ import { useGradeFiltrosExcel } from "@/hooks/useGradeFiltrosExcel";
 const ITENS_POR_PAGINA = 50;
 
 const COL_IDS = [
+  "codigo",
   "fornecedor",
   "data",
   "documento",
@@ -45,6 +49,8 @@ interface AvaliacaoFornecedorConsultaPanelProps {
 
 function nomeColunaAvaliacao(colId: string): string {
   switch (colId) {
+    case "codigo":
+      return "Código";
     case "fornecedor":
       return "Fornecedor";
     case "data":
@@ -71,10 +77,14 @@ export function AvaliacaoFornecedorConsultaPanel({
   const [pagina, setPagina] = useState(1);
   const [avaliacaoSelecionada, setAvaliacaoSelecionada] =
     useState<AvaliacaoFornecedor | null>(null);
+  const [avaliacaoEmEdicao, setAvaliacaoEmEdicao] =
+    useState<AvaliacaoFornecedor | null>(null);
 
   const getCellText = useCallback(
     (avaliacao: AvaliacaoFornecedor, columnId: string) => {
       switch (columnId) {
+        case "codigo":
+          return avaliacao.codigo != null ? String(avaliacao.codigo) : "—";
         case "fornecedor":
           return sgqTextoOuTraco(avaliacao.fornecedorNome);
         case "data":
@@ -104,6 +114,7 @@ export function AvaliacaoFornecedorConsultaPanel({
     (avaliacao: AvaliacaoFornecedor, columnId: string) => {
       if (columnId === "data") return getDataAvaliacao(avaliacao);
       if (columnId === "media") return avaliacao.media;
+      if (columnId === "codigo") return avaliacao.codigo ?? Number.NaN;
       return getCellText(avaliacao, columnId);
     },
     [getCellText]
@@ -169,7 +180,9 @@ export function AvaliacaoFornecedorConsultaPanel({
                   onClick={(e) => grade.abrirFiltroExcel(colId, e)}
                   align={colId === "media" ? "right" : "left"}
                   className={
-                    colId === "fornecedor"
+                    colId === "codigo"
+                      ? "min-w-[7.5rem]"
+                      : colId === "fornecedor"
                       ? "min-w-[14rem]"
                       : colId === "data"
                         ? "min-w-[6.5rem]"
@@ -203,6 +216,9 @@ export function AvaliacaoFornecedorConsultaPanel({
             ) : (
               filtradasPagina.map((avaliacao) => (
                 <TableRow key={avaliacao.id}>
+                  <TableCell className="tabular-nums">
+                    {avaliacao.codigo != null ? avaliacao.codigo : "—"}
+                  </TableCell>
                   <TableCell className="whitespace-normal">
                     <div className="max-w-[18rem]">
                       <p className="line-clamp-2 font-medium">
@@ -236,15 +252,28 @@ export function AvaliacaoFornecedorConsultaPanel({
                     {avaliacao.media.toFixed(1)}/{NOTA_MAX}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setAvaliacaoSelecionada(avaliacao)}
-                    >
-                      <Eye className="size-4" />
-                      <span className="sr-only">Ver detalhe</span>
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        title="Ver detalhe"
+                        onClick={() => setAvaliacaoSelecionada(avaliacao)}
+                      >
+                        <Eye className="size-4" />
+                        <span className="sr-only">Ver detalhe</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        title="Editar"
+                        onClick={() => setAvaliacaoEmEdicao(avaliacao)}
+                      >
+                        <Pencil className="size-4" />
+                        <span className="sr-only">Editar</span>
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -289,7 +318,7 @@ export function AvaliacaoFornecedorConsultaPanel({
       <SgqGradeFiltroPortal
         grade={grade}
         dateColumnIds={["data"]}
-        numericColumnIds={["media"]}
+        numericColumnIds={["codigo", "media"]}
       />
 
       <AvaliacaoDetalheDialog
@@ -299,6 +328,38 @@ export function AvaliacaoFornecedorConsultaPanel({
           if (!open) setAvaliacaoSelecionada(null);
         }}
       />
+
+      <Dialog
+        open={avaliacaoEmEdicao !== null}
+        onOpenChange={(open) => {
+          if (!open) setAvaliacaoEmEdicao(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="max-h-[min(92vh,100dvh)] w-full max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+        >
+          <FormModalHeader
+            titulo={
+              avaliacaoEmEdicao?.codigo
+                ? `Editar avaliação nº ${avaliacaoEmEdicao.codigo}`
+                : "Editar avaliação"
+            }
+            descricao={avaliacaoEmEdicao?.fornecedorNome}
+            onClose={() => setAvaliacaoEmEdicao(null)}
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-6">
+            {avaliacaoEmEdicao ? (
+              <AvaliacaoFornecedorForm
+                key={avaliacaoEmEdicao.id}
+                avaliacao={avaliacaoEmEdicao}
+                onCancel={() => setAvaliacaoEmEdicao(null)}
+                onSuccess={() => setAvaliacaoEmEdicao(null)}
+              />
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

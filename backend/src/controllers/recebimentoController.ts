@@ -4,6 +4,9 @@
 
 import type { Request, Response } from 'express';
 import { prisma } from '../config/prisma.js';
+import { usuarioTemAcessoMaster } from '../config/grupoMaster.js';
+import { PERMISSOES } from '../config/permissoes.js';
+import { getPermissoesUsuario } from '../middleware/requirePermission.js';
 import {
   queryCabecalhosDocumentosNomus,
   queryDevolucaoCompraPorNfeNomus,
@@ -37,6 +40,8 @@ import {
   listarDeliberacoesMesa,
   qtdeFisicaConfere,
   qtdeFisicaInformadaValida,
+  anexarRncConferencia,
+  vincularRncRegistroConferencia,
   normalizarJustificativaAceite,
   normalizarMotivoCancelamento,
   registrarAcaoMesa,
@@ -46,6 +51,17 @@ import {
   type RecebimentoConferenciaLocal,
   type RecebimentoContagemLinha,
 } from '../data/recebimentoConferenciaRepository.js';
+import {
+  getRecebimentoTratativaConfig,
+  setRecebimentoTratativaConfig,
+} from '../data/recebimentoTratativaConfig.js';
+import {
+  enviarEmailDivergenciaQualidade,
+  listarDestinatariosQualidadeConferencia,
+  usuarioNaListaEmailQualidade,
+  setDestinatariosQualidadeConferencia,
+} from '../services/recebimentoQualidadeEmail.js';
+import { saveRecebimentoRnc, resolveRecebimentoRncAbsPath } from '../utils/recebimentoRncUpload.js';
 
 function notificarDocumentoEnviadoConferencia(numeroDocumento: string | null, idDocumento: number): void {
   const documento = numeroDocumento?.trim() || String(idDocumento);
@@ -146,10 +162,67 @@ async function concluirConferidosComMovimentacaoAlterada(
   return concluidos;
 }
 
+type VisaoMesa = {
+  master: boolean;
+  podeVincularRnc: boolean;
+  somenteQualidade: boolean;
+};
+
+/** Master vê a fila inteira. Quem recebe o e-mail da qualidade vincula a RNC e, se não for master, só vê esse status. */
+async function visaoMesa(login: string): Promise<VisaoMesa | null> {
+  const usuario = await prisma.usuario.findUnique({ where: { login }, select: { id: true } });
+  if (!usuario) return null;
+  const master = await usuarioTemAcessoMaster(login);
+  const naLista = await usuarioNaListaEmailQualidade(usuario.id);
+  if (!master && !naLista) {
+    const permissoes = await getPermissoesUsuario(login);
+    const temMesa =
+      permissoes.includes(PERMISSOES.RECEBIMENTO_MESA) ||
+      permissoes.includes(PERMISSOES.RECEBIMENTO_TOTAL);
+    if (!temMesa) return null;
+  }
+  return {
+    master,
+    podeVincularRnc: naLista,
+    somenteQualidade: naLista && !master,
+  };
+}
+
+async function recusarVisaoSomenteQualidade(req: Request, res: Response): Promise<boolean> {
+  const login = req.user?.login;
+  if (!login) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return true;
+  }
+  const visao = await visaoMesa(login);
+  if (!visao) {
+    res.status(403).json({ error: 'Sem permissão para a Gestão Mesa.' });
+    return true;
+  }
+  if (visao.somenteQualidade) {
+    res.status(403).json({
+      error: 'Esta visão só consulta os documentos em contato com a qualidade e vincula a RNC.',
+    });
+    return true;
+  }
+  return false;
+}
+
 /**
  * GET /api/recebimento/mesa/documentos
  */
-export async function getRecebimentoMesaDocumentos(_req: Request, res: Response): Promise<void> {
+export async function getRecebimentoMesaDocumentos(req: Request, res: Response): Promise<void> {
+  const login = req.user?.login;
+  if (!login) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const visao = await visaoMesa(login);
+  if (!visao) {
+    res.status(403).json({ error: 'Sem permissão para a Gestão Mesa.' });
+    return;
+  }
+
   const { documentos, tipos, erro } = await queryDocumentosPreEntradaNomus();
   if (erro && documentos.length === 0) {
     res.status(503).json({ error: erro, documentos: [], tipos });
@@ -174,6 +247,10 @@ export async function getRecebimentoMesaDocumentos(_req: Request, res: Response)
   const lista = documentos
     .filter((d) => locais.get(d.idDocumento)?.status !== RECEBIMENTO_STATUS.CANCELADO)
     .filter((d) => liberadosDoubleCheck.has(d.idDocumento))
+    .filter((d) => {
+      if (!visao.somenteQualidade) return true;
+      return locais.get(d.idDocumento)?.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE;
+    })
     .map((d) => {
     const local = locais.get(d.idDocumento);
     const codigo =
@@ -193,7 +270,9 @@ export async function getRecebimentoMesaDocumentos(_req: Request, res: Response)
     documentos: lista,
     tipos,
     erro: erro || undefined,
-    concluidos,
+    concluidos: visao.somenteQualidade ? [] : concluidos,
+    podeVincularRnc: visao.podeVincularRnc,
+    somenteQualidade: visao.somenteQualidade,
   });
 }
 
@@ -222,6 +301,8 @@ type HistoricoVoltaDto = {
     tentativas: number;
     conferido: boolean;
   }>;
+  rncNumero: string | null;
+  rncVinculadoPorLogin: string | null;
 };
 
 async function montarHistoricosConferencia(
@@ -259,13 +340,17 @@ async function montarHistoricosConferencia(
       conferenteNome: ciclo.conferenteNome,
       conferenteLogin: ciclo.conferenteLogin,
       itens: montarItensHistorico(ciclo.itens),
+      rncNumero: ciclo.rncNumero,
+      rncVinculadoPorLogin: ciclo.rncVinculadoPorLogin,
     };
   });
   if (local.finalizadoEm != null) {
     const linhasAtuais = await listarItensContagem(local.id);
     const statusAtual =
-      local.status === RECEBIMENTO_STATUS.CANCELADO
-        ? RECEBIMENTO_STATUS.CANCELADO
+      local.status === RECEBIMENTO_STATUS.CANCELADO ||
+      local.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE ||
+      local.status === RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS
+        ? local.status
         : statusPelosItens(linhasAtuais);
     historicosConferencia.push({
       status: statusAtual,
@@ -275,6 +360,8 @@ async function montarHistoricosConferencia(
       conferenteNome: local.conferenteNome,
       conferenteLogin: local.conferenteLogin,
       itens: montarItensHistorico(linhasAtuais),
+      rncNumero: local.rncNumero,
+      rncVinculadoPorLogin: local.rncVinculadoPorLogin,
     });
   } else if (incluirVoltaAberta && historicosConferencia.length === 0) {
     const linhasAtuais = await listarItensContagem(local.id);
@@ -286,6 +373,8 @@ async function montarHistoricosConferencia(
       conferenteNome: local.conferenteNome,
       conferenteLogin: local.conferenteLogin,
       itens: montarItensHistorico(linhasAtuais),
+      rncNumero: null,
+      rncVinculadoPorLogin: null,
     });
   }
   return historicosConferencia;
@@ -307,7 +396,25 @@ export async function getRecebimentoMesaItens(req: Request, res: Response): Prom
     return;
   }
 
+  const loginItens = req.user?.login;
+  if (!loginItens) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const visaoItens = await visaoMesa(loginItens);
+  if (!visaoItens) {
+    res.status(403).json({ error: 'Sem permissão para a Gestão Mesa.' });
+    return;
+  }
+
   let local = await obterConferenciaPorDocumento(idDocumento);
+  if (
+    visaoItens.somenteQualidade &&
+    local?.status !== RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE
+  ) {
+    res.status(403).json({ error: 'Este documento não está em contato com a qualidade.' });
+    return;
+  }
   if (local?.status === RECEBIMENTO_STATUS.AGUARDANDO_DEVOLUCAO) {
     const { documentos } = await queryCabecalhosDocumentosNomus([idDocumento]);
     const cabecalho = documentos[0];
@@ -347,6 +454,21 @@ export async function getRecebimentoMesaItens(req: Request, res: Response): Prom
         }
       : null,
     historicosConferencia,
+    rnc: local?.rncNomeArquivo
+      ? {
+          nomeArquivo: local.rncNomeArquivo,
+          anexadoEm: local.rncAnexadoEm,
+          anexadoPorLogin: local.rncAnexadoPorLogin,
+        }
+      : null,
+    rncVinculo: local?.rncNumero
+      ? {
+          registroId: local.rncRegistroId,
+          numero: local.rncNumero,
+          vinculadoEm: local.rncVinculadoEm,
+          vinculadoPorLogin: local.rncVinculadoPorLogin,
+        }
+      : null,
   });
 }
 
@@ -363,6 +485,7 @@ export async function getRecebimentoMesaConferentes(_req: Request, res: Response
  * body: { conferenteUsuarioId: number, numeroDocumento?: string }
  */
 export async function postRecebimentoMesaDeliberar(req: Request, res: Response): Promise<void> {
+  if (await recusarVisaoSomenteQualidade(req, res)) return;
   const idDocumento = Math.trunc(Number(req.params.id));
   const conferenteUsuarioId = Math.trunc(Number(req.body?.conferenteUsuarioId));
   const numeroDocumento =
@@ -472,6 +595,7 @@ async function usuarioLogado(req: Request): Promise<{ id: number; login: string 
  *         conferenteUsuarioId?: number, justificativa?: string }
  */
 export async function postRecebimentoMesaAcao(req: Request, res: Response): Promise<void> {
+  if (await recusarVisaoSomenteQualidade(req, res)) return;
   const usuario = await usuarioLogado(req);
   if (!usuario) {
     res.status(401).json({ error: 'Não autorizado.' });
@@ -617,6 +741,18 @@ function conferenciaDoConferente(
   return local.status === RECEBIMENTO_STATUS.EM_CONFERENCIA;
 }
 
+function conferenciaVisivelAoConferente(
+  local: RecebimentoConferenciaLocal | null,
+  usuarioId: number
+): local is RecebimentoConferenciaLocal {
+  if (!local || local.conferenteUsuarioId !== usuarioId) return false;
+  return (
+    local.status === RECEBIMENTO_STATUS.EM_CONFERENCIA ||
+    local.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE ||
+    local.status === RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS
+  );
+}
+
 type ProdutoConferenteDto = {
   idItem: number;
   idProduto: number;
@@ -677,6 +813,29 @@ function situacaoItensConferencia(
   return { todosEncerrados, temDivergencia };
 }
 
+function statusAoDevolverConferencia(
+  itensNomus: { idItem: number; qtde: number }[],
+  linhas: RecebimentoContagemLinha[]
+): RecebimentoStatus {
+  const { temDivergencia } = situacaoItensConferencia(itensNomus, linhas);
+  if (!temDivergencia) return RECEBIMENTO_STATUS.CONFERIDO;
+  return RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE;
+}
+
+async function avisarQualidadeDaDivergencia(
+  idDocumento: number,
+  numeroDocumento: string | null
+): Promise<string | null> {
+  const { documentos } = await queryCabecalhosDocumentosNomus([idDocumento]);
+  const cab = documentos[0];
+  const email = await enviarEmailDivergenciaQualidade({
+    numeroDocumento: cab?.numeroDocumentoFiscal?.trim() || numeroDocumento?.trim() || String(idDocumento),
+    fornecedorNome: cab?.nomeParceiro?.trim() || 'Fornecedor não identificado',
+    idDocumento,
+  });
+  return email.aviso;
+}
+
 /**
  * GET /api/recebimento/digitacao/pendencias
  */
@@ -730,7 +889,7 @@ export async function getRecebimentoDigitacaoDocumento(req: Request, res: Respon
   }
 
   const local = await obterConferenciaPorDocumento(idDocumento);
-  if (!conferenciaDoConferente(local, usuario.id)) {
+  if (!conferenciaVisivelAoConferente(local, usuario.id)) {
     res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
     return;
   }
@@ -826,16 +985,18 @@ export async function postRecebimentoDigitacaoItem(req: Request, res: Response):
   }
 
   const linhasApos = await listarItensContagem(local.id);
-  const { todosEncerrados, temDivergencia } = situacaoItensConferencia(itens, linhasApos);
+  const { todosEncerrados } = situacaoItensConferencia(itens, linhasApos);
   let status = local.status;
   let retornouMesa = false;
+  let emailAviso: string | null = null;
   if (todosEncerrados) {
-    const atualizado = await devolverConferenciaParaMesa(
-      local.id,
-      temDivergencia ? RECEBIMENTO_STATUS.DIVERGENCIA : RECEBIMENTO_STATUS.CONFERIDO
-    );
+    const statusRetorno = statusAoDevolverConferencia(itens, linhasApos);
+    const atualizado = await devolverConferenciaParaMesa(local.id, statusRetorno);
     status = atualizado.status;
     retornouMesa = true;
+    if (status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) {
+      emailAviso = await avisarQualidadeDaDivergencia(idDocumento, local.numeroDocumento);
+    }
   }
 
   const produto = produtoParaConferente(itemNomus, {
@@ -860,6 +1021,8 @@ export async function postRecebimentoDigitacaoItem(req: Request, res: Response):
     retornouMesa,
     status,
     statusLabel: RECEBIMENTO_STATUS_LABEL[status] ?? status,
+    contatarQualidade: status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+    emailAviso,
     produto,
   });
 }
@@ -897,7 +1060,7 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
     res.status(400).json({ error: 'Não há itens neste documento para devolver.' });
     return;
   }
-  const { todosEncerrados, temDivergencia } = situacaoItensConferencia(itens, linhas);
+  const { todosEncerrados } = situacaoItensConferencia(itens, linhas);
   if (!todosEncerrados) {
     res.status(400).json({ error: 'Confera todos os itens antes de devolver à Mesa.' });
     return;
@@ -905,12 +1068,18 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
 
   const atualizado = await devolverConferenciaParaMesa(
     local.id,
-    temDivergencia ? RECEBIMENTO_STATUS.DIVERGENCIA : RECEBIMENTO_STATUS.CONFERIDO
+    statusAoDevolverConferencia(itens, linhas)
   );
+  const emailAviso =
+    atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE
+      ? await avisarQualidadeDaDivergencia(idDocumento, local.numeroDocumento)
+      : null;
   res.json({
     ok: true,
     status: atualizado.status,
     statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+    contatarQualidade: atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+    emailAviso,
   });
 }
 
@@ -919,6 +1088,7 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
  * body: { motivo: string, numeroDocumento?: string }
  */
 export async function postRecebimentoMesaCancelar(req: Request, res: Response): Promise<void> {
+  if (await recusarVisaoSomenteQualidade(req, res)) return;
   const usuario = await usuarioLogado(req);
   if (!usuario) {
     res.status(401).json({ error: 'Não autorizado.' });
@@ -989,8 +1159,20 @@ function resumoEnvioDto(
  * GET /api/recebimento/mesa/historico
  * Deliberações já feitas: conferente escolhido, com a contagem ainda aberta ou já encerrada.
  */
-export async function getRecebimentoMesaHistorico(_req: Request, res: Response): Promise<void> {
-  const deliberacoes = await listarDeliberacoesMesa();
+export async function getRecebimentoMesaHistorico(req: Request, res: Response): Promise<void> {
+  const login = req.user?.login;
+  if (!login) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const visao = await visaoMesa(login);
+  if (!visao) {
+    res.status(403).json({ error: 'Sem permissão para a Gestão Mesa.' });
+    return;
+  }
+  const deliberacoes = (await listarDeliberacoesMesa()).filter(
+    (item) => !visao.somenteQualidade || item.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE
+  );
   const ids = deliberacoes.map((item) => item.idDocumentoEstoque);
   const { documentos: cabecalhos, erro } = await queryCabecalhosDocumentosNomus(ids);
   const porId = new Map(cabecalhos.map((d) => [d.idDocumento, d]));
@@ -1025,10 +1207,19 @@ export async function getRecebimentoMesaHistoricoDocumento(
   req: Request,
   res: Response
 ): Promise<void> {
+  const login = req.user?.login;
+  const visao = login ? await visaoMesa(login) : null;
   const idDocumento = Math.trunc(Number(req.params.id));
   if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
     res.status(400).json({ error: 'idDocumento inválido.' });
     return;
+  }
+  if (visao?.somenteQualidade) {
+    const local = await obterConferenciaPorDocumento(idDocumento);
+    if (local?.status !== RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) {
+      res.status(403).json({ error: 'Este documento não está em contato com a qualidade.' });
+      return;
+    }
   }
   await responderResumoHistoricoConferencia(res, idDocumento, { incluirVoltaAberta: true });
 }
@@ -1142,5 +1333,251 @@ export async function responderResumoHistoricoConferencia(
       : null,
     historicosConferencia,
     erro: erro || undefined,
+  });
+}
+
+export async function getRecebimentoTratativa(_req: Request, res: Response): Promise<void> {
+  const cfg = await getRecebimentoTratativaConfig();
+  res.json(cfg);
+}
+
+export async function putRecebimentoTratativa(req: Request, res: Response): Promise<void> {
+  if (await recusarVisaoSomenteQualidade(req, res)) return;
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const permissoes = await getPermissoesUsuario(usuario.login);
+  if (!permissoes.includes(PERMISSOES.RECEBIMENTO_TOTAL) && !permissoes.includes(PERMISSOES.RECEBIMENTO_MESA)) {
+    res.status(403).json({ error: 'Sem permissão para configurar a tratativa.' });
+    return;
+  }
+  try {
+    const salvo = await setRecebimentoTratativaConfig({
+      percentualFalta: Number(req.body?.percentualFalta),
+      qualidadeIds: Array.isArray(req.body?.qualidadeIds) ? req.body.qualidadeIds : [],
+      comprasIds: Array.isArray(req.body?.comprasIds) ? req.body.comprasIds : [],
+    });
+    res.json({ ok: true, ...salvo });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+export async function getRecebimentoQualidadeEmail(_req: Request, res: Response): Promise<void> {
+  const cfg = await listarDestinatariosQualidadeConferencia();
+  res.json(cfg);
+}
+
+export async function putRecebimentoQualidadeEmail(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  try {
+    const ids = await setDestinatariosQualidadeConferencia(
+      Array.isArray(req.body?.usuarioIds) ? req.body.usuarioIds : []
+    );
+    res.json({ ok: true, ids });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+export async function getRecebimentoRncsDisponiveis(_req: Request, res: Response): Promise<void> {
+  const rows = await prisma.sgqRegistro.findMany({
+    where: { tipo: 'rnc', status: { in: ['aberto', 'em_tratamento'] } },
+    select: { id: true, numero: true, status: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  });
+  res.json({
+    rncs: rows.map((row) => ({
+      id: row.id,
+      numero: row.numero,
+      status: row.status,
+      statusLabel: row.status === 'em_tratamento' ? 'Em andamento' : 'Aberto',
+    })),
+  });
+}
+
+/**
+ * POST /api/recebimento/mesa/documentos/:id/vincular-rnc
+ * body: { registroId: number }
+ */
+export async function postRecebimentoMesaVincularRnc(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const visao = await visaoMesa(usuario.login);
+  if (!visao?.podeVincularRnc) {
+    res.status(403).json({ error: 'Só quem recebe o e-mail da qualidade vincula a RNC.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const registroId = Math.trunc(Number(req.body?.registroId));
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
+    res.status(400).json({ error: 'idDocumento inválido.' });
+    return;
+  }
+  if (!Number.isFinite(registroId) || registroId <= 0) {
+    res.status(400).json({ error: 'Selecione a RNC.' });
+    return;
+  }
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!local || local.status !== RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) {
+    res.status(409).json({ error: 'Este documento não está aguardando a RNC da Qualidade.' });
+    return;
+  }
+  const registro = await prisma.sgqRegistro.findUnique({
+    where: { id: registroId },
+    select: { id: true, tipo: true, numero: true, status: true },
+  });
+  if (!registro || registro.tipo !== 'rnc' || !['aberto', 'em_tratamento'].includes(registro.status)) {
+    res.status(400).json({ error: 'Essa RNC não está disponível para vínculo.' });
+    return;
+  }
+  const atualizado = await vincularRncRegistroConferencia({
+    conferenciaId: local.id,
+    registroId: registro.id,
+    numero: registro.numero,
+    login: usuario.login,
+  });
+  res.json({
+    ok: true,
+    status: atualizado.status,
+    statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+    rncVinculo: {
+      registroId: atualizado.rncRegistroId,
+      numero: atualizado.rncNumero,
+      vinculadoEm: atualizado.rncVinculadoEm,
+      vinculadoPorLogin: atualizado.rncVinculadoPorLogin,
+    },
+  });
+}
+
+/**
+ * POST /api/recebimento/mesa/documentos/:id/rnc
+ * body: { arquivo: { fileName, contentBase64 } }
+ */
+export async function postRecebimentoMesaRnc(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const visao = await visaoMesa(usuario.login);
+  if (!visao?.podeVincularRnc) {
+    res.status(403).json({ error: 'Só quem recebe o e-mail da qualidade vincula a RNC.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
+    res.status(400).json({ error: 'idDocumento inválido.' });
+    return;
+  }
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!local || local.status !== RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) {
+    res.status(409).json({ error: 'Este documento não está aguardando a RNC da Qualidade.' });
+    return;
+  }
+  const arquivo = req.body?.arquivo as { fileName?: string; contentBase64?: string } | undefined;
+  if (!arquivo?.fileName || !arquivo.contentBase64) {
+    res.status(400).json({ error: 'Anexe a RNC para direcionar o caso ao Compras.' });
+    return;
+  }
+  try {
+    const salvo = saveRecebimentoRnc({
+      fileName: arquivo.fileName,
+      contentBase64: arquivo.contentBase64,
+    });
+    const atualizado = await anexarRncConferencia({
+      conferenciaId: local.id,
+      nomeArquivo: salvo.originalName,
+      caminhoArquivo: salvo.storagePath,
+      mimeType: salvo.mimeType,
+      login: usuario.login,
+    });
+    res.json({
+      ok: true,
+      status: atualizado.status,
+      statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+      rnc: {
+        nomeArquivo: atualizado.rncNomeArquivo,
+        anexadoEm: atualizado.rncAnexadoEm,
+        anexadoPorLogin: atualizado.rncAnexadoPorLogin,
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+export async function getRecebimentoMesaRncArquivo(req: Request, res: Response): Promise<void> {
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  const abs = resolveRecebimentoRncAbsPath(local?.rncCaminhoArquivo);
+  if (!local?.rncNomeArquivo || !abs) {
+    res.status(404).json({ error: 'RNC não encontrada neste documento.' });
+    return;
+  }
+  const nome = local.rncNomeArquivo.replace(/[\r\n"]/g, '') || 'rnc';
+  res.setHeader('Content-Type', local.rncMimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `inline; filename="${nome}"; filename*=UTF-8''${encodeURIComponent(local.rncNomeArquivo)}`);
+  res.sendFile(abs);
+}
+
+/**
+ * POST /api/recebimento/mesa/documentos/:id/devolver-conferente
+ * Compras devolve o caso ao mesmo conferente, só com os itens divergentes reabertos.
+ */
+export async function postRecebimentoMesaDevolverConferente(req: Request, res: Response): Promise<void> {
+  if (await recusarVisaoSomenteQualidade(req, res)) return;
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!local || local.status !== RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS) {
+    res.status(409).json({ error: 'Este documento ainda não está com o setor de compras.' });
+    return;
+  }
+  if (!local.conferenteUsuarioId) {
+    res.status(400).json({ error: 'O documento não tem conferente para receber a nova conferência.' });
+    return;
+  }
+  const conferente = await prisma.usuario.findUnique({
+    where: { id: local.conferenteUsuarioId },
+    select: { id: true, login: true, nome: true, ativo: true },
+  });
+  if (!conferente || conferente.ativo === false) {
+    res.status(400).json({ error: 'O conferente desta nota não está mais ativo.' });
+    return;
+  }
+  const atualizado = await deliberarConferente({
+    idDocumentoEstoque: idDocumento,
+    numeroDocumento: local.numeroDocumento,
+    conferente: { id: conferente.id, login: conferente.login, nome: conferente.nome },
+    atribuidoPor: usuario,
+    mesaAcao: 'DEVOLVER_CONFERENTE',
+    preservarItensConferidos: true,
+  });
+  notificarDocumentoEnviadoConferencia(atualizado.numeroDocumento ?? local.numeroDocumento, idDocumento);
+  res.json({
+    ok: true,
+    status: atualizado.status,
+    statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+    conferenteUsuarioId: atualizado.conferenteUsuarioId,
+    conferenteLogin: atualizado.conferenteLogin,
+    conferenteNome: atualizado.conferenteNome,
+    atribuidoEm: atualizado.atribuidoEm,
   });
 }

@@ -25,6 +25,8 @@ import {
   getDoubleCheckInComparativoPc,
   getDoubleCheckInDashboard,
   getDoubleCheckInDestinatariosCtrl,
+  getDoubleCheckInAvaliacaoDestinatarios,
+  putDoubleCheckInAvaliacaoDestinatarios,
   getDoubleCheckInHistorico,
   getDoubleCheckInHistoricoLeitura,
   getDoubleCheckInItens,
@@ -762,6 +764,16 @@ router.put(
   '/double-checkin/destinatarios',
   requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
   async503(putDoubleCheckInDestinatarios)
+);
+router.get(
+  '/double-checkin/avaliacao-destinatarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
+  async503(getDoubleCheckInAvaliacaoDestinatarios)
+);
+router.put(
+  '/double-checkin/avaliacao-destinatarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
+  async503(putDoubleCheckInAvaliacaoDestinatarios)
 );
 router.post(
   '/double-checkin/sincronizar',

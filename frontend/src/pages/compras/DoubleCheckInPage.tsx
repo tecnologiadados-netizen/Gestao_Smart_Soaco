@@ -19,14 +19,17 @@ import {
   CRITERIOS_DIVERGENCIA_PADRAO,
   fetchDoubleCheckInComparativoPc,
   fetchDoubleCheckInCriterios,
+  fetchDoubleCheckInAvaliacaoDestinatarios,
   fetchDoubleCheckInDestinatarios,
   fetchDoubleCheckInParametros,
   reabrirDoubleCheckIn,
+  saveDoubleCheckInAvaliacaoDestinatarios,
   saveDoubleCheckInCriterios,
   saveDoubleCheckInDestinatarios,
   saveDoubleCheckInParametros,
   syncDoubleCheckIn,
   type CriteriosDivergenciaDoubleCheck,
+  type DoubleCheckInAvaliacaoDestinatario,
   type DoubleCheckInCampoComparativo,
   type DoubleCheckInComparativoDecisao,
   type DoubleCheckInFormularioDivergencia,
@@ -382,8 +385,18 @@ export default function DoubleCheckInPage() {
   const [destSalvando, setDestSalvando] = useState(false);
   const [destErro, setDestErro] = useState<string | null>(null);
   const [destBusca, setDestBusca] = useState('');
+  const [avalAberto, setAvalAberto] = useState(false);
+  const [avalUsuarios, setAvalUsuarios] = useState<DoubleCheckInAvaliacaoDestinatario[]>([]);
+  const [avalIds, setAvalIds] = useState<number[]>([]);
+  const [avalLoading, setAvalLoading] = useState(false);
+  const [avalSalvando, setAvalSalvando] = useState(false);
+  const [avalErro, setAvalErro] = useState<string | null>(null);
+  const [avalBusca, setAvalBusca] = useState('');
 
   const [senhaAberto, setSenhaAberto] = useState(false);
+  const [avisoAvaliacao, setAvisoAvaliacao] = useState<{ idDocumento: number; texto: string } | null>(
+    null
+  );
   const [senhaDraft, setSenhaDraft] = useState('');
   const [senhaErro, setSenhaErro] = useState<string | null>(null);
   const [senhaSalvando, setSenhaSalvando] = useState(false);
@@ -877,7 +890,8 @@ export default function DoubleCheckInPage() {
       temDivergenciaRealAtual = false,
       temDivergenciaBenignaAtual = false,
       temDivergenciaRealHistorica = false,
-      totalDivergenciasReaisHistorica = 0
+      totalDivergenciasReaisHistorica = 0,
+      avaliacaoFornecedorId: number | null = null
     ) => {
       setNotas((prev) =>
         prev.map((n) =>
@@ -893,6 +907,7 @@ export default function DoubleCheckInPage() {
                 temDivergenciaBenignaAtual,
                 temDivergenciaRealHistorica,
                 totalDivergenciasReaisHistorica,
+                avaliacaoFornecedorId: avaliacaoFornecedorId ?? n.avaliacaoFornecedorId ?? null,
                 tarefaFinanceiro: null,
               }
             : n
@@ -911,6 +926,7 @@ export default function DoubleCheckInPage() {
               temDivergenciaBenignaAtual,
               temDivergenciaRealHistorica,
               totalDivergenciasReaisHistorica,
+              avaliacaoFornecedorId: avaliacaoFornecedorId ?? prev.avaliacaoFornecedorId ?? null,
               tarefaFinanceiro: null,
             }
           : prev
@@ -1053,7 +1069,13 @@ export default function DoubleCheckInPage() {
         Boolean(r.temDivergenciaRealAtual),
         Boolean(r.temDivergenciaBenignaAtual),
         Boolean(r.temDivergenciaRealHistorica),
-        Number(r.totalDivergenciasReaisHistorica ?? 0)
+        Number(r.totalDivergenciasReaisHistorica ?? 0),
+        r.avaliacaoFornecedorId ?? null
+      );
+      setAvisoAvaliacao(
+        r.avaliacaoAviso
+          ? { idDocumento: modalNota.idDocumento, texto: r.avaliacaoAviso }
+          : null
       );
       setSenhaAberto(false);
       setSenhaDraft('');
@@ -1061,6 +1083,43 @@ export default function DoubleCheckInPage() {
       setSenhaSalvando(false);
     }
   };
+  const abrirAvaliacaoEmail = async () => {
+    setAvalAberto(true);
+    setAvalErro(null);
+    setAvalLoading(true);
+    try {
+      const r = await fetchDoubleCheckInAvaliacaoDestinatarios();
+      if (r.erro) {
+        setAvalErro(r.erro);
+        return;
+      }
+      setAvalUsuarios(r.usuarios);
+      setAvalIds(r.usuarioIds);
+    } finally {
+      setAvalLoading(false);
+    }
+  };
+
+  const salvarAvaliacaoEmail = async () => {
+    setAvalSalvando(true);
+    setAvalErro(null);
+    try {
+      const r = await saveDoubleCheckInAvaliacaoDestinatarios(avalIds);
+      if (r.erro) {
+        setAvalErro(r.erro);
+        return;
+      }
+      setAvalIds(r.usuarioIds);
+      setAvalAberto(false);
+    } finally {
+      setAvalSalvando(false);
+    }
+  };
+
+  const avalMatch = criarMatcherTextoLivre(avalBusca);
+  const avalFiltrados = avalUsuarios.filter(
+    (u) => !avalBusca.trim() || avalMatch(u.login) || avalMatch(u.nome ?? '') || avalMatch(u.email ?? '')
+  );
   const destMatch = criarMatcherTextoLivre(destBusca);
   const destFiltrados = destUsuarios.filter(
     (u) =>
@@ -1258,6 +1317,18 @@ export default function DoubleCheckInPage() {
                   >
                     <Users className="h-4 w-4" />
                     Destinatários
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-700"
+                    onClick={() => {
+                      setConfigAberto(false);
+                      void abrirAvaliacaoEmail();
+                    }}
+                  >
+                    <Users className="h-4 w-4" />
+                    E-mail da avaliação
                   </button>
                   <button
                     type="button"
@@ -1651,6 +1722,21 @@ export default function DoubleCheckInPage() {
                     <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-800 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-100">
                       {textoQuemConferiu(modalNota)}
                     </span>
+                    {modalNota.avaliacaoFornecedorId ? (
+                      <>
+                        <span className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                          Avaliação de fornecedor
+                        </span>
+                        <span className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+                          Nº {modalNota.avaliacaoFornecedorId} · vinculada a este documento
+                        </span>
+                      </>
+                    ) : null}
+                    {avisoAvaliacao?.idDocumento === modalNota.idDocumento ? (
+                      <span className="text-xs text-amber-700 dark:text-amber-300">
+                        {avisoAvaliacao.texto}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -1873,7 +1959,7 @@ export default function DoubleCheckInPage() {
                     <span>
                       {regimeDaNota(modalNota) === 'simples'
                         ? 'Confira o comparativo e confirme com sua senha. Não há aceite ou recusa neste período.'
-                        : 'Confirme com sua senha. Divergências NF × PC precisam de decisão antes de conferir.'}
+                        : 'Confirme com sua senha. Divergências NF × PC precisam de decisão antes de conferir. Divergência real aceita gera a avaliação negativa do fornecedor neste documento.'}
                     </span>
                   )}
                 </div>
@@ -2134,6 +2220,88 @@ export default function DoubleCheckInPage() {
                   className={btnPrimary}
                   disabled={paramSalvando}
                   onClick={() => void salvarParametros()}
+                >
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {avalAberto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10055] flex items-center justify-center bg-slate-900/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setAvalAberto(false)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-600 dark:bg-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  E-mail da avaliação negativa
+                </h3>
+                <p className="text-sm text-slate-500">
+                  Quem recebe o aviso quando um aceite no Double Check gera avaliação do fornecedor.
+                  O usuário precisa ter e-mail cadastrado.
+                </p>
+                <input
+                  className={`${inputClass} mt-3 w-full`}
+                  value={avalBusca}
+                  onChange={(e) => setAvalBusca(e.target.value)}
+                  placeholder={PLACEHOLDER_BUSCA_TEXTO_LIVRE}
+                />
+              </div>
+              <div className="relative min-h-[10rem] flex-1 overflow-auto px-5 py-3">
+                <CarregandoInformacoesOverlay show={avalLoading} mode="contained" />
+                {avalErro && <p className="mb-2 text-sm text-rose-600">{avalErro}</p>}
+                <ul className="space-y-1">
+                  {avalFiltrados.map((u) => {
+                    const checked = avalIds.includes(u.id);
+                    const semEmail = !u.email?.trim();
+                    return (
+                      <li key={u.id}>
+                        <label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={checked}
+                            disabled={semEmail}
+                            onChange={() => {
+                              setAvalIds((prev) =>
+                                checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                              );
+                            }}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">
+                              {u.nome || u.login}
+                            </span>
+                            <span className="block text-xs text-slate-500">
+                              {u.login}
+                              {semEmail ? ' · sem e-mail' : ` · ${u.email}`}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnSecondary} onClick={() => setAvalAberto(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={avalSalvando || avalLoading}
+                  onClick={() => void salvarAvaliacaoEmail()}
                 >
                   Salvar
                 </button>

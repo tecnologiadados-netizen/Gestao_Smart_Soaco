@@ -9,6 +9,8 @@ export type RecebimentoStatusCodigo =
   | 'TRATAMENTO_COMPRAS'
   | 'AGUARDANDO_DEVOLUCAO'
   | 'DEVOLUCAO_VINCULADA'
+  | 'AGUARDANDO_QUALIDADE'
+  | 'AGUARDANDO_COMPRAS'
   | 'FINALIZADO'
   | 'CANCELADO';
 
@@ -69,6 +71,8 @@ export type RecebimentoHistoricoConferencia = {
   conferenteNome: string | null;
   conferenteLogin: string | null;
   itens: RecebimentoHistoricoConferenciaItem[];
+  rncNumero?: string | null;
+  rncVinculadoPorLogin?: string | null;
 };
 
 export type RecebimentoHistoricoEnvio = {
@@ -119,6 +123,13 @@ export type RecebimentoDetalhe = {
   mesaAceiteJustificativa: string | null;
   devolucao: RecebimentoDocumentoDevolucao | null;
   historicosConferencia: RecebimentoHistoricoConferencia[];
+  rnc?: { nomeArquivo: string; anexadoEm: string | null; anexadoPorLogin: string | null } | null;
+  rncVinculo?: {
+    registroId: number | null;
+    numero: string;
+    vinculadoEm: string | null;
+    vinculadoPorLogin: string | null;
+  } | null;
 };
 
 export type RecebimentoDocumentoDevolucao = {
@@ -159,6 +170,8 @@ export async function fetchRecebimentoMesaDocumentos(): Promise<{
   documentos: RecebimentoDocumentoGrade[];
   erro?: string;
   concluidos: RecebimentoConcluidoMovimentacao[];
+  podeVincularRnc: boolean;
+  somenteQualidade: boolean;
 }> {
   const res = await apiFetch('/api/recebimento/mesa/documentos');
   const body = (await res.json().catch(() => ({}))) as {
@@ -166,18 +179,24 @@ export async function fetchRecebimentoMesaDocumentos(): Promise<{
     concluidos?: RecebimentoConcluidoMovimentacao[];
     error?: string;
     erro?: string;
+    podeVincularRnc?: boolean;
+    somenteQualidade?: boolean;
   };
   if (!res.ok) {
     return {
       documentos: body.documentos ?? [],
       concluidos: [],
       erro: body.error ?? body.erro ?? res.statusText,
+      podeVincularRnc: false,
+      somenteQualidade: false,
     };
   }
   return {
     documentos: body.documentos ?? [],
     concluidos: body.concluidos ?? [],
     erro: body.erro,
+    podeVincularRnc: body.podeVincularRnc === true,
+    somenteQualidade: body.somenteQualidade === true,
   };
 }
 
@@ -313,6 +332,8 @@ export type RecebimentoTentativaResultado = {
   retornouMesa: boolean;
   status: RecebimentoStatusCodigo;
   statusLabel: string;
+  contatarQualidade?: boolean;
+  emailAviso?: string | null;
   produto: RecebimentoProdutoConferente;
 };
 
@@ -368,6 +389,8 @@ export async function postRecebimentoDigitacaoItem(params: {
     retornouMesa: body.retornouMesa === true,
     status: body.status ?? 'EM_CONFERENCIA',
     statusLabel: body.statusLabel ?? '',
+    contatarQualidade: body.contatarQualidade === true,
+    emailAviso: body.emailAviso ?? null,
     produto: body.produto,
   };
 }
@@ -375,6 +398,8 @@ export async function postRecebimentoDigitacaoItem(params: {
 export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Promise<{
   status: RecebimentoStatusCodigo;
   statusLabel: string;
+  contatarQualidade: boolean;
+  emailAviso: string | null;
 }> {
   const res = await apiFetch(`/api/recebimento/digitacao/documentos/${idDocumento}/devolver`, {
     method: 'POST',
@@ -383,6 +408,8 @@ export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Pro
   const body = (await res.json().catch(() => ({}))) as {
     status?: RecebimentoStatusCodigo;
     statusLabel?: string;
+    contatarQualidade?: boolean;
+    emailAviso?: string | null;
     error?: string;
   };
   if (!res.ok) {
@@ -391,6 +418,64 @@ export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Pro
   return {
     status: body.status ?? 'CONFERIDO',
     statusLabel: body.statusLabel ?? 'Aguardando mesa alterar movimentação',
+    contatarQualidade: body.contatarQualidade === true,
+    emailAviso: body.emailAviso ?? null,
+  };
+}
+
+export type RecebimentoQualidadeEmailConfig = {
+  ids: number[];
+  usuarios: { id: number; nome: string | null; login: string; email: string | null }[];
+};
+
+export async function fetchRecebimentoQualidadeEmail(): Promise<RecebimentoQualidadeEmailConfig> {
+  return apiJson<RecebimentoQualidadeEmailConfig>('/api/recebimento/digitacao/qualidade-email');
+}
+
+export async function saveRecebimentoQualidadeEmail(usuarioIds: number[]): Promise<void> {
+  const res = await apiFetch('/api/recebimento/digitacao/qualidade-email', {
+    method: 'PUT',
+    body: { usuarioIds },
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+}
+
+export type RecebimentoRncDisponivel = {
+  id: number;
+  numero: string;
+  status: string;
+  statusLabel: string;
+};
+
+export async function fetchRecebimentoRncsDisponiveis(): Promise<RecebimentoRncDisponivel[]> {
+  const body = await apiJson<{ rncs?: RecebimentoRncDisponivel[] }>('/api/recebimento/mesa/rncs-disponiveis');
+  return body.rncs ?? [];
+}
+
+export async function postRecebimentoMesaVincularRnc(params: {
+  idDocumento: number;
+  registroId: number;
+}): Promise<{
+  status: RecebimentoStatusCodigo;
+  statusLabel: string;
+  rncVinculo: RecebimentoDetalhe['rncVinculo'];
+}> {
+  const res = await apiFetch(`/api/recebimento/mesa/documentos/${params.idDocumento}/vincular-rnc`, {
+    method: 'POST',
+    body: { registroId: params.registroId },
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    status?: RecebimentoStatusCodigo;
+    statusLabel?: string;
+    rncVinculo?: RecebimentoDetalhe['rncVinculo'];
+    error?: string;
+  };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  return {
+    status: body.status ?? 'AGUARDANDO_COMPRAS',
+    statusLabel: body.statusLabel ?? 'Em tratamento do setor de compras',
+    rncVinculo: body.rncVinculo ?? null,
   };
 }
 
@@ -479,4 +564,99 @@ export async function postRecebimentoMesaCancelar(params: {
   if (!res.ok) {
     throw new Error(body.error ?? res.statusText);
   }
+}
+
+export type RecebimentoTratativaConfig = {
+  percentualFalta: number;
+  qualidadeIds: number[];
+  comprasIds: number[];
+  usuarios: { id: number; login: string; nome: string | null; email: string | null }[];
+};
+
+export async function fetchRecebimentoTratativa(): Promise<RecebimentoTratativaConfig> {
+  return apiJson<RecebimentoTratativaConfig>('/api/recebimento/mesa/tratativa');
+}
+
+export async function saveRecebimentoTratativa(params: {
+  percentualFalta: number;
+  qualidadeIds: number[];
+  comprasIds: number[];
+}): Promise<void> {
+  const res = await apiFetch('/api/recebimento/mesa/tratativa', { method: 'PUT', body: params });
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+}
+
+export async function postRecebimentoMesaRnc(params: {
+  idDocumento: number;
+  fileName: string;
+  contentBase64: string;
+}): Promise<{ status: RecebimentoStatusCodigo; statusLabel: string }> {
+  const res = await apiFetch(`/api/recebimento/mesa/documentos/${params.idDocumento}/rnc`, {
+    method: 'POST',
+    body: { arquivo: { fileName: params.fileName, contentBase64: params.contentBase64 } },
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    status?: RecebimentoStatusCodigo;
+    statusLabel?: string;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  return {
+    status: body.status ?? 'AGUARDANDO_COMPRAS',
+    statusLabel: body.statusLabel ?? 'Em tratamento do setor de compras',
+  };
+}
+
+export async function postRecebimentoMesaDevolverConferente(
+  idDocumento: number
+): Promise<{
+  status: RecebimentoStatusCodigo;
+  statusLabel: string;
+  conferenteUsuarioId: number | null;
+  conferenteLogin: string | null;
+  conferenteNome: string | null;
+  atribuidoEm: string | null;
+}> {
+  const res = await apiFetch(`/api/recebimento/mesa/documentos/${idDocumento}/devolver-conferente`, {
+    method: 'POST',
+    body: {},
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    status?: RecebimentoStatusCodigo;
+    statusLabel?: string;
+    conferenteUsuarioId?: number | null;
+    conferenteLogin?: string | null;
+    conferenteNome?: string | null;
+    atribuidoEm?: string | null;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  return {
+    status: body.status ?? 'EM_CONFERENCIA',
+    statusLabel: body.statusLabel ?? 'Em conferência',
+    conferenteUsuarioId: body.conferenteUsuarioId ?? null,
+    conferenteLogin: body.conferenteLogin ?? null,
+    conferenteNome: body.conferenteNome ?? null,
+    atribuidoEm: body.atribuidoEm ?? null,
+  };
+}
+
+export async function abrirRecebimentoRnc(idDocumento: number, nomeArquivo: string): Promise<void> {
+  const res = await apiFetch(`/api/recebimento/mesa/documentos/${idDocumento}/rnc`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? 'Não foi possível abrir a RNC.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.download = nomeArquivo || 'rnc';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

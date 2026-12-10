@@ -1,7 +1,7 @@
 import { Badge } from "@qualidade/components/ui/badge";
 import { FormModalHeader } from "@qualidade/components/ui/form-modal";
 import { StarRatingDisplay } from "@qualidade/components/avaliacao-fornecedor/star-rating";
-import { CRITERIOS_AVALIACAO, NOTA_MAX } from "@qualidade/lib/avaliacao-fornecedor/criterios";
+import { criteriosClassificados, NOTA_MAX } from "@qualidade/lib/avaliacao-fornecedor/criterios";
 import type { AvaliacaoDetalheViewModel } from "@qualidade/lib/avaliacao-fornecedor/montar-detalhe-avaliacao";
 
 function NotaResumo({
@@ -61,6 +61,12 @@ export function AvaliacaoFornecedorDetalheConteudo({
           <legend>Dados da avaliação</legend>
           <div className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
+              <p className="text-xs text-muted-foreground">Código</p>
+              <p className="font-medium tabular-nums">
+                {avaliacao.codigo != null ? avaliacao.codigo : "—"}
+              </p>
+            </div>
+            <div>
               <p className="text-xs text-muted-foreground">Data referência</p>
               <p className="font-medium">{viewModel.dataReferenciaFormatada}</p>
             </div>
@@ -114,27 +120,22 @@ export function AvaliacaoFornecedorDetalheConteudo({
           />
         </div>
 
-        <fieldset className="brand-fieldset space-y-3">
-          <legend>Notas por critério</legend>
-          <ul className="space-y-2">
-            {CRITERIOS_AVALIACAO.map((criterio) => {
-              const nota = avaliacao.notas[criterio.id];
-              return (
+        {criteriosClassificados(avaliacao.notas).length > 0 ? (
+          <fieldset className="brand-fieldset space-y-3">
+            <legend>Notas por critério</legend>
+            <ul className="space-y-2">
+              {criteriosClassificados(avaliacao.notas).map((criterio) => (
                 <li
                   key={criterio.id}
                   className="flex flex-col gap-2 rounded-lg border border-border/80 bg-muted/20 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
                   <span>{criterio.label}</span>
-                  {typeof nota === "number" ? (
-                    <StarRatingDisplay value={nota} size="sm" />
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
+                  <StarRatingDisplay value={criterio.nota} size="sm" />
                 </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+              ))}
+            </ul>
+          </fieldset>
+        ) : null}
 
         {avaliacao.observacoes ? (
           <div>

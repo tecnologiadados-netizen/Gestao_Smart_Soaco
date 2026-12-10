@@ -5,7 +5,7 @@ import { resolverPermissoesRota, primeiraRotaPermitida } from '../utils/routePer
 
 export default function PermissionGuard({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const { hasPermission, isMaster, profileLoaded } = useAuth();
+  const { hasPermission, isMaster, profileLoaded, recebeEmailQualidade } = useAuth();
   const pathname = location.pathname.replace(/\/$/, '') || '/';
 
   // Aguarda /api/me antes de negar acesso (cookie ou sessionStorage; evita falso "Sem acesso"
@@ -13,7 +13,8 @@ export default function PermissionGuard({ children }: { children: ReactNode }) {
   if (!profileLoaded) return <>{children}</>;
 
   const permsNecessarias = resolverPermissoesRota(pathname);
-  if (permsNecessarias && !permsNecessarias.some((p) => hasPermission(p))) {
+  const mesaPelaQualidade = pathname === '/recebimento/mesa' && recebeEmailQualidade;
+  if (permsNecessarias && !mesaPelaQualidade && !permsNecessarias.some((p) => hasPermission(p))) {
     const redirect = primeiraRotaPermitida(hasPermission, isMaster);
     if (redirect != null && redirect !== pathname) return <Navigate to={redirect} replace />;
     if (pathname !== '/sem-acesso') return <Navigate to="/sem-acesso" replace />;
