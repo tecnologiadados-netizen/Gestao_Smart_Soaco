@@ -7,6 +7,7 @@ import { PdvErro } from './pdvErro.js';
 
 export type ModoOperacaoPdv = 'pedido' | 'orcamento' | 'ambos';
 export type DestinoVendaPdv = 'pedido' | 'orcamento';
+export type TipoEmissaoFiscalPdv = 'nfce' | 'nfe' | 'ambas';
 
 export function normalizarModoOperacao(v: unknown): ModoOperacaoPdv {
   const s = String(v ?? '')
@@ -14,6 +15,22 @@ export function normalizarModoOperacao(v: unknown): ModoOperacaoPdv {
     .toLowerCase();
   if (s === 'orcamento' || s === 'ambos') return s;
   return 'pedido';
+}
+
+export function normalizarTipoEmissaoFiscal(v: unknown): TipoEmissaoFiscalPdv {
+  const s = String(v ?? '')
+    .trim()
+    .toLowerCase();
+  if (s === 'nfce' || s === 'nfe') return s;
+  return 'ambas';
+}
+
+export function emissaoFiscalPermitida(
+  configTipo: TipoEmissaoFiscalPdv,
+  solicitado: 'nfce' | 'nfe',
+): boolean {
+  if (configTipo === 'ambas') return true;
+  return configTipo === solicitado;
 }
 
 export function normalizarDestino(v: unknown): DestinoVendaPdv {
@@ -452,6 +469,125 @@ export async function criarPedidoNomus(input: {
   }
 }
 
+export type DadosEmitenteNomus = {
+  nome: string;
+  fantasia: string;
+  ie: string;
+  crt: string;
+  logradouro: string;
+  numero: string;
+  bairro: string;
+  municipio: string;
+  cMun: string;
+  uf: string;
+  cep: string;
+};
+
+export async function lerEmitenteNomusSql(idEmpresa: number): Promise<DadosEmitenteNomus | null> {
+  try {
+    const rows = await queryNomus<{
+      nome: string | null;
+      nomeRazaoSocial: string | null;
+      nomeFantasia: string | null;
+      inscricaoEstadual: string | null;
+      crt: number | string | null;
+      endereco: string | null;
+      numero: string | null;
+      bairro: string | null;
+      municipio: string | null;
+      uf: string | null;
+      cep: string | null;
+      cMun: string | null;
+      nomeMun: string | null;
+    }>(
+      `SELECT e.nome, e.nomeRazaoSocial, e.nomeFantasia, e.inscricaoEstadual, e.crt,
+              e.endereco, e.numero, e.bairro, e.municipio, e.uf, e.cep,
+              m.codigo AS cMun, m.nome AS nomeMun
+       FROM empresa e
+       LEFT JOIN municipio m ON m.id = e.idMunicipio
+       WHERE e.id = ?
+       LIMIT 1`,
+      [idEmpresa],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      nome: String(r.nomeRazaoSocial || r.nome || '').trim(),
+      fantasia: String(r.nomeFantasia || r.nome || '').trim(),
+      ie: String(r.inscricaoEstadual || '').trim(),
+      crt: r.crt != null ? String(r.crt).trim() : '',
+      logradouro: String(r.endereco || '').trim(),
+      numero: String(r.numero || '').trim(),
+      bairro: String(r.bairro || '').trim(),
+      municipio: String(r.nomeMun || r.municipio || '').trim(),
+      cMun: String(r.cMun || '').trim(),
+      uf: String(r.uf || '').trim(),
+      cep: String(r.cep || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function vincularDocumentoAoPedidoSql(input: {
+  idDocumento: number;
+  idPedido: number;
+  numeroNFe?: number | null;
+  serieNFe?: number | null;
+  modeloDocumentoFiscal?: string | null;
+}): Promise<void> {
+  try {
+    const itensDoc = await queryNomus<{ id: number; idProduto: number; qtde: number }>(
+      `SELECT id, idProduto, qtde FROM itemdocumentoestoque WHERE idDocumentoEstoque = ? ORDER BY id`,
+      [input.idDocumento],
+    );
+    const itensPed = await queryNomus<{ id: number; idProduto: number; qtde: number }>(
+      `SELECT id, idProduto, qtde FROM itempedido WHERE idPedido = ? ORDER BY id`,
+      [input.idPedido],
+    );
+    const usadosPed = new Set<number>();
+    for (const itemDoc of itensDoc) {
+      const match = itensPed.find(
+        (ip) => Number(ip.idProduto) === Number(itemDoc.idProduto) && !usadosPed.has(Number(ip.id)),
+      );
+      if (!match) continue;
+      usadosPed.add(Number(match.id));
+      const qtdeVinc = Number(itemDoc.qtde) || Number(match.qtde) || 1;
+      const encerra = qtdeVinc >= (Number(match.qtde) || 0) ? 1 : 0;
+      const jaExiste = await queryNomus<{ id: number }>(
+        `SELECT id FROM itemdocumentoestoque_itempedidovenda
+         WHERE idItemDocumentoEstoque = ? AND idItemPedidoVenda = ? LIMIT 1`,
+        [itemDoc.id, match.id],
+      );
+      if (jaExiste.length === 0) {
+        await queryNomus(
+          `INSERT INTO itemdocumentoestoque_itempedidovenda
+           (idItemDocumentoEstoque, idItemPedidoVenda, qtde, encerraItem)
+           VALUES (?, ?, ?, ?)`,
+          [itemDoc.id, match.id, qtdeVinc, encerra],
+        );
+      }
+    }
+    if (input.numeroNFe || input.serieNFe || input.modeloDocumentoFiscal) {
+      await queryNomus(
+        `UPDATE documentoestoque
+         SET numeroNFe = COALESCE(?, numeroNFe),
+             serieNFe = COALESCE(?, serieNFe),
+             modeloDocumentoFiscal = COALESCE(?, modeloDocumentoFiscal)
+         WHERE id = ?`,
+        [
+          input.numeroNFe ? String(input.numeroNFe) : null,
+          input.serieNFe ? String(input.serieNFe) : null,
+          input.modeloDocumentoFiscal || null,
+          input.idDocumento,
+        ],
+      );
+    }
+  } catch (err) {
+    console.warn('[pdv] Aviso ao vincular documento de saída ao pedido no Nomus:', err);
+  }
+}
+
 export async function criarDocumentoSaidaNomus(input: {
   config: ConfigNomusPdv;
   idCliente: number;
@@ -460,6 +596,10 @@ export async function criarDocumentoSaidaNomus(input: {
   itens: ItemNomusPdv[];
   idFormaPagamento: number | null;
   idTipoMovimentacao?: number | null;
+  idPedido?: number | null;
+  numeroNFe?: number | null;
+  serieNFe?: number | null;
+  modeloDocumentoFiscal?: string | null;
 }): Promise<number> {
   const { config } = input;
   const idTipoMov = input.idTipoMovimentacao || config.idTipoMovimentacao;
@@ -494,6 +634,15 @@ export async function criarDocumentoSaidaNomus(input: {
     });
     const id = idDe(doc);
     if (!id) throw new Error('Nomus não retornou o id do documento de saída.');
+    if (input.idPedido) {
+      await vincularDocumentoAoPedidoSql({
+        idDocumento: id,
+        idPedido: input.idPedido,
+        numeroNFe: input.numeroNFe,
+        serieNFe: input.serieNFe,
+        modeloDocumentoFiscal: input.modeloDocumentoFiscal,
+      });
+    }
     return id;
   } catch (err) {
     throw new PdvErro(err instanceof Error ? err.message : 'Falha ao criar o documento de saída no Nomus.', 502);

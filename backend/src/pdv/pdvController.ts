@@ -38,7 +38,11 @@ import {
   type PdfClienteProposta,
   type PdfPropostaExtra,
 } from './pdvPropostaPdf.js';
-import { normalizarModoOperacao, obterPropostaNomus } from './pdvNomusVenda.js';
+import {
+  normalizarModoOperacao,
+  normalizarTipoEmissaoFiscal,
+  obterPropostaNomus,
+} from './pdvNomusVenda.js';
 import { queryNomus } from '../config/nomusDb.js';
 import { nomusRest } from './nomusRest.js';
 import { cifrar } from './secrets.js';
@@ -239,6 +243,7 @@ export async function getSessao(req: Request, res: Response): Promise<void> {
       configurado: Boolean(config?.idTabelaPreco && config?.idSetorSaida),
       ignorarEstoque: Boolean(config?.ignorarEstoque),
       modoOperacao: normalizarModoOperacao(config?.modoOperacao),
+      tipoEmissaoFiscal: normalizarTipoEmissaoFiscal(config?.tipoEmissaoFiscal),
       exigeAberturaCaixa: config?.exigeAberturaCaixa !== false,
       idTipoMovimentacao: config?.idTipoMovimentacao ?? null,
       idCondicaoPagamento: config?.idCondicaoPagamento ?? null,
@@ -630,6 +635,27 @@ export async function postRetomar(req: Request, res: Response): Promise<void> {
   }
 }
 
+export async function getVendaXml(req: Request, res: Response): Promise<void> {
+  try {
+    const ctx = await contextoPdv(req);
+    const idEmpresa = exigirEmpresa(ctx);
+    const venda = await prisma.pdvVenda.findFirst({
+      where: { id: Number(req.params.id), idEmpresa },
+      select: { id: true, chave: true, xmlNota: true, fiscalTipo: true },
+    });
+    if (!venda || !venda.xmlNota) {
+      res.status(404).json({ error: 'XML fiscal não disponível para esta venda.' });
+      return;
+    }
+    const nome = venda.chave ? `${venda.chave}-nfeProc.xml` : `venda-${venda.id}.xml`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+    res.send(venda.xmlNota);
+  } catch (err) {
+    res.status(statusDe(err)).json({ error: mensagem(err) });
+  }
+}
+
 export async function getVenda(req: Request, res: Response): Promise<void> {
   try {
     const ctx = await contextoPdv(req);
@@ -733,6 +759,10 @@ export async function putEmpresaConfig(req: Request, res: Response): Promise<voi
       return Number.isFinite(n) && n > 0 ? n : null;
     };
     const modoOperacao = normalizarModoOperacao(body.modoOperacao);
+    const tipoEmissaoFiscal =
+      body.tipoEmissaoFiscal != null
+        ? normalizarTipoEmissaoFiscal(body.tipoEmissaoFiscal)
+        : undefined;
     const config = await prisma.pdvEmpresaConfig.upsert({
       where: { idEmpresa },
       create: {
@@ -751,6 +781,7 @@ export async function putEmpresaConfig(req: Request, res: Response): Promise<voi
         idPessoaVendedor: num(body.idPessoaVendedor),
         ignorarEstoque: Boolean(body.ignorarEstoque),
         modoOperacao,
+        tipoEmissaoFiscal: tipoEmissaoFiscal ?? 'ambas',
         exigeAberturaCaixa: body.exigeAberturaCaixa !== false && body.exigeAberturaCaixa !== 'false',
       },
       update: {
@@ -768,6 +799,7 @@ export async function putEmpresaConfig(req: Request, res: Response): Promise<voi
         idPessoaVendedor: num(body.idPessoaVendedor),
         ignorarEstoque: Boolean(body.ignorarEstoque),
         modoOperacao,
+        ...(tipoEmissaoFiscal ? { tipoEmissaoFiscal } : {}),
         exigeAberturaCaixa: body.exigeAberturaCaixa !== false && body.exigeAberturaCaixa !== 'false',
       },
     });
@@ -871,6 +903,17 @@ export async function putFiscal(req: Request, res: Response): Promise<void> {
         proximoNfe: Number(req.body?.proximoNfe) || atual?.proximoNfe || 1,
       },
     });
+    const tipoEmissaoFiscal =
+      req.body?.tipoEmissaoFiscal != null
+        ? normalizarTipoEmissaoFiscal(req.body.tipoEmissaoFiscal)
+        : undefined;
+    if (tipoEmissaoFiscal) {
+      await prisma.pdvEmpresaConfig.upsert({
+        where: { idEmpresa },
+        create: { idEmpresa, tipoEmissaoFiscal },
+        update: { tipoEmissaoFiscal },
+      });
+    }
     res.json({
       ambiente: salvo.ambiente,
       cscId: salvo.cscId,
@@ -882,6 +925,7 @@ export async function putFiscal(req: Request, res: Response): Promise<void> {
       cnpj: salvo.cnpj,
       titular: salvo.titular,
       validoAte: salvo.validoAte,
+      tipoEmissaoFiscal,
     });
   } catch (err) {
     res.status(statusDe(err)).json({ error: mensagem(err) });

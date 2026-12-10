@@ -43,6 +43,12 @@ export function urlAutorizacao(uf: string, modelo: '55' | '65', ambiente: 'homol
 export function urlQrCode(uf: string, ambiente: 'homologacao' | 'producao'): { qr: string; chave: string } {
   const u = uf.trim().toUpperCase();
   const hom = ambiente === 'homologacao';
+  if (u === 'PI') {
+    return {
+      qr: 'http://www.sefaz.pi.gov.br/nfce/qrcode',
+      chave: 'http://www.sefaz.pi.gov.br/nfce/consulta',
+    };
+  }
   if (u === 'SP') {
     return {
       qr: hom
