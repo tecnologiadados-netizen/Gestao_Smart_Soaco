@@ -66,6 +66,15 @@ export interface SycroOrderHistoryItem {
   created_at: string;
   /** Código do produto (Cod), preenchido quando o pedido tem mais de um item para identificar a qual item se refere o ajuste. */
   product_code?: string | null;
+  /** ID do comentário (SycroOrderHistory.id) ao qual este item responde. */
+  reply_to_history_id?: number | null;
+  /** Resumo do comentário respondido, quando existir. */
+  reply_to?: {
+    id: number;
+    user_name: string | null;
+    observation: string | null;
+    created_at: string;
+  } | null;
 }
 
 export interface SycroOrderNotification {
@@ -165,6 +174,8 @@ export async function updateSycroOrderOrder(
     aguarda_resposta?: boolean;
     /** Autor fora do time comercial + aguarda_resposta true: comercial | nao_comercial. */
     aguarda_resposta_destino_time?: 'comercial' | 'nao_comercial';
+    /** ID do comentário no histórico (SycroOrderHistory.id) ao qual esta mensagem responde. */
+    reply_to_history_id?: number | null;
     /** PDF assinado — obrigatório quando o motivo é não abonado. */
     anexo_assinatura?: {
       fileName: string;

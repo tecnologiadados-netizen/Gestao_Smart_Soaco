@@ -1203,21 +1203,25 @@ model SycroOrderOrderRead {
 }
 
 model SycroOrderHistory {
-  id             Int      @id @default(autoincrement())
-  order_id       Int
-  user_id        Int?     // Usuario.id (quem fez a ação)
-  user_name      String?  // para exibição quando user_id null (migração)
-  action_type    String   // CREATE | UPDATE
-  previous_date  String?
-  new_date       String?
-  observation    String?
-  created_at     DateTime @default(now())
+  id                  Int      @id @default(autoincrement())
+  order_id            Int
+  user_id             Int?     // Usuario.id (quem fez a ação)
+  user_name           String?  // para exibição quando user_id null (migração)
+  action_type         String   // CREATE | UPDATE
+  previous_date       String?
+  new_date            String?
+  observation         String?
+  reply_to_history_id Int?     // SycroOrderHistory.id do comentário respondido
+  created_at          DateTime @default(now())
 
-  order SycroOrderOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
-  usuario Usuario?      @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  order   SycroOrderOrder     @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  usuario Usuario?            @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  replyTo SycroOrderHistory?  @relation("SycroOrderHistoryReplies", fields: [reply_to_history_id], references: [id], onDelete: SetNull)
+  replies SycroOrderHistory[] @relation("SycroOrderHistoryReplies")
 
   @@index([order_id])
   @@index([user_id])
+  @@index([reply_to_history_id])
   @@map("sycro_order_history")
 }
 

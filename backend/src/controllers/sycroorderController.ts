@@ -27,6 +27,7 @@ import {
 } from '../utils/canalReprogramacaoDatas.js';
 import { hojeIsoLocal, validarDatasReprogramacao } from '../utils/validarDatasReprogramacao.js';
 import { dispararWhatsAppTagDisponivel } from '../services/sycroOrderTagDisponivelWhatsApp.js';
+import { enviarEmailRespostaComentarioSycroOrder } from '../services/sycroOrderRespostaEmailService.js';
 import {
   MSG_BLOQUEIO_MARCAR_DISPONIVEL,
   cardTemPrevisaoNaoConfiavel,
@@ -981,6 +982,7 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
     replicate_carrada,
     aguarda_resposta,
     aguarda_resposta_destino_time,
+    reply_to_history_id,
     anexo_assinatura,
   } = req.body as {
     status?: OrderStatus;
@@ -1007,6 +1009,8 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
     aguarda_resposta?: boolean;
     /** Autor fora do time comercial + aguarda_resposta true: comercial | nao_comercial. */
     aguarda_resposta_destino_time?: string;
+    /** ID do registro de histórico (SycroOrderHistory.id) ao qual este comentário responde. */
+    reply_to_history_id?: number | null;
     anexo_assinatura?: {
       fileName: string;
       mimeType?: string;
@@ -1036,6 +1040,34 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
     const usuario = await getUsuarioAtual(login);
     const user_id = usuario?.id ?? null;
     const user_name = usuario?.nome ?? login;
+
+    let parentHistory: {
+      id: number;
+      user_id: number | null;
+      user_name: string | null;
+      observation: string | null;
+      created_at: Date;
+    } | null = null;
+    if (reply_to_history_id !== undefined && reply_to_history_id !== null) {
+      const replyToIdNum = Number(reply_to_history_id);
+      if (!Number.isInteger(replyToIdNum) || replyToIdNum <= 0) {
+        res.status(400).json({ error: 'ID do comentário respondido inválido.' });
+        return;
+      }
+      if (!comentarioVal) {
+        res.status(400).json({ error: 'Informe uma mensagem para responder ao comentário.' });
+        return;
+      }
+      parentHistory = await prisma.sycroOrderHistory.findFirst({
+        where: { id: replyToIdNum, order_id: id },
+        select: { id: true, user_id: true, user_name: true, observation: true, created_at: true },
+      });
+      if (!parentHistory) {
+        res.status(400).json({ error: 'Comentário respondido não encontrado neste card.' });
+        return;
+      }
+    }
+
     const authorIsCommercial =
       isUserCommercialTeamByPermsJson(usuario?.permissoes) || RESTRICTED_CREATORS.has(loginNorm);
     const destinoTimeParsed = parseAguardaRespostaDestinoTime(aguarda_resposta_destino_time);
@@ -1308,8 +1340,29 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
         previous_date: prevDate,
         new_date: nextDate,
         observation: comentarioVal,
+        reply_to_history_id: parentHistory?.id ?? null,
       },
     });
+
+    if (parentHistory && comentarioVal) {
+      void enviarEmailRespostaComentarioSycroOrder({
+        orderId: id,
+        orderNumber: String(order.order_number ?? ''),
+        responderUserId: user_id,
+        responderName: user_name,
+        replyText: comentarioVal,
+        parentHistory,
+      });
+      if (parentHistory.user_id && parentHistory.user_id !== user_id) {
+        await prisma.sycroOrderNotification.create({
+          data: {
+            user_id: parentHistory.user_id,
+            message: `${user_name} respondeu ao seu comentário no card ${order.order_number}.`,
+            order_id: id,
+          },
+        });
+      }
+    }
 
     // Lista de destinatários: responsáveis gravados no card
     const recipientIds = await resolveSycroOrderResponsibleRecipientUserIds({
@@ -1859,7 +1912,19 @@ export async function getOrderHistory(req: Request, res: Response): Promise<void
     const history = await prisma.sycroOrderHistory.findMany({
       where: { order_id: id },
       orderBy: { created_at: 'desc' },
-      include: { usuario: { select: { nome: true } } },
+      include: {
+        usuario: { select: { nome: true } },
+        replyTo: {
+          select: {
+            id: true,
+            user_id: true,
+            user_name: true,
+            observation: true,
+            created_at: true,
+            usuario: { select: { nome: true } },
+          },
+        },
+      },
     });
     type HistoryEntry = {
       id: number;
@@ -1876,6 +1941,13 @@ export async function getOrderHistory(req: Request, res: Response): Promise<void
       product_code?: string | null;
       /** False = previsão provisória. Ausente nas mensagens que não alteram data. */
       previsao_confiavel?: boolean | null;
+      reply_to_history_id?: number | null;
+      reply_to?: {
+        id: number;
+        user_name: string | null;
+        observation: string | null;
+        created_at: Date;
+      } | null;
     };
 
     const mapped: HistoryEntry[] = history.map((h) => ({
@@ -1889,6 +1961,15 @@ export async function getOrderHistory(req: Request, res: Response): Promise<void
       observation: h.observation,
       motivo: null,
       created_at: h.created_at,
+      reply_to_history_id: h.reply_to_history_id ?? null,
+      reply_to: h.replyTo
+        ? {
+            id: h.replyTo.id,
+            user_name: h.replyTo.user_name ?? h.replyTo.usuario?.nome ?? null,
+            observation: h.replyTo.observation,
+            created_at: h.replyTo.created_at,
+          }
+        : null,
     }));
 
     const idPedidosGestao: string[] = [];

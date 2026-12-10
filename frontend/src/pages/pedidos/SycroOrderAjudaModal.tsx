@@ -79,6 +79,11 @@ const SECOES: SecaoAjuda[] = [
         texto:
           'Criação do card, alteração de previsão (inclusive provisória), motivo, mensagem, marcação de disponível/não disponível e as demais mensagens. Alteração de data de produção não aparece neste modal.',
       },
+      {
+        titulo: 'Responder comentários e alerta por e-mail',
+        texto:
+          'Em cada comentário do histórico (de cards ainda abertos), clique em "Responder" para responder diretamente àquele comentário. A resposta exibe a citação do comentário original e envia automaticamente um e-mail com a prévia para o autor do comentário respondido — se essa resposta também for respondida, o autor dela é notificado da mesma forma.',
+      },
     ],
   },
   {
