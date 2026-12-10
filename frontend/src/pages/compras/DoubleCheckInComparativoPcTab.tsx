@@ -558,6 +558,9 @@ export default function DoubleCheckInComparativoPcTab({
   } | null>(null);
   const [draft, setDraft] = useState<DraftJustif | null>(null);
   const [faturadoParcialKeys, setFaturadoParcialKeys] = useState<Set<string>>(() => new Set());
+  const [faturadoParcialNaoKeys, setFaturadoParcialNaoKeys] = useState<Set<string>>(
+    () => new Set()
+  );
   const [opcaoId, setOpcaoId] = useState<number | ''>('');
   const [obs, setObs] = useState('');
   const [numeroOtimiza, setNumeroOtimiza] = useState('');
@@ -845,6 +848,15 @@ export default function DoubleCheckInComparativoPcTab({
       forcarBenigna: true,
       justificativaOpcaoId: opcaoParcial?.id,
       dispensarOtimiza: true,
+    });
+  };
+
+  const marcarPedidoFaturadoParcialNao = (linha: DoubleCheckInComparativoLinha) => {
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde');
+    setFaturadoParcialNaoKeys((prev) => {
+      const next = new Set(prev);
+      next.add(chave);
+      return next;
     });
   };
 
@@ -1448,18 +1460,42 @@ export default function DoubleCheckInComparativoPcTab({
                 </div>
               )}
             </div>
-            {podeInserirChamado && (
-              <div className="space-y-1.5">
-                {c.id === 'qtde' && (
-                  <button
-                    type="button"
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-400/80 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-600/80 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
-                    onClick={() => marcarPedidoFaturadoParcial(linha)}
-                  >
-                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    Pedido foi faturado parcial? Sim
-                  </button>
-                )}
+            {podeInserirChamado && (() => {
+              const chaveQtde = chaveDecisao(
+                linha.idItemDocumentoEstoque,
+                linha.idItemPedidoCompra,
+                'qtde'
+              );
+              const mostrarPerguntaParcial =
+                c.id === 'qtde' && !faturadoParcialNaoKeys.has(chaveQtde);
+              if (mostrarPerguntaParcial) {
+                return (
+                  <div className="space-y-1.5 rounded-md border border-slate-200/80 bg-slate-50/70 p-2 dark:border-slate-700/80 dark:bg-slate-900/60">
+                    <p className="text-center text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      Pedido foi faturado parcial?
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-emerald-400/80 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-600/80 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
+                        onClick={() => marcarPedidoFaturadoParcial(linha)}
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Sim
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-rose-400/80 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-600/80 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-950/70"
+                        onClick={() => marcarPedidoFaturadoParcialNao(linha)}
+                      >
+                        <X className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Não
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
                 <button
                   type="button"
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-sky-400 bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950"
@@ -1468,8 +1504,8 @@ export default function DoubleCheckInComparativoPcTab({
                   <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   Inserir chamado do otimiza
                 </button>
-              </div>
-            )}
+              );
+            })()}
             {hist.length > 0 && (
               <div className="space-y-1 rounded-md bg-slate-100/80 px-1.5 py-1 dark:bg-slate-800/80">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
