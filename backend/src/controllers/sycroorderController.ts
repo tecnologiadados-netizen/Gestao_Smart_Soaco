@@ -983,6 +983,7 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
     aguarda_resposta,
     aguarda_resposta_destino_time,
     reply_to_history_id,
+    reply_to_ajuste_id,
     anexo_assinatura,
   } = req.body as {
     status?: OrderStatus;
@@ -1011,6 +1012,8 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
     aguarda_resposta_destino_time?: string;
     /** ID do registro de histórico (SycroOrderHistory.id) ao qual este comentário responde. */
     reply_to_history_id?: number | null;
+    /** ID do ajuste de previsão (PedidoPrevisaoAjuste.id) ao qual este comentário responde. */
+    reply_to_ajuste_id?: number | null;
     anexo_assinatura?: {
       fileName: string;
       mimeType?: string;
@@ -1066,6 +1069,64 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
         res.status(400).json({ error: 'Comentário respondido não encontrado neste card.' });
         return;
       }
+    }
+
+    let parentAjusteTarget: {
+      id: number;
+      user_id: number | null;
+      user_name: string | null;
+      observation: string | null;
+      created_at: Date;
+    } | null = null;
+    if (!parentHistory && reply_to_ajuste_id !== undefined && reply_to_ajuste_id !== null) {
+      const ajusteIdNum = Number(reply_to_ajuste_id);
+      if (!Number.isInteger(ajusteIdNum) || ajusteIdNum <= 0) {
+        res.status(400).json({ error: 'ID do ajuste respondido inválido.' });
+        return;
+      }
+      if (!comentarioVal) {
+        res.status(400).json({ error: 'Informe uma mensagem para responder ao comentário.' });
+        return;
+      }
+      const ajuste = await prisma.pedidoPrevisaoAjuste.findUnique({
+        where: { id: ajusteIdNum },
+        select: { id: true, usuario: true, motivo: true, observacao: true, dataAjuste: true },
+      });
+      if (!ajuste) {
+        res.status(400).json({ error: 'Registro de alteração de previsão não encontrado.' });
+        return;
+      }
+      const autorRaw = (ajuste.usuario ?? '').trim();
+      let autorUserId: number | null = null;
+      let autorNome: string | null = autorRaw || null;
+      if (autorRaw) {
+        const uFound = await prisma.usuario.findFirst({
+          where: {
+            OR: [
+              { login: autorRaw.toLowerCase() },
+              { nome: autorRaw },
+            ],
+          },
+          select: { id: true, nome: true },
+        });
+        if (uFound) {
+          autorUserId = uFound.id;
+          autorNome = uFound.nome ?? autorNome;
+        }
+      }
+      const textoOriginal = [
+        ajuste.motivo ? `Motivo: ${ajuste.motivo}` : null,
+        ajuste.observacao ? ajuste.observacao : null,
+      ]
+        .filter(Boolean)
+        .join(' — ');
+      parentAjusteTarget = {
+        id: ajuste.id,
+        user_id: autorUserId,
+        user_name: autorNome,
+        observation: textoOriginal || 'Alteração de previsão',
+        created_at: ajuste.dataAjuste,
+      };
     }
 
     const authorIsCommercial =
@@ -1331,6 +1392,11 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
       data: updateData as any,
     });
 
+    const observationToSave =
+      parentAjusteTarget && comentarioVal
+        ? `Respondendo a ${parentAjusteTarget.user_name || 'Usuário'} ("${(parentAjusteTarget.observation || 'Alteração de previsão').slice(0, 140)}"): ${comentarioVal}`
+        : comentarioVal;
+
     await prisma.sycroOrderHistory.create({
       data: {
         order_id: id,
@@ -1339,24 +1405,25 @@ export async function updateOrder(req: Request, res: Response): Promise<void> {
         action_type: 'UPDATE',
         previous_date: prevDate,
         new_date: nextDate,
-        observation: comentarioVal,
+        observation: observationToSave,
         reply_to_history_id: parentHistory?.id ?? null,
       },
     });
 
-    if (parentHistory && comentarioVal) {
+    const replyTarget = parentHistory ?? parentAjusteTarget;
+    if (replyTarget && comentarioVal) {
       void enviarEmailRespostaComentarioSycroOrder({
         orderId: id,
         orderNumber: String(order.order_number ?? ''),
         responderUserId: user_id,
         responderName: user_name,
         replyText: comentarioVal,
-        parentHistory,
+        parentHistory: replyTarget,
       });
-      if (parentHistory.user_id && parentHistory.user_id !== user_id) {
+      if (replyTarget.user_id && replyTarget.user_id !== user_id) {
         await prisma.sycroOrderNotification.create({
           data: {
-            user_id: parentHistory.user_id,
+            user_id: replyTarget.user_id,
             message: `${user_name} respondeu ao seu comentário no card ${order.order_number}.`,
             order_id: id,
           },

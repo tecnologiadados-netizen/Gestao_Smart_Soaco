@@ -680,7 +680,9 @@ export default function SycroOrderPage() {
     try {
       await updateSycroOrderOrder(modalHistorico.id, {
         comentario: texto,
-        reply_to_history_id: replyingTo.id,
+        ...(replyingTo.id > 0
+          ? { reply_to_history_id: replyingTo.id }
+          : { reply_to_ajuste_id: Math.abs(replyingTo.id) }),
         aguarda_resposta: replyAguardaTri === 'sim',
         ...(!autorTimeComercial && replyAguardaTri === 'sim' && replyDestinoTime !== 'unset'
           ? { aguarda_resposta_destino_time: replyDestinoTime }
@@ -1238,9 +1240,9 @@ export default function SycroOrderPage() {
                     }
                     const podeResponderItem =
                       modalHistorico.can_respond !== false &&
-                      h.id > 0 &&
-                      Boolean(obsStr) &&
-                      (h.action_type === 'UPDATE' || h.action_type === 'CREATE');
+                      (h.action_type === 'UPDATE' ||
+                        h.action_type === 'CREATE' ||
+                        h.action_type === 'AJUSTE_PREVISAO');
                     const replyQuote = h.reply_to ? (
                       <div className="mt-1.5 mb-1.5 rounded-md border-l-2 border-primary-500/80 bg-slate-100/80 dark:bg-slate-700/60 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300">
                         <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -1322,7 +1324,8 @@ export default function SycroOrderPage() {
                       Respondendo a {replyingTo.user_name || 'Usuário'}
                     </p>
                     <p className="text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                      {replyingTo.observation?.trim() || 'Comentário'}
+                      {replyingTo.observation?.trim() ||
+                        (replyingTo.motivo ? `Motivo: ${replyingTo.motivo}` : 'Registro do histórico')}
                     </p>
                   </div>
                   <button

@@ -176,6 +176,8 @@ export async function updateSycroOrderOrder(
     aguarda_resposta_destino_time?: 'comercial' | 'nao_comercial';
     /** ID do comentário no histórico (SycroOrderHistory.id) ao qual esta mensagem responde. */
     reply_to_history_id?: number | null;
+    /** ID do ajuste de previsão (PedidoPrevisaoAjuste.id) ao qual esta mensagem responde. */
+    reply_to_ajuste_id?: number | null;
     /** PDF assinado — obrigatório quando o motivo é não abonado. */
     anexo_assinatura?: {
       fileName: string;
