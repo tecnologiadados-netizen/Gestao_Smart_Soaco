@@ -20,6 +20,9 @@ const BTN_FILTRAR =
 const BTN_LIMPAR =
   'px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 font-medium text-sm hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600';
 
+const BTN_EXPORTAR =
+  'ml-auto inline-flex items-center justify-center rounded-lg border border-emerald-700 bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50 dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500';
+
 export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 
 export type FiltrosConsultaEstoqueState = {
@@ -91,6 +94,8 @@ type Props = {
   onAlterarEscolhasPedido: () => void;
   onLimpar: () => void;
   onFiltrar: () => void;
+  /** Quando informado, mostra “Exportar Excel” à direita do rodapé. */
+  onExportarExcel?: () => void;
   onBuscarCodigo?: (term: string) => Promise<string[]>;
   onBuscarDescricao?: (term: string) => Promise<string[]>;
 };
@@ -302,6 +307,7 @@ export default function ModalFiltrosConsultaEstoque({
   onAlterarEscolhasPedido,
   onLimpar,
   onFiltrar,
+  onExportarExcel,
   onBuscarCodigo,
   onBuscarDescricao,
 }: Props) {
@@ -674,6 +680,17 @@ export default function ModalFiltrosConsultaEstoque({
               <button type="button" onClick={onLimpar} disabled={carregando} className={BTN_LIMPAR}>
                 Limpar filtros
               </button>
+              {onExportarExcel && (
+                <button
+                  type="button"
+                  onClick={onExportarExcel}
+                  disabled={carregando}
+                  className={BTN_EXPORTAR}
+                  title="Consulta com estes filtros e baixa a grade em Excel"
+                >
+                  Exportar Excel
+                </button>
+              )}
               {msgFiltro && (
                 <p className="w-full text-sm text-amber-700 dark:text-amber-300" role="alert">
                   {msgFiltro}
