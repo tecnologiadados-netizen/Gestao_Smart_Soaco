@@ -63,6 +63,14 @@ const SECOES: SecaoAjuda[] = [
       'Escolha filtros de cima para baixo: ao mudar um nível, as opções dos níveis seguintes se atualizam. Código/descrição não substituem a cascata — combinam com ela. Com ressuprimento comprado em todos os itens, ou sem BOM, Filtrar carrega o próprio item. Quando há BOM e o ressuprimento não é comprado, a consulta pede a visualização no modal de produto.',
   },
   {
+    id: 'exportar',
+    titulo: 'Exportar Excel',
+    oQueE:
+      'Há dois botões Exportar Excel. No rodapé dos filtros ele consulta e baixa a grade. Com a consulta já na tela, o mesmo botão fica à esquerda de Consultar estoque e baixa o que está carregado.',
+    comoLe:
+      'No filtro, o sistema segue o mesmo caminho do Filtrar: exige ao menos um filtro, pede a visualização do produto quando há BOM e o ressuprimento não é comprado, e confirma volume acima de 50 linhas. Só depois da consulta o Excel é baixado, na ordem da descrição. Na grade já carregada, o botão não consulta de novo: usa as linhas que estão na tela, na ordem atual, inclusive se houver filtro ou classificação no cabeçalho. A planilha é uma tabela com as colunas do relatório (código, descrição, unidade, empenho, estoque atual, solicitação, pré-compra, pedido de compra, pré-entrada e saldo projetado), mesmo as ocultas na tela. Quantidade inteira sai sem casa decimal; quando há fração, até duas casas.',
+  },
+  {
     id: 'pa',
     titulo: 'Estoque atual e PA',
     oQueE:

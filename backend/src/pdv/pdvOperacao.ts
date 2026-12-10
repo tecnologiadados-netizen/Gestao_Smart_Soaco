@@ -8,9 +8,12 @@ import {
   criarPedidoNomus,
   criarPropostaNomus,
   destinoPermitido,
+  emissaoFiscalPermitida,
   itensPropostaNomus,
+  lerEmitenteNomusSql,
   normalizarDestino,
   normalizarModoOperacao,
+  normalizarTipoEmissaoFiscal,
   type ConfigNomusPdv,
   type DadosPropostaPdv,
   type DestinoVendaPdv,
@@ -392,32 +395,8 @@ export async function confirmarVenda(input: {
     }
   }
 
-  let idDocumento: number | null = null;
-  try {
-    idDocumento = await criarDocumentoSaidaNomus({
-      config: nomusCfg,
-      idCliente: idCliente!,
-      observacao: input.observacao,
-      numero: `PDV-${venda.id}`,
-      itens: itensNomus,
-      idFormaPagamento: idForma,
-      idTipoMovimentacao: idTipoMov,
-    });
-  } catch (err) {
-    await prisma.pdvVenda.update({
-      where: { id: venda.id },
-      data: {
-        status: 'erro',
-        idPedidoNomus: idPedido,
-        aliquotaIpiMedia: aliquotaMedia,
-        motivoFiscal: err instanceof Error ? err.message : 'Pedido criado, documento de saída falhou.',
-      },
-    });
-    throw new PdvErro(
-      `Pedido criado no Nomus${idPedido ? ` (${idPedido})` : ''}, mas o documento de saída falhou. ${err instanceof Error ? err.message : ''}`,
-      502,
-    );
-  }
+  // Documento de saída no Nomus (baixa de estoque) é criado somente quando emitir NFC-e/NF-e.
+  const idDocumento: number | null = null;
 
   let fiscal: {
     statusFiscal: string;
@@ -431,7 +410,7 @@ export async function confirmarVenda(input: {
   if (input.fiscal === 'nfce' || input.fiscal === 'nfe') {
     try {
       const itensComIpi = await prisma.pdvVendaItem.findMany({ where: { vendaId: venda.id } });
-      fiscal = await emitirFiscal({
+      const rFiscal = await emitirFiscal({
         idEmpresa: input.idEmpresa,
         modelo: input.fiscal === 'nfce' ? '65' : '55',
         clienteNome: input.clienteNome,
@@ -454,6 +433,14 @@ export async function confirmarVenda(input: {
         pagamentos: input.pagamentos,
         formas,
       });
+      fiscal = {
+        statusFiscal: rFiscal.statusFiscal,
+        motivoFiscal: rFiscal.motivoFiscal,
+        chave: rFiscal.chave,
+        protocolo: rFiscal.protocolo,
+        xmlNota: rFiscal.xmlNota,
+        qrCode: rFiscal.qrCode,
+      };
     } catch (err) {
       const motivo = err instanceof Error ? err.message : 'Falha na emissão.';
       await prisma.pdvVenda.update({
@@ -583,31 +570,8 @@ export async function transformarOrcamento(input: {
     aliquotaMedia = 0;
   }
 
-  let idDocumento: number | null = null;
-  try {
-    idDocumento = await criarDocumentoSaidaNomus({
-      config: nomusCfg,
-      idCliente,
-      observacao: venda.observacao,
-      numero: `PDV-${venda.id}`,
-      itens: itensNomus,
-      idFormaPagamento: idForma,
-    });
-  } catch (err) {
-    await prisma.pdvVenda.update({
-      where: { id: venda.id },
-      data: {
-        status: 'erro',
-        idPedidoNomus: idPedido,
-        aliquotaIpiMedia: aliquotaMedia,
-        motivoFiscal: err instanceof Error ? err.message : 'Pedido criado, documento de saída falhou.',
-      },
-    });
-    throw new PdvErro(
-      `Pedido criado no Nomus (${idPedido}), mas o documento de saída falhou. ${err instanceof Error ? err.message : ''}`,
-      502,
-    );
-  }
+  // Documento de saída no Nomus (baixa de estoque) é criado somente quando emitir NFC-e/NF-e.
+  const idDocumento: number | null = null;
 
   const formas = await listarFormas().catch(() => []);
   let fiscalResult = {
@@ -621,7 +585,7 @@ export async function transformarOrcamento(input: {
   if (fiscal === 'nfce' || fiscal === 'nfe') {
     try {
       const itensComIpi = await prisma.pdvVendaItem.findMany({ where: { vendaId: venda.id } });
-      fiscalResult = await emitirFiscal({
+      const rFiscal = await emitirFiscal({
         idEmpresa: input.idEmpresa,
         modelo: fiscal === 'nfce' ? '65' : '55',
         clienteNome: venda.clienteNome,
@@ -644,6 +608,14 @@ export async function transformarOrcamento(input: {
         pagamentos,
         formas,
       });
+      fiscalResult = {
+        statusFiscal: rFiscal.statusFiscal,
+        motivoFiscal: rFiscal.motivoFiscal,
+        chave: rFiscal.chave,
+        protocolo: rFiscal.protocolo,
+        xmlNota: rFiscal.xmlNota,
+        qrCode: rFiscal.qrCode,
+      };
     } catch (err) {
       const motivo = err instanceof Error ? err.message : 'Falha na emissão.';
       await prisma.pdvVenda.update({
@@ -710,7 +682,21 @@ export async function transformarOrcamento(input: {
   });
 }
 
-/** Emite NFC-e/NF-e de uma venda já concluída (pedido + documento no Nomus). */
+function tPagDeForma(forma?: { nome?: string; extra?: Record<string, unknown> }): string {
+  const explicit = String(forma?.extra?.meioPagamentoNfe ?? '').replace(/\D/g, '');
+  if (explicit) return explicit.padStart(2, '0').slice(-2);
+  const nome = (forma?.nome ?? '').toLowerCase();
+  if (nome.includes('pix')) return '17';
+  if (nome.includes('créd') || nome.includes('cred')) return '03';
+  if (nome.includes('déb') || nome.includes('deb')) return '04';
+  if (nome.includes('bolet')) return '15';
+  if (nome.includes('cheq')) return '02';
+  if (nome.includes('dinheir') || nome.includes('espéc') || nome.includes('espec')) return '01';
+  if (nome.includes('cart')) return '03';
+  return '99';
+}
+
+/** Emite NFC-e/NF-e de uma venda já concluída e cria o Documento de Saída vinculado ao Pedido no Nomus. */
 export async function emitirFiscalVendaPdv(input: {
   idEmpresa: number;
   vendaId: number;
@@ -720,6 +706,16 @@ export async function emitirFiscalVendaPdv(input: {
   clienteIe?: string;
   clienteUf?: string;
 }) {
+  const config = await prisma.pdvEmpresaConfig.findUnique({ where: { idEmpresa: input.idEmpresa } });
+  if (!config) throw new PdvErro('Empresa do PDV sem configuração.', 409);
+  const tipoPermitido = normalizarTipoEmissaoFiscal(config.tipoEmissaoFiscal);
+  if (!emissaoFiscalPermitida(tipoPermitido, input.fiscal)) {
+    throw new PdvErro(
+      `Esta empresa está configurada para emitir apenas ${tipoPermitido === 'nfce' ? 'NFC-e' : 'NF-e'}.`,
+      409,
+    );
+  }
+
   const venda = await prisma.pdvVenda.findFirst({
     where: { id: input.vendaId, idEmpresa: input.idEmpresa },
     include: { itens: true, pagamentos: true },
@@ -731,59 +727,121 @@ export async function emitirFiscalVendaPdv(input: {
   if (!venda.idPedidoNomus) {
     throw new PdvErro('Esta venda ainda não tem pedido no Nomus.', 409);
   }
-  if (venda.statusFiscal === 'autorizada' && venda.chave) {
-    throw new PdvErro('Esta venda já tem nota autorizada.', 409);
+  if (venda.statusFiscal === 'autorizada' && venda.chave && venda.idDocumentoNomus) {
+    throw new PdvErro('Esta venda já tem nota autorizada e documento de saída no Nomus.', 409);
   }
 
-  await garantirCertificado(input.idEmpresa, input.fiscal);
-  const formas = await listarFormas().catch(() => []);
-  try {
-    const fiscalResult = await emitirFiscal({
-      idEmpresa: input.idEmpresa,
-      modelo: input.fiscal === 'nfce' ? '65' : '55',
-      clienteNome: venda.clienteNome,
-      clienteDocumento: String(input.clienteDocumento ?? ''),
-      clienteContribuinte: Boolean(input.clienteContribuinte),
-      clienteIe: String(input.clienteIe ?? ''),
-      clienteUf: String(input.clienteUf ?? ''),
-      itens: venda.itens.map((item) => ({
-        idProduto: item.idProduto,
-        codigo: item.codigo,
-        descricao: item.descricao,
-        quantidade: item.quantidade,
-        valorUnitario: item.valorUnitario,
-        descontoPercentual: item.descontoPercentual,
-        ncm: item.ncm,
-        origem: item.origem,
-        idUnidadeMedida: item.idUnidadeMedida,
-        aliquotaIpi: item.aliquotaIpi,
-      })),
-      pagamentos: venda.pagamentos.map((p) => ({
-        idFormaPagamento: p.idFormaPagamento,
-        valor: p.valor,
-      })),
-      formas,
-    });
-    return prisma.pdvVenda.update({
-      where: { id: venda.id },
-      data: {
-        fiscalTipo: input.fiscal,
-        ...fiscalResult,
-      },
-      include: { itens: true, pagamentos: true },
-    });
-  } catch (err) {
-    const motivo = err instanceof Error ? err.message : 'Falha na emissão.';
-    await prisma.pdvVenda.update({
-      where: { id: venda.id },
-      data: {
-        fiscalTipo: input.fiscal,
-        statusFiscal: 'rejeitada',
-        motivoFiscal: motivo,
-      },
-    });
-    throw err instanceof PdvErro ? err : new PdvErro(motivo, 502);
+  const nomusCfg = configNomusDe(config);
+  const idCliente = venda.idPessoaCliente || config.idPessoaConsumidor;
+  const idForma = venda.pagamentos[0]?.idFormaPagamento ?? config.idFormaPagamento;
+  const itensNomus = venda.itens.map((item) => ({
+    idProduto: item.idProduto,
+    quantidade: item.quantidade,
+    valorUnitario: item.valorUnitario,
+    descontoPercentual: item.descontoPercentual,
+    idUnidadeMedida: item.idUnidadeMedida,
+  }));
+
+  let vendaComNota = venda;
+  let numeroNotaEmitida: number | null = null;
+  let serieNotaEmitida: number | null = null;
+  const modelo = input.fiscal === 'nfce' ? '65' : '55';
+
+  if (!(venda.statusFiscal === 'autorizada' && venda.chave)) {
+    await garantirCertificado(input.idEmpresa, input.fiscal);
+    const formas = await listarFormas().catch(() => []);
+    try {
+      const fiscalResult = await emitirFiscal({
+        idEmpresa: input.idEmpresa,
+        modelo,
+        clienteNome: venda.clienteNome,
+        clienteDocumento: String(input.clienteDocumento ?? ''),
+        clienteContribuinte: Boolean(input.clienteContribuinte),
+        clienteIe: String(input.clienteIe ?? ''),
+        clienteUf: String(input.clienteUf ?? ''),
+        itens: venda.itens.map((item) => ({
+          idProduto: item.idProduto,
+          codigo: item.codigo,
+          descricao: item.descricao,
+          quantidade: item.quantidade,
+          valorUnitario: item.valorUnitario,
+          descontoPercentual: item.descontoPercentual,
+          ncm: item.ncm,
+          origem: item.origem,
+          idUnidadeMedida: item.idUnidadeMedida,
+          aliquotaIpi: item.aliquotaIpi,
+        })),
+        pagamentos: venda.pagamentos.map((p) => ({
+          idFormaPagamento: p.idFormaPagamento,
+          valor: p.valor,
+        })),
+        formas,
+      });
+      numeroNotaEmitida = fiscalResult.numero;
+      serieNotaEmitida = fiscalResult.serie;
+      vendaComNota = await prisma.pdvVenda.update({
+        where: { id: venda.id },
+        data: {
+          fiscalTipo: input.fiscal,
+          statusFiscal: fiscalResult.statusFiscal,
+          motivoFiscal: fiscalResult.motivoFiscal,
+          chave: fiscalResult.chave,
+          protocolo: fiscalResult.protocolo,
+          xmlNota: fiscalResult.xmlNota,
+          qrCode: fiscalResult.qrCode,
+        },
+        include: { itens: true, pagamentos: true },
+      });
+    } catch (err) {
+      const motivo = err instanceof Error ? err.message : 'Falha na emissão.';
+      await prisma.pdvVenda.update({
+        where: { id: venda.id },
+        data: {
+          fiscalTipo: input.fiscal,
+          statusFiscal: 'rejeitada',
+          motivoFiscal: motivo,
+        },
+      });
+      throw err instanceof PdvErro ? err : new PdvErro(motivo, 502);
+    }
   }
+
+  // Nota autorizada na SEFAZ → cria Documento de Saída no Nomus vinculado ao Pedido para baixar estoque.
+  if (!vendaComNota.idDocumentoNomus && idCliente) {
+    try {
+      const rotuloNota = input.fiscal === 'nfce' ? 'NFC-e' : 'NF-e';
+      const obsDoc = [
+        vendaComNota.observacao?.trim(),
+        `${rotuloNota} chave ${vendaComNota.chave}`,
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      const idDocumento = await criarDocumentoSaidaNomus({
+        config: nomusCfg,
+        idCliente,
+        observacao: obsDoc,
+        numero: numeroNotaEmitida ? String(numeroNotaEmitida) : `PDV-${venda.id}`,
+        itens: itensNomus,
+        idFormaPagamento: idForma,
+        idPedido: venda.idPedidoNomus,
+        numeroNFe: numeroNotaEmitida,
+        serieNFe: serieNotaEmitida,
+        modeloDocumentoFiscal: modelo,
+      });
+      vendaComNota = await prisma.pdvVenda.update({
+        where: { id: venda.id },
+        data: { idDocumentoNomus: idDocumento },
+        include: { itens: true, pagamentos: true },
+      });
+    } catch (err) {
+      throw new PdvErro(
+        `Nota autorizada na SEFAZ (chave ${vendaComNota.chave}), mas falhou ao gravar o documento de saída no Nomus: ${err instanceof Error ? err.message : 'erro desconhecido'}. Clique novamente em emitir para concluir apenas o vínculo no Nomus.`,
+        502,
+      );
+    }
+  }
+
+  return vendaComNota;
 }
 
 async function garantirCertificado(idEmpresa: number, fiscal: 'nfce' | 'nfe') {
@@ -828,23 +886,26 @@ async function emitirFiscal(input: {
   }
   if (aberto.validoAte.getTime() < Date.now()) throw new PdvErro('Certificado vencido.', 409);
 
-  const empresa = await nomusRest<Record<string, unknown>>(`/empresas/${input.idEmpresa}`, { cacheMs: 60_000 }).catch(
-    () => ({}) as Record<string, unknown>,
-  );
-  const txt = (chave: string) => String(empresa[chave] ?? '');
+  const [emitSql, empresaRest] = await Promise.all([
+    lerEmitenteNomusSql(input.idEmpresa),
+    nomusRest<Record<string, unknown>>(`/empresas/${input.idEmpresa}`, { cacheMs: 60_000 }).catch(
+      () => ({}) as Record<string, unknown>,
+    ),
+  ]);
+  const txt = (chave: string) => String(empresaRest[chave] ?? '');
   const emitente: EmitenteNota = {
     cnpj: aberto.cnpj,
-    nome: txt('nome') || config?.nomeEmpresa || 'EMITENTE',
-    fantasia: txt('nomeFantasia'),
-    ie: txt('inscricaoEstadual'),
-    crt: txt('crt') || config?.crt || '1',
-    logradouro: txt('endereco'),
-    numero: txt('numero'),
-    bairro: txt('bairro'),
-    municipio: txt('municipio'),
-    cMun: '',
-    uf: txt('uf') || config?.uf || 'PI',
-    cep: txt('cep'),
+    nome: emitSql?.nome || txt('nome') || config?.nomeEmpresa || 'EMITENTE',
+    fantasia: emitSql?.fantasia || txt('nomeFantasia'),
+    ie: emitSql?.ie || txt('inscricaoEstadual'),
+    crt: config?.crt || emitSql?.crt || txt('crt') || '1',
+    logradouro: emitSql?.logradouro || txt('endereco'),
+    numero: emitSql?.numero || txt('numero'),
+    bairro: emitSql?.bairro || txt('bairro'),
+    municipio: emitSql?.municipio || txt('municipio'),
+    cMun: emitSql?.cMun || '',
+    uf: config?.uf || emitSql?.uf || txt('uf') || 'PI',
+    cep: emitSql?.cep || txt('cep'),
   };
   const ambiente = cert.ambiente === 'producao' ? 'producao' : 'homologacao';
   const numero = input.modelo === '65' ? cert.proximoNfce : cert.proximoNfe;
@@ -854,7 +915,7 @@ async function emitirFiscal(input: {
     throw new PdvErro('Informe o CSC desta empresa para emitir NFC-e.', 409);
   }
   if (input.modelo === '55' && !input.clienteDocumento) {
-    throw new PdvErro('A NF-e precisa de um cliente identificado.', 409);
+    throw new PdvErro('A NF-e precisa de um cliente identificado (CPF ou CNPJ).', 409);
   }
 
   const resultado = await emitirNota({
@@ -884,7 +945,7 @@ async function emitirFiscal(input: {
       aliquotaIpi: item.aliquotaIpi ?? 0,
     })),
     pagamentos: input.pagamentos.map((p) => ({
-      tPag: String(input.formas.find((f) => f.id === p.idFormaPagamento)?.extra?.meioPagamentoNfe ?? '01'),
+      tPag: tPagDeForma(input.formas.find((f) => f.id === p.idFormaPagamento)),
       valor: p.valor,
     })),
     certificado: aberto,
@@ -892,15 +953,18 @@ async function emitirFiscal(input: {
     csc,
   });
 
+  if (!resultado.autorizado) {
+    throw new PdvErro(`SEFAZ não autorizou a nota: ${resultado.motivo}`, 422);
+  }
+
   await prisma.pdvCertificado.update({
     where: { idEmpresa: input.idEmpresa },
     data: input.modelo === '65' ? { proximoNfce: numero + 1 } : { proximoNfe: numero + 1 },
   });
 
-  if (!resultado.autorizado) {
-    throw new PdvErro(`SEFAZ não autorizou a nota: ${resultado.motivo}`, 422);
-  }
   return {
+    numero,
+    serie,
     statusFiscal: 'autorizada',
     motivoFiscal: resultado.motivo,
     chave: resultado.chave,

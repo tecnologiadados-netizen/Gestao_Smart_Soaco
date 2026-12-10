@@ -86,6 +86,7 @@ export const PCP_MENU: NavMenuEntry[] = [
 
 export const LOGISTICA_MENU: NavMenuEntry[] = [
   { kind: 'link', to: '/heatmap', label: 'Roteirizador' },
+  { kind: 'link', to: '/logistica/pd-dinamico', label: 'PD Dinâmico' },
   {
     kind: 'submenu',
     label: 'Cubagem',
@@ -273,6 +274,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/pedidos/painel-metas/apuracao': 'Apuração metas',
   '/pedidos/painel-metas/faturamento': 'Faturamento',
   '/heatmap': 'Roteirizador',
+  '/logistica/pd-dinamico': 'PD Dinâmico',
   '/mind-maps': 'Fluxos Decisórios',
   '/compras': 'Compras',
   '/compras/dashboard': 'Dashboard Compras',
@@ -498,6 +500,16 @@ export function buildLogisticaMenuForUser(hasPermission: HasPermission): NavMenu
   for (const entry of LOGISTICA_MENU) {
     if (entry.kind === 'link' && entry.to === '/heatmap') {
       if (hasPermission(PERMISSOES.HEATMAP_VER)) filtered.push(entry);
+      continue;
+    }
+    if (entry.kind === 'link' && entry.to === '/logistica/pd-dinamico') {
+      if (
+        hasPermission(PERMISSOES.LOGISTICA_PD_DINAMICO_VER) ||
+        hasPermission(PERMISSOES.LOGISTICA_VER) ||
+        hasPermission(PERMISSOES.LOGISTICA_TOTAL)
+      ) {
+        filtered.push(entry);
+      }
       continue;
     }
     if (entry.kind === 'submenu' && entry.label === 'Cubagem') {

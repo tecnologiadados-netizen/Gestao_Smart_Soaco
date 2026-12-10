@@ -16,6 +16,7 @@ import {
   getPropostaPdf,
   getSessao,
   getVenda,
+  getVendaXml,
   getVendedores,
   postAbrirCaixa,
   postCertificado,
@@ -92,6 +93,9 @@ router.post('/vendas/:id/emitir-fiscal', (req, res, next) => {
 });
 router.get('/vendas/:id', (req, res, next) => {
   getVenda(req, res).catch(next);
+});
+router.get('/vendas/:id/xml', (req, res, next) => {
+  getVendaXml(req, res).catch(next);
 });
 router.get('/vendas/:id/proposta-pdf', (req, res, next) => {
   getPropostaPdf(req, res).catch(next);

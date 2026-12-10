@@ -20,6 +20,7 @@ import {
   putTamanho,
   putVeiculo,
 } from '../controllers/cubagemController.js';
+import { getPdDinamico, getPdDinamicoItens } from '../controllers/pdDinamicoController.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -42,6 +43,15 @@ const editarCubagem = requirePermission(
   PERMISSOES.LOGISTICA_CUBAGEM_EDITAR,
   PERMISSOES.LOGISTICA_TOTAL
 );
+
+const verPdDinamico = requirePermission(
+  PERMISSOES.LOGISTICA_PD_DINAMICO_VER,
+  PERMISSOES.LOGISTICA_VER,
+  PERMISSOES.LOGISTICA_TOTAL
+);
+
+router.get('/pd-dinamico', verPdDinamico, getPdDinamico);
+router.get('/pd-dinamico/itens', verPdDinamico, getPdDinamicoItens);
 
 // Tamanhos / categorias de consumo
 router.get('/cubagem/tamanhos', verTamanhosCategorias, getTamanhos);

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { logout } from '@/api/auth';
-import { abrirPropostaPdf, pdvJson } from '@pdv/pdvApi';
+import { abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
 
 type ModoOperacao = 'pedido' | 'orcamento' | 'ambos';
 type DestinoVenda = 'pedido' | 'orcamento';
+type TipoEmissaoFiscal = 'nfce' | 'nfe' | 'ambas';
 
 type Sessao = {
   operador: string;
@@ -16,6 +17,7 @@ type Sessao = {
   configurado: boolean;
   ignorarEstoque: boolean;
   modoOperacao: ModoOperacao;
+  tipoEmissaoFiscal?: TipoEmissaoFiscal;
   exigeAberturaCaixa?: boolean;
   idTipoMovimentacao?: number | null;
   idCondicaoPagamento?: number | null;
@@ -202,9 +204,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
   const [destino, setDestino] = useState<DestinoVenda>('pedido');
   const [enviando, setEnviando] = useState(false);
   const [comprovante, setComprovante] = useState<VendaResposta | null>(null);
-  /** Pedido já gravado no Nomus — escolher NFC-e / NF-e / sem nota. */
+  /** Pedido já gravado no Nomus — escolher Cupom Não Fiscal / NFC-e / NF-e. */
   const [modalFiscal, setModalFiscal] = useState<VendaResposta | null>(null);
   const [emitindoFiscal, setEmitindoFiscal] = useState(false);
+  const [erroModalFiscal, setErroModalFiscal] = useState('');
+  const [docFiscalModal, setDocFiscalModal] = useState('');
   const [esperas, setEsperas] = useState<VendaResposta[]>([]);
   const [orcamentos, setOrcamentos] = useState<VendaResposta[]>([]);
   const [painelEspera, setPainelEspera] = useState(false);
@@ -789,6 +793,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
           setEtapa('balcao');
         } else if (destinoEscolhido === 'pedido' && venda.idPedidoNomus) {
           setFiscal('nenhuma');
+          setErroModalFiscal('');
+          setDocFiscalModal(documento);
           setModalFiscal(venda);
           setEtapa('balcao');
         } else {
@@ -1010,6 +1016,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       setPainelOrcamentos(false);
       if (venda.idPedidoNomus) {
         setFiscal('nenhuma');
+        setErroModalFiscal('');
+        setDocFiscalModal(documento);
         setModalFiscal(venda);
       } else {
         setComprovante(venda);
@@ -1026,6 +1034,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     if (!modalFiscal || emitindoFiscal) return;
     setComprovante(modalFiscal);
     setModalFiscal(null);
+    setErroModalFiscal('');
     setFiscal('nenhuma');
   }
 
@@ -1034,24 +1043,33 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       fecharModalFiscalSemNota();
       return;
     }
+    const docEnviar = (docFiscalModal || documento).trim();
+    if (fiscal === 'nfe' && !docEnviar) {
+      setErroModalFiscal('Informe o CPF ou CNPJ do destinatário para emitir NF-e.');
+      return;
+    }
     setEmitindoFiscal(true);
+    setErroModalFiscal('');
     setAviso('');
     try {
       const venda = await pdvJson<VendaResposta>(`/api/pdv/vendas/${modalFiscal.id}/emitir-fiscal`, {
         method: 'POST',
         body: {
           fiscal,
-          clienteDocumento: documento,
+          clienteDocumento: docEnviar,
           clienteContribuinte: contribuinte,
           clienteIe: ie,
           clienteUf: ufCliente,
         },
       });
       setModalFiscal(null);
+      setErroModalFiscal('');
       setComprovante(venda);
       setFiscal('nenhuma');
     } catch (e) {
-      setAviso(e instanceof Error ? e.message : 'Não foi possível emitir a nota.');
+      const msgErro = e instanceof Error ? e.message : 'Não foi possível emitir a nota.';
+      setErroModalFiscal(msgErro);
+      setAviso(msgErro);
     } finally {
       setEmitindoFiscal(false);
     }
@@ -1758,7 +1776,12 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               ) : null}
               {destinoEfetivo === 'pedido' ? (
                 <p className="text-xs text-slate-500">
-                  Após gravar o pedido, você poderá escolher Sem nota, NFC-e ou NF-e.
+                  Após gravar o pedido no Nomus, você poderá escolher Cupom Não Fiscal
+                  {sessao.tipoEmissaoFiscal === 'nfce'
+                    ? ' ou NFC-e.'
+                    : sessao.tipoEmissaoFiscal === 'nfe'
+                      ? ' ou NF-e.'
+                      : ', NFC-e ou NF-e.'}
                 </p>
               ) : null}
             </section>
@@ -2285,85 +2308,170 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         </div>
       ) : null}
 
-      {modalFiscal ? (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm text-[var(--pdv-text)] shadow-xl">
-            <h2 className="text-base font-semibold">Pedido gravado · emitir nota?</h2>
-            <p className="mt-2 text-xs text-[var(--pdv-muted)]">
-              Pedido Nomus {modalFiscal.idPedidoNomus ?? '—'} · venda {modalFiscal.id} · {brl(modalFiscal.total)}
-            </p>
-            <fieldset className="mt-4 space-y-2 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="modal-fiscal"
-                  checked={fiscal === 'nenhuma'}
-                  onChange={() => setFiscal('nenhuma')}
-                  disabled={emitindoFiscal}
-                />
-                Sem nota
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="modal-fiscal"
-                  checked={fiscal === 'nfce'}
-                  onChange={() => setFiscal('nfce')}
-                  disabled={emitindoFiscal || !certOk || !sessao.certificado?.temCsc}
-                />
-                NFC-e
-                {!certOk || !sessao.certificado?.temCsc ? (
-                  <span className="text-xs text-[var(--pdv-muted)]">(certificado/CSC)</span>
+      {modalFiscal ? (() => {
+        const tipoEmpresa: TipoEmissaoFiscal =
+          sessao.tipoEmissaoFiscal === 'nfce' || sessao.tipoEmissaoFiscal === 'nfe'
+            ? sessao.tipoEmissaoFiscal
+            : 'ambas';
+        const permiteNfce = tipoEmpresa === 'nfce' || tipoEmpresa === 'ambas';
+        const permiteNfe = tipoEmpresa === 'nfe' || tipoEmpresa === 'ambas';
+        const nfceOk = certOk && Boolean(sessao.certificado?.temCsc);
+        return (
+          <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
+            <div className="w-full max-w-md rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm text-[var(--pdv-text)] shadow-xl">
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-base font-semibold">Pedido gravado · emitir documento</h2>
+                {sessao.certificado?.ambiente === 'homologacao' ? (
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                    HOMOLOGAÇÃO
+                  </span>
                 ) : null}
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="modal-fiscal"
-                  checked={fiscal === 'nfe'}
-                  onChange={() => setFiscal('nfe')}
-                  disabled={emitindoFiscal || !certOk}
-                />
-                NF-e
-                {!certOk ? <span className="text-xs text-[var(--pdv-muted)]">(certificado)</span> : null}
-              </label>
-            </fieldset>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                className={botaoContorno}
-                disabled={emitindoFiscal}
-                onClick={fecharModalFiscalSemNota}
-              >
-                Sem nota
-              </button>
-              <button
-                type="button"
-                disabled={emitindoFiscal || (fiscal !== 'nenhuma' && !certOk) || (fiscal === 'nfce' && !sessao.certificado?.temCsc)}
-                onClick={() => void confirmarEmissaoFiscal()}
-                className="rounded-xl bg-[#1E22AA] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-              >
-                {emitindoFiscal ? 'Emitindo…' : fiscal === 'nenhuma' ? 'Continuar' : fiscal === 'nfce' ? 'Emitir NFC-e' : 'Emitir NF-e'}
-              </button>
+              </div>
+              <p className="mt-2 text-xs text-[var(--pdv-muted)]">
+                Pedido Nomus {modalFiscal.idPedidoNomus ?? '—'} · venda {modalFiscal.id} · {brl(modalFiscal.total)}
+              </p>
+              <fieldset className="mt-4 space-y-2 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="modal-fiscal"
+                    checked={fiscal === 'nenhuma'}
+                    onChange={() => {
+                      setFiscal('nenhuma');
+                      setErroModalFiscal('');
+                    }}
+                    disabled={emitindoFiscal}
+                  />
+                  <span>
+                    Cupom Não Fiscal
+                    <span className="ml-1.5 text-xs text-[var(--pdv-muted)]">(mantém só o pedido no Nomus)</span>
+                  </span>
+                </label>
+                {permiteNfce ? (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="modal-fiscal"
+                      checked={fiscal === 'nfce'}
+                      onChange={() => {
+                        setFiscal('nfce');
+                        setErroModalFiscal('');
+                      }}
+                      disabled={emitindoFiscal || !nfceOk}
+                    />
+                    <span>
+                      Emitir NFC-e
+                      <span className="ml-1.5 text-xs text-[var(--pdv-muted)]">
+                        {nfceOk ? '(cupom fiscal + baixa estoque)' : '(cadastre certificado A1 e CSC)'}
+                      </span>
+                    </span>
+                  </label>
+                ) : null}
+                {permiteNfe ? (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="modal-fiscal"
+                      checked={fiscal === 'nfe'}
+                      onChange={() => {
+                        setFiscal('nfe');
+                        setErroModalFiscal('');
+                      }}
+                      disabled={emitindoFiscal || !certOk}
+                    />
+                    <span>
+                      Emitir NF-e (nota grande)
+                      <span className="ml-1.5 text-xs text-[var(--pdv-muted)]">
+                        {certOk ? '(modelo 55 + baixa estoque)' : '(cadastre certificado A1)'}
+                      </span>
+                    </span>
+                  </label>
+                ) : null}
+              </fieldset>
+              {fiscal === 'nfce' || fiscal === 'nfe' ? (
+                <label className="mt-4 block text-xs text-[var(--pdv-muted)]">
+                  CPF / CNPJ na nota {fiscal === 'nfe' ? '(obrigatório)' : '(opcional)'}
+                  <input
+                    value={docFiscalModal}
+                    onChange={(e) => setDocFiscalModal(e.target.value)}
+                    disabled={emitindoFiscal}
+                    placeholder="Somente números ou formatado"
+                    className={`${campo} mt-1 w-full`}
+                  />
+                </label>
+              ) : null}
+              {erroModalFiscal ? (
+                <p className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-300">
+                  {erroModalFiscal}
+                </p>
+              ) : null}
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className={botaoContorno}
+                  disabled={emitindoFiscal}
+                  onClick={fecharModalFiscalSemNota}
+                >
+                  Cupom Não Fiscal
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    emitindoFiscal ||
+                    (fiscal === 'nfce' && !nfceOk) ||
+                    (fiscal === 'nfe' && !certOk)
+                  }
+                  onClick={() => void confirmarEmissaoFiscal()}
+                  className="rounded-xl bg-[#1E22AA] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                >
+                  {emitindoFiscal
+                    ? 'Emitindo na SEFAZ…'
+                    : fiscal === 'nenhuma'
+                      ? 'Imprimir Cupom'
+                      : fiscal === 'nfce'
+                        ? 'Emitir NFC-e'
+                        : 'Emitir NF-e'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
 
       {comprovante ? (
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4 print:static print:bg-white print:p-0">
           <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm print:max-h-none print:border-0 print:bg-white print:text-black">
             <div className="mb-3 flex items-start justify-between gap-3">
-              <strong>
-                {comprovante.status === 'orcamento'
-                  ? `Orçamento ${comprovante.id}`
-                  : comprovante.qrCode
-                    ? `Cupom NFC-e da venda ${comprovante.id}`
-                    : comprovante.chave
-                      ? `DANFE da venda ${comprovante.id}`
-                      : `Comprovante da venda ${comprovante.id}`}
-              </strong>
-              <div className="flex gap-2 print:hidden">
+              <div>
+                <strong>
+                  {comprovante.status === 'orcamento'
+                    ? `Orçamento ${comprovante.id}`
+                    : comprovante.qrCode
+                      ? `DANFE NFC-e · venda ${comprovante.id}`
+                      : comprovante.chave
+                        ? `DANFE NF-e · venda ${comprovante.id}`
+                        : `Cupom Não Fiscal · venda ${comprovante.id}`}
+                </strong>
+                {comprovante.chave && sessao.certificado?.ambiente !== 'producao' ? (
+                  <p className="mt-0.5 text-xs font-semibold text-amber-400 print:text-black">
+                    EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO — SEM VALOR FISCAL
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2 print:hidden">
+                {comprovante.chave ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void baixarXmlVenda(comprovante.id, comprovante.chave).catch((e) =>
+                        setAviso(e instanceof Error ? e.message : 'Falha ao baixar XML.'),
+                      );
+                    }}
+                    className={botaoContorno}
+                  >
+                    Baixar XML
+                  </button>
+                ) : null}
                 {comprovante.idPropostaNomus ? (
                   <button
                     type="button"
@@ -2382,30 +2490,42 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </button>
               </div>
             </div>
-            <p>
-              Proposta Nomus: {comprovante.idPropostaNomus ?? '—'}
-              {' · '}
-              Pedido Nomus: {comprovante.idPedidoNomus ?? '—'}
-              {' · '}
-              Documento: {comprovante.idDocumentoNomus ?? '—'}
+            <p className="text-xs text-[var(--pdv-muted)] print:text-black">
+              {sessao.empresa}
+              {comprovante.idPropostaNomus ? ` · Proposta Nomus: ${comprovante.idPropostaNomus}` : ''}
+              {comprovante.idPedidoNomus ? ` · Pedido Nomus: ${comprovante.idPedidoNomus}` : ''}
+              {comprovante.idDocumentoNomus ? ` · Doc. Saída: ${comprovante.idDocumentoNomus}` : ''}
             </p>
-            <p>IPI médio lido do Nomus: {comprovante.aliquotaIpiMedia}%</p>
-            <ul className="my-3 space-y-1">
+            <ul className="my-3 space-y-1 border-y border-[var(--pdv-line)] py-2 print:border-black/20">
               {comprovante.itens.map((item, i) => (
-                <li key={i}>
-                  {item.codigo} {item.descricao} · {item.quantidade} × {brl(item.valorUnitario)} · IPI {item.aliquotaIpi}% · NCM {item.ncm || '—'}
+                <li key={i} className="flex justify-between gap-2 text-xs">
+                  <span>
+                    {item.codigo} {item.descricao} ({item.quantidade} × {brl(item.valorUnitario)})
+                  </span>
+                  <span className="shrink-0 font-medium">
+                    {brl(item.quantidade * item.valorUnitario * (1 - (item.descontoPercentual || 0) / 100))}
+                  </span>
                 </li>
               ))}
             </ul>
-            <p>Total {brl(comprovante.total)}</p>
+            <p className="text-base font-bold">Total {brl(comprovante.total)}</p>
             {comprovante.statusFiscal ? (
-              <p className="mt-2">
-                {comprovante.statusFiscal}: {comprovante.motivoFiscal}
-                {comprovante.chave ? ` · chave ${comprovante.chave}` : ''}
-                {comprovante.protocolo ? ` · protocolo ${comprovante.protocolo}` : ''}
-              </p>
+              <div className="mt-2 space-y-0.5 text-xs">
+                <p>
+                  <strong>Status SEFAZ:</strong> {comprovante.statusFiscal} — {comprovante.motivoFiscal}
+                </p>
+                {comprovante.chave ? <p className="break-all"><strong>Chave:</strong> {comprovante.chave}</p> : null}
+                {comprovante.protocolo ? <p><strong>Protocolo:</strong> {comprovante.protocolo}</p> : null}
+              </div>
             ) : null}
-            {comprovante.qrCode ? <img src={comprovante.qrCode} alt="QR Code da NFC-e" className="mt-3 h-36 w-36" /> : null}
+            {comprovante.qrCode ? (
+              <div className="mt-3 flex flex-col items-center gap-1">
+                <img src={comprovante.qrCode} alt="QR Code da NFC-e" className="h-40 w-40 bg-white p-1" />
+                <span className="text-[11px] text-[var(--pdv-muted)] print:text-black">
+                  Consulte pela Chave de Acesso ou QR Code na SEFAZ
+                </span>
+              </div>
+            ) : null}
             <button type="button" className={`${botaoContorno} mt-4 print:hidden`} onClick={() => setComprovante(null)}>Fechar</button>
           </div>
         </div>

@@ -1452,6 +1452,15 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
             item.idItemPedidoCompra === idItemPedidoCompra
         );
         natureza = linha ? classificarNaturezaDivergencia({ linha, campo }) : 'real';
+        if (natureza !== 'benigna' && campo === 'qtde' && justificativaOpcaoId != null) {
+          const opcao = await prisma.doubleCheckInJustificativaOpcao.findUnique({
+            where: { id: justificativaOpcaoId },
+            select: { codigo: true },
+          });
+          if (opcao?.codigo === 'pedido_faturado_parcial') {
+            natureza = 'benigna';
+          }
+        }
       }
       if (dispensarOtimiza) {
         if (natureza !== 'benigna') {

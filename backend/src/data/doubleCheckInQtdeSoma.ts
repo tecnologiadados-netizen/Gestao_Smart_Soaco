@@ -16,6 +16,7 @@ type LinhaQtdeSomavel = {
   codigoProduto?: string | null;
   qtdeNF: number;
   qtdePC: number;
+  qtdePcSaldoRestante?: number | null;
   umNF: string | null;
   umPC: string | null;
   divergValorUnitario: boolean;
@@ -65,12 +66,14 @@ export function aplicarSomaQtdeMesmoItem<T extends LinhaQtdeSomavel>(linhas: T[]
       (linha) => unidade(linha.umNF) === unidade(base.umNF) && unidade(linha.umPC) === unidade(base.umPC)
     );
     if (!mesmaNf || !mesmaUm) continue;
-    const soma = grupo.reduce((total, linha) => total + linha.qtdePC, 0);
+    const qtdeEfetiva = (linha: LinhaQtdeSomavel) =>
+      linha.qtdePcSaldoRestante != null ? linha.qtdePcSaldoRestante : linha.qtdePC;
+    const soma = grupo.reduce((total, linha) => total + qtdeEfetiva(linha), 0);
     somaPorChave.set(chave, {
       soma,
       partes: grupo.map((linha) => ({
         idItemPedidoCompra: linha.idItemPedidoCompra,
-        qtde: linha.qtdePC,
+        qtde: qtdeEfetiva(linha),
       })),
     });
   }

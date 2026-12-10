@@ -97,6 +97,7 @@ export const PERMISSOES = {
   LOGISTICA_TOTAL: 'logistica.total',
   LOGISTICA_CUBAGEM_VER: 'logistica.cubagem.ver',
   LOGISTICA_CUBAGEM_EDITAR: 'logistica.cubagem.editar',
+  LOGISTICA_PD_DINAMICO_VER: 'logistica.pd_dinamico.ver',
 
   // Recebimento (conferência às cegas)
   RECEBIMENTO_MESA: 'recebimento.mesa',

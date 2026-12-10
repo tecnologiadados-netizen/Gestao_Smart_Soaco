@@ -909,6 +909,10 @@ export type DoubleCheckInComparativoLinha = {
   umNF: string | null;
   qtdePC: number;
   umPC: string | null;
+  /** Quantidade já atendida em outras NFs vinculadas ao mesmo item do PC. */
+  qtdeAtendidaOutrasNfsPC?: number | null;
+  /** Saldo restante do item do PC para esta NF (`qtdePC - qtdeAtendidaOutrasNfsPC`). */
+  qtdePcSaldoRestante?: number | null;
   /** Valor unitário bruto (sem desconto). */
   valorUnitarioBrutoNF: number;
   valorUnitarioBrutoPC: number;
@@ -1250,6 +1254,16 @@ SELECT
   ide.qtdeConversaoSecundaria AS qtdeConversaoSecundariaNF,
   umide.nome AS umNF,
   ipc.qtde AS qtdePC,
+  IFNULL(
+    (
+      SELECT SUM(ide2.qtde)
+      FROM itemdocumentoestoque_itempedidocompra rel2
+      INNER JOIN itemdocumentoestoque ide2 ON ide2.id = rel2.idItemDocumentoEstoque
+      WHERE rel2.idItemPedidoCompra = ipc.id
+        AND ide2.id <> ide.id
+    ),
+    0
+  ) AS qtdeAtendidaOutrasNfsPC,
   umipc.nome AS umPC,
   ide.valorUnitario AS valorUnitarioBrutoNF,
   ipc.precoUnitario AS valorUnitarioBrutoPC,
@@ -1499,6 +1513,9 @@ function montarLinhaComparativo(
 ): DoubleCheckInComparativoLinha {
   const qtdeNF = toNum(r.qtdeNF);
   const qtdePC = toNum(r.qtdePC);
+  const qtdeAtendidaOutrasNfsPC = toNum(r.qtdeAtendidaOutrasNfsPC);
+  const qtdePcSaldoRestante =
+    qtdeAtendidaOutrasNfsPC > 0 ? Math.max(0, qtdePC - qtdeAtendidaOutrasNfsPC) : null;
   let valorUnitarioBrutoNF = toNum(r.valorUnitarioBrutoNF);
   const valorUnitarioBrutoPC = toNum(r.valorUnitarioBrutoPC);
   const descontoNF = toNum(r.descontoNF);
@@ -1585,7 +1602,11 @@ function montarLinhaComparativo(
   const divergValorUnitario = porPeso
     ? !unitariosExatosIguais(valorUnitarioNF, valorUnitarioPC)
     : !valoresIguaisComparativo(valorUnitarioNF, valorUnitarioPC, casasAltas ? 8 : 2);
-  const divergQtde = !valoresIguaisComparativo(qtdeNF, qtdePC, 4);
+  const divergQtde =
+    qtdePcSaldoRestante != null
+      ? !valoresIguaisComparativo(qtdeNF, qtdePC, 4) &&
+        !valoresIguaisComparativo(qtdeNF, qtdePcSaldoRestante, 4)
+      : !valoresIguaisComparativo(qtdeNF, qtdePC, 4);
   const divergIpi =
     conferenciaIpi === 'percentual'
       ? !aliquotasIpiIguais(aliquotaIpiNF, aliquotaIpiPC)
@@ -1634,6 +1655,10 @@ function montarLinhaComparativo(
     umNF,
     qtdePC: arredondarComparativo(qtdePC, 4),
     umPC,
+    qtdeAtendidaOutrasNfsPC:
+      qtdeAtendidaOutrasNfsPC > 0 ? arredondarComparativo(qtdeAtendidaOutrasNfsPC, 4) : null,
+    qtdePcSaldoRestante:
+      qtdePcSaldoRestante != null ? arredondarComparativo(qtdePcSaldoRestante, 4) : null,
     valorUnitarioBrutoNF: arredondarComparativo(valorUnitarioBrutoNF, casasAltas ? 8 : 2),
     valorUnitarioBrutoPC: arredondarComparativo(valorUnitarioBrutoPC, casasAltas ? 8 : 2),
     descontoNF: arredondarComparativo(descontoNF, 2),
