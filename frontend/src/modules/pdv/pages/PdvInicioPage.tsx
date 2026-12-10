@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { logout } from '@/api/auth';
-import { abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
+import { abrirCupomImpressao, abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
 
 type ModoOperacao = 'pedido' | 'orcamento' | 'ambos';
 type DestinoVenda = 'pedido' | 'orcamento';
@@ -1032,10 +1032,14 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
   function fecharModalFiscalSemNota() {
     if (!modalFiscal || emitindoFiscal) return;
-    setComprovante(modalFiscal);
+    const vendaFechada = modalFiscal;
+    setComprovante(vendaFechada);
     setModalFiscal(null);
     setErroModalFiscal('');
     setFiscal('nenhuma');
+    void abrirCupomImpressao(vendaFechada.id, true).catch((e) =>
+      setAviso(e instanceof Error ? e.message : 'Não foi possível abrir a impressão do cupom.'),
+    );
   }
 
   async function confirmarEmissaoFiscal() {
@@ -1066,6 +1070,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       setErroModalFiscal('');
       setComprovante(venda);
       setFiscal('nenhuma');
+      if (fiscal === 'nfce') {
+        void abrirCupomImpressao(venda.id, true).catch((e) =>
+          setAviso(e instanceof Error ? e.message : 'NFC-e autorizada, mas a impressão automática foi bloqueada.'),
+        );
+      }
     } catch (e) {
       const msgErro = e instanceof Error ? e.message : 'Não foi possível emitir a nota.';
       setErroModalFiscal(msgErro);
@@ -2485,8 +2494,22 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     Reimprimir PDF
                   </button>
                 ) : null}
-                <button type="button" onClick={() => window.print()} className={botaoContorno}>
-                  Imprimir
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (comprovante.status === 'orcamento' && comprovante.idPropostaNomus) {
+                      void abrirPropostaPdf(comprovante.id, true).catch((e) =>
+                        setAviso(e instanceof Error ? e.message : 'Falha ao reimprimir.'),
+                      );
+                    } else {
+                      void abrirCupomImpressao(comprovante.id, true).catch((e) =>
+                        setAviso(e instanceof Error ? e.message : 'Falha ao abrir impressão.'),
+                      );
+                    }
+                  }}
+                  className={botaoContorno}
+                >
+                  {comprovante.status === 'orcamento' ? 'Imprimir' : 'Imprimir (80mm)'}
                 </button>
               </div>
             </div>

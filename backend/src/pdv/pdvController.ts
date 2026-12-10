@@ -39,10 +39,12 @@ import {
   type PdfPropostaExtra,
 } from './pdvPropostaPdf.js';
 import {
+  lerEmitenteNomusSql,
   normalizarModoOperacao,
   normalizarTipoEmissaoFiscal,
   obterPropostaNomus,
 } from './pdvNomusVenda.js';
+import { montarHtmlCupom80mm } from './pdvCupomHtml.js';
 import { queryNomus } from '../config/nomusDb.js';
 import { nomusRest } from './nomusRest.js';
 import { cifrar } from './secrets.js';
@@ -630,6 +632,75 @@ export async function postRetomar(req: Request, res: Response): Promise<void> {
     const ctx = await contextoPdv(req);
     const idEmpresa = exigirEmpresa(ctx);
     res.json(await retomarEspera(idEmpresa, Number(req.params.id)));
+  } catch (err) {
+    res.status(statusDe(err)).json({ error: mensagem(err) });
+  }
+}
+
+export async function getCupomHtml(req: Request, res: Response): Promise<void> {
+  try {
+    const ctx = await contextoPdv(req);
+    const idEmpresa = exigirEmpresa(ctx);
+    const venda = await prisma.pdvVenda.findFirst({
+      where: { id: Number(req.params.id), idEmpresa },
+      include: { itens: true, pagamentos: true },
+    });
+    if (!venda) {
+      res.status(404).json({ error: 'Venda não encontrada.' });
+      return;
+    }
+    const [config, cert, emitSql] = await Promise.all([
+      prisma.pdvEmpresaConfig.findUnique({ where: { idEmpresa } }),
+      prisma.pdvCertificado.findUnique({ where: { idEmpresa } }),
+      lerEmitenteNomusSql(idEmpresa),
+    ]);
+    const html = montarHtmlCupom80mm({
+      id: venda.id,
+      idPedidoNomus: venda.idPedidoNomus,
+      idDocumentoNomus: venda.idDocumentoNomus,
+      fiscalTipo: venda.fiscalTipo,
+      statusFiscal: venda.statusFiscal,
+      motivoFiscal: venda.motivoFiscal,
+      chave: venda.chave,
+      protocolo: venda.protocolo,
+      xmlNota: venda.xmlNota,
+      qrCode: venda.qrCode,
+      total: venda.total,
+      troco: venda.troco,
+      clienteNome: venda.clienteNome,
+      observacao: venda.observacao,
+      operador: ctx.nome,
+      emitidaEm: venda.concluidaEm ?? venda.createdAt,
+      ambiente: cert?.ambiente === 'producao' ? 'producao' : 'homologacao',
+      serieFallback: cert?.serieNfce ?? 1,
+      emitente: {
+        nome: emitSql?.nome || config?.nomeEmpresa || 'EMITENTE',
+        fantasia: emitSql?.fantasia || config?.nomeEmpresa || '',
+        cnpj: cert?.cnpj || '',
+        ie: emitSql?.ie || '',
+        logradouro: emitSql?.logradouro || '',
+        numero: emitSql?.numero || '',
+        bairro: emitSql?.bairro || '',
+        municipio: emitSql?.municipio || '',
+        uf: emitSql?.uf || config?.uf || 'PI',
+        cep: emitSql?.cep || '',
+      },
+      itens: venda.itens.map((it) => ({
+        codigo: it.codigo,
+        descricao: it.descricao,
+        quantidade: it.quantidade,
+        valorUnitario: it.valorUnitario,
+        descontoPercentual: it.descontoPercentual,
+        unidade: 'UN',
+      })),
+      pagamentos: venda.pagamentos.map((p) => ({
+        nomeForma: p.nomeForma || `Forma ${p.idFormaPagamento}`,
+        valor: p.valor,
+      })),
+      autoPrint: String(req.query.print ?? '') === '1',
+    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
   } catch (err) {
     res.status(statusDe(err)).json({ error: mensagem(err) });
   }

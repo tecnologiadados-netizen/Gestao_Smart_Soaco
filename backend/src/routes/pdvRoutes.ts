@@ -7,6 +7,7 @@ import {
   getClienteEnderecos,
   getClientes,
   getConsultaConfig,
+  getCupomHtml,
   getEspera,
   getFormas,
   getOpcoesConfig,
@@ -96,6 +97,9 @@ router.get('/vendas/:id', (req, res, next) => {
 });
 router.get('/vendas/:id/xml', (req, res, next) => {
   getVendaXml(req, res).catch(next);
+});
+router.get('/vendas/:id/cupom-html', (req, res, next) => {
+  getCupomHtml(req, res).catch(next);
 });
 router.get('/vendas/:id/proposta-pdf', (req, res, next) => {
   getPropostaPdf(req, res).catch(next);
