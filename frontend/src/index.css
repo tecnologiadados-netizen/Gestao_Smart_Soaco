@@ -269,6 +269,23 @@ input[type='number'].input-num-com-spinner {
   color: transparent;
 }
 
+/* Popup do Heatmap acima dos botões Roteirizar / Exibir todas as rotas (overlay z-1100).
+   O pane é movido para fora do map-pane em MapaMunicipios (PopupAcimaDoOverlay). */
+.heatmap-mapa .leaflet-popup-pane.heatmap-popup-pane-acima {
+  z-index: 1400 !important;
+  pointer-events: none;
+}
+.heatmap-mapa .leaflet-popup-pane.heatmap-popup-pane-acima .leaflet-popup {
+  /* Fora do map-pane o fade do Leaflet deixaria o popup com opacity: 0. */
+  opacity: 1;
+  pointer-events: auto;
+}
+.heatmap-mapa .leaflet-popup-pane.heatmap-popup-pane-acima .leaflet-popup-content-wrapper,
+.heatmap-mapa .leaflet-popup-pane.heatmap-popup-pane-acima .leaflet-popup-tip,
+.heatmap-mapa .leaflet-popup-pane.heatmap-popup-pane-acima .leaflet-popup-close-button {
+  pointer-events: auto;
+}
+
 /* Popup do Heatmap: permite clicar, rolar e selecionar texto dentro do painel */
 .leaflet-popup-detalhes .leaflet-popup-content-wrapper {
   pointer-events: auto;
