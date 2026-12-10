@@ -319,6 +319,20 @@ function valoresExibicao(
           pcDetalhe: `soma de ${partes.length} linhas do pedido: ${composicao}`,
         };
       }
+      if (
+        linha.qtdePcSaldoRestante != null &&
+        linha.qtdeAtendidaOutrasNfsPC != null &&
+        linha.qtdeAtendidaOutrasNfsPC > 0
+      ) {
+        const um = (linha.umPC ?? linha.umNF ?? '').trim();
+        return {
+          nf: nfConvertida?.nf ?? `${nfNum.format(linha.qtdeNF)} ${linha.umNF ?? ''}`.trim(),
+          nfDetalhe: nfConvertida?.nfDetalhe,
+          nfTitle: nfConvertida?.nfTitle,
+          pc: `${nfNum.format(linha.qtdePcSaldoRestante)} ${um}`.trim(),
+          pcDetalhe: `saldo do PC (${nfNum.format(linha.qtdePC)} − ${nfNum.format(linha.qtdeAtendidaOutrasNfsPC)} já atend.)`,
+        };
+      }
       return {
         nf: nfConvertida?.nf ?? `${nfNum.format(linha.qtdeNF)} ${linha.umNF ?? ''}`.trim(),
         nfDetalhe: nfConvertida?.nfDetalhe,

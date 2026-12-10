@@ -1830,6 +1830,10 @@ export type DoubleCheckInComparativoLinha = {
   umNF: string | null;
   qtdePC: number;
   umPC: string | null;
+  /** Quantidade já atendida em outras NFs vinculadas ao mesmo item do PC. */
+  qtdeAtendidaOutrasNfsPC?: number | null;
+  /** Saldo restante do item do PC para esta NF (`qtdePC - qtdeAtendidaOutrasNfsPC`). */
+  qtdePcSaldoRestante?: number | null;
   /** Soma das linhas do pedido quando a NF trouxe o item numa linha só. */
   qtdePcSoma?: number | null;
   partesQtdePc?: { idItemPedidoCompra: number; qtde: number }[] | null;
