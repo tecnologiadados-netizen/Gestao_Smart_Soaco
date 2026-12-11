@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@qualidade/components/ui/table";
-import { Pencil } from "lucide-react";
+import { FileSpreadsheet, Pencil } from "lucide-react";
 import { ConfirmacaoDialog } from "@qualidade/components/ui/confirmacao-dialog";
 import { CancelarRccDialog } from "@qualidade/components/registros/cancelar-rcc-dialog";
 import { RegistroAcoesMenu } from "@qualidade/components/registros/registro-acoes-menu";
@@ -31,6 +31,7 @@ import {
   type ModuloRegistroTipo,
 } from "@qualidade/lib/registros/constants";
 import { montarInputCloneRegistro } from "@qualidade/lib/registros/clonar-registro";
+import { downloadRegistrosXlsx } from "@qualidade/lib/registros/export-registros-xlsx";
 import { useRegistrosStore } from "@qualidade/lib/store/registros-store";
 import { useAvaliacaoFornecedorStore } from "@qualidade/lib/store/avaliacao-fornecedor-store";
 import { useConfigStore } from "@qualidade/lib/store/config-store";
@@ -129,6 +130,8 @@ export function RegistrosConsultaContent() {
     useState<Registro | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [erroCancelamento, setErroCancelamento] = useState("");
+  const [exportando, setExportando] = useState(false);
+  const [erroExportacao, setErroExportacao] = useState("");
   const [contagemAvaliacoes, setContagemAvaliacoes] = useState<number | null>(
     null
   );
@@ -372,6 +375,27 @@ export function RegistrosConsultaContent() {
   }
 
   const filtrados = grade.rowsExibidas;
+
+  async function exportarExcel() {
+    if (isAvaliacaoView || exportando || filtrados.length === 0) return;
+    setExportando(true);
+    setErroExportacao("");
+    try {
+      await downloadRegistrosXlsx({
+        tipo: tipoSelecionado,
+        registros: filtrados,
+        users,
+      });
+    } catch (err) {
+      setErroExportacao(
+        err instanceof Error
+          ? err.message
+          : "Falha ao exportar registros para Excel."
+      );
+    } finally {
+      setExportando(false);
+    }
+  }
   const contagemExibida = isAvaliacaoView
     ? (contagemAvaliacoes ?? avaliacoes.length)
     : filtrados.length;
@@ -395,12 +419,12 @@ export function RegistrosConsultaContent() {
         </Link>
       </div>
 
-      {erroExclusao || erroClone || erroCancelamento ? (
+      {erroExclusao || erroClone || erroCancelamento || erroExportacao ? (
         <p
           className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive"
           role="alert"
         >
-          {erroExclusao || erroClone || erroCancelamento}
+          {erroExclusao || erroClone || erroCancelamento || erroExportacao}
         </p>
       ) : null}
 
@@ -453,8 +477,8 @@ export function RegistrosConsultaContent() {
           />
         ) : (
           <>
-            {grade.temFiltrosOuOrdem ? (
-              <div className="flex justify-end border-b border-border px-3 py-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-3 py-2">
+              {grade.temFiltrosOuOrdem ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -463,8 +487,18 @@ export function RegistrosConsultaContent() {
                 >
                   Limpar filtros da grade
                 </Button>
-              </div>
-            ) : null}
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={filtrados.length === 0 || exportando}
+                onClick={() => void exportarExcel()}
+              >
+                <FileSpreadsheet className="mr-1.5 size-4" />
+                {exportando ? "Exportando..." : "Exportar Excel"}
+              </Button>
+            </div>
             <div ref={grade.tableScrollRef} className="overflow-x-auto">
               <Table bare>
                 <TableHeader>
