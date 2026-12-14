@@ -36,6 +36,7 @@ import {
 } from '../../api/recebimento';
 import { imprimirDocumentoApoioVolumes } from './documentoApoioVolumesPdf';
 import GestaoMesaHistorico from './GestaoMesaHistorico';
+import { BlocoInspecaoHistorico } from './HistoricoConferenciaResumoModal';
 
 const COLUNAS = [
   { id: 'documento', label: 'Documento', align: 'left' as const },
@@ -105,6 +106,11 @@ function podeAlterarAcaoMesa(status: RecebimentoStatusCodigo): boolean {
 
 function dataDocYmd(d: RecebimentoDocumentoGrade): string | null {
   return d.dataEntrada ?? d.dataEmissao ?? null;
+}
+
+function rotuloRnc(numero: string): string {
+  const texto = numero.trim();
+  return /^rnc\b/i.test(texto) ? texto : `RNC ${texto}`;
 }
 
 function cellText(d: RecebimentoDocumentoGrade, col: ColId): string {
@@ -219,7 +225,7 @@ function HistoricoVolta({
           </p>
           {volta.rncNumero ? (
             <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
-              RNC {volta.rncNumero} vinculada nesta conferência
+              {rotuloRnc(volta.rncNumero)} vinculada nesta conferência
               {volta.rncVinculadoPorLogin ? ` · ${volta.rncVinculadoPorLogin}` : ''}
             </p>
           ) : null}
@@ -278,6 +284,7 @@ function HistoricoVolta({
           </tbody>
         </table>
       </div>
+      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} />
     </section>
   );
 }
@@ -510,11 +517,14 @@ export default function GestaoMesaPage() {
   };
 
   const devolverAoConferente = async () => {
-    if (!modalDoc) return;
+    if (!modalDoc || conferenteId === '') {
+      setMesaAcaoErro('Selecione o conferente da nova conferência.');
+      return;
+    }
     setTratandoLinha(true);
     setMesaAcaoErro(null);
     try {
-      const r = await postRecebimentoMesaDevolverConferente(modalDoc.idDocumento);
+      const r = await postRecebimentoMesaDevolverConferente(modalDoc.idDocumento, conferenteId);
       aplicarDeliberacaoNaGrade(modalDoc.idDocumento, {
         status: r.status,
         statusLabel: r.statusLabel,
@@ -978,6 +988,14 @@ export default function GestaoMesaPage() {
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {badgeStatus(modalDoc.status, modalDoc.statusLabel)}
+                    {detalhe?.rncVinculo?.numero ? (
+                      <span className="inline-flex items-center rounded-md border border-amber-400 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900 dark:border-amber-500 dark:bg-amber-950/40 dark:text-amber-100">
+                        {rotuloRnc(detalhe.rncVinculo.numero)}
+                        {detalhe.rncVinculo.vinculadoPorLogin
+                          ? ` · ${detalhe.rncVinculo.vinculadoPorLogin}`
+                          : ''}
+                      </span>
+                    ) : null}
                     {(detalhe?.atribuidoEm ?? modalDoc.atribuidoEm) ? (
                       <span className="text-sm text-slate-600 dark:text-slate-300">
                         Enviado para conferência em{' '}
@@ -1366,16 +1384,48 @@ export default function GestaoMesaPage() {
                         Em tratamento do setor de compras
                       </p>
                       <p className="text-xs text-slate-500">
-                        A Qualidade já vinculou a RNC e levou o caso ao setor de compras. Quando for necessário, envie a conferência de novo ao conferente. Só os itens não conferidos reabrem.
-                        {detalhe?.rncVinculo?.numero
-                          ? ` RNC ${detalhe.rncVinculo.numero} vinculada${detalhe.rncVinculo.vinculadoPorLogin ? ` por ${detalhe.rncVinculo.vinculadoPorLogin}` : ''}.`
-                          : ''}
+                        A Qualidade já vinculou a RNC e levou o caso ao setor de compras. Escolha quem recebe a nova conferência. Só os itens não conferidos reabrem.
                       </p>
-                      <div className="flex justify-end">
+                      {detalhe?.rncVinculo?.numero ? (
+                        <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+                          {rotuloRnc(detalhe.rncVinculo.numero)} vinculada nesta conferência
+                          {detalhe.rncVinculo.vinculadoPorLogin
+                            ? ` por ${detalhe.rncVinculo.vinculadoPorLogin}`
+                            : ''}
+                          .
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div className="min-w-[12rem]">
+                          <label className={labelClass}>Buscar conferente</label>
+                          <input
+                            className={`${inputClass} w-full`}
+                            value={conferenteBusca}
+                            onChange={(e) => setConferenteBusca(e.target.value)}
+                            placeholder={PLACEHOLDER_BUSCA_TEXTO_LIVRE}
+                            disabled={tratandoLinha}
+                          />
+                        </div>
+                        <div className="min-w-[16rem] flex-1">
+                          <label className={labelClass}>Conferente da nova conferência</label>
+                          <select
+                            className={`${inputClass} w-full`}
+                            value={conferenteId === '' ? '' : String(conferenteId)}
+                            onChange={(e) => setConferenteId(e.target.value ? Number(e.target.value) : '')}
+                            disabled={tratandoLinha}
+                          >
+                            <option value="">Selecione…</option>
+                            {conferentesFiltrados.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {conferenteLabel(c.nome, c.login)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <button
                           type="button"
                           className={btnPrimary}
-                          disabled={tratandoLinha}
+                          disabled={tratandoLinha || conferenteId === ''}
                           onClick={() => void devolverAoConferente()}
                         >
                           {tratandoLinha ? 'Enviando…' : 'Enviar novamente ao conferente'}

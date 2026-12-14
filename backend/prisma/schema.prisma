@@ -536,6 +536,8 @@ model RecebimentoConferencia {
   rncMimeType           String?
   rncAnexadoEm          DateTime?
   rncAnexadoPorLogin    String?
+  /// Quando a quantidade de algum item não fechou e o e-mail da Qualidade já saiu nesta volta.
+  qualidadeAvisadaEm    DateTime?
   /// RNC do SGQ vinculada à volta atual. Ao reenviar, o número fica no ciclo arquivado.
   rncRegistroId         Int?
   rncNumero             String?
@@ -545,6 +547,8 @@ model RecebimentoConferencia {
   updatedAt             DateTime @updatedAt
   itens                 RecebimentoConferenciaItem[]
   ciclos                RecebimentoConferenciaCiclo[]
+  inspecoes             RecebimentoInspecaoResultado[]
+  avaliacoes            RecebimentoInspecaoAvaliacao[]
 
   @@index([status])
   @@index([conferenteUsuarioId])
@@ -593,6 +597,43 @@ model RecebimentoConferenciaCiclo {
 
   @@index([conferenciaId, arquivadoEm])
   @@map("recebimento_conferencia_ciclo")
+}
+
+/// Resposta da inspeção de recebimento, por item conferido e característica do produto.
+model RecebimentoInspecaoResultado {
+  id                    Int       @id @default(autoincrement())
+  conferenciaId         Int
+  idItemDocumento       Int
+  idProduto             Int
+  idCaracteristicaNomus Int
+  nomeCaracteristica    String
+  valorEncontrado       String?
+  conforme              Boolean?
+  respondidoPorLogin    String?
+  respondidoEm          DateTime?
+  conferencia           RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  @@unique([conferenciaId, idItemDocumento, idCaracteristicaNomus])
+  @@index([conferenciaId])
+  @@map("recebimento_inspecao_resultado")
+}
+
+/// Avaliação final escolhida pelo conferente. A sugestão é recalculada a cada leitura.
+model RecebimentoInspecaoAvaliacao {
+  id                 Int      @id @default(autoincrement())
+  conferenciaId      Int
+  idItemDocumento    Int
+  idProduto          Int
+  avaliacao          String
+  /// Texto livre. Opcional em qualquer resultado.
+  observacao         String?
+  escolhidaPorLogin  String?
+  escolhidaEm        DateTime @default(now())
+  conferencia        RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  @@unique([conferenciaId, idItemDocumento])
+  @@index([conferenciaId])
+  @@map("recebimento_inspecao_avaliacao")
 }
 
 /// Tipos de mensagem automática WhatsApp (Integração → SMS)

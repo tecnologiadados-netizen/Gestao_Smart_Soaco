@@ -29,7 +29,10 @@ function conferidoDe(valor: unknown): boolean {
 
 function itensDeJson(itensJson: string): ItemVoltaBruta[] {
   try {
-    const parsed = JSON.parse(itensJson) as unknown;
+    let parsed = JSON.parse(itensJson) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray((parsed as { itens?: unknown }).itens)) {
+      parsed = (parsed as { itens: unknown[] }).itens;
+    }
     if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => {
       const linha = item && typeof item === 'object' ? (item as { conferido?: unknown; tentativas?: unknown; idItemDocumento?: unknown }) : {};

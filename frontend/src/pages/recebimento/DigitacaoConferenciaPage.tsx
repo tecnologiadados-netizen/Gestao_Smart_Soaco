@@ -16,12 +16,15 @@ import {
   podeVerHistoricoDigitacaoConferencia,
 } from '../../utils/recebimentoPermissoes';
 import DigitacaoConferenciaHistorico from './DigitacaoConferenciaHistorico';
+import DigitacaoInspecaoPainel, { criterioInspecaoRespondido } from './DigitacaoInspecaoPainel';
 import { imprimirItensConferencia } from './imprimirItensConferencia';
 import {
   fetchRecebimentoDigitacaoDocumento,
   fetchRecebimentoDigitacaoPendencias,
   fetchRecebimentoQualidadeEmail,
+  postRecebimentoDigitacaoAvaliacao,
   postRecebimentoDigitacaoDevolver,
+  postRecebimentoDigitacaoInspecao,
   postRecebimentoDigitacaoItem,
   saveRecebimentoQualidadeEmail,
   type RecebimentoDigitacaoDetalhe,
@@ -142,6 +145,8 @@ export default function DigitacaoConferenciaPage() {
   const [idItem, setIdItem] = useState<number | ''>('');
   const [qtde, setQtde] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const [inspecaoSalvando, setInspecaoSalvando] = useState<string | null>(null);
+  const [inspecaoTelaAberta, setInspecaoTelaAberta] = useState(false);
   const [devolviendo, setDevolviendo] = useState(false);
   const [acaoOk, setAcaoOk] = useState<string | null>(null);
   const [feedbackRetorno, setFeedbackRetorno] = useState<'off' | 'loading' | 'ok' | 'erro'>('off');
@@ -210,6 +215,28 @@ export default function DigitacaoConferenciaPage() {
   const todosConferidos = produtos.length > 0 && produtos.every((p) => p.conferido);
   const todosEncerrados = produtos.length > 0 && pendentes.length === 0;
   const temDivergencia = produtos.some(itemEsgotado);
+  const inspecoesPorItem = new Map((detalhe?.inspecoes ?? []).map((item) => [item.idItem, item]));
+  const inspecaoPendente =
+    !detalhe?.inspecaoErro &&
+    produtos.some((produto) => {
+      if (!produto.conferido) return false;
+      const item = inspecoesPorItem.get(produto.idItem);
+      const criterios = item?.criterios ?? [];
+      if (criterios.some((criterio) => !criterioInspecaoRespondido(criterio))) return true;
+      return criterios.length > 0 && !item?.avaliacao?.escolhida;
+    });
+  const conferidosChave = produtos
+    .filter((produto) => produto.conferido)
+    .map((produto) => produto.idItem)
+    .join(',');
+
+  useEffect(() => {
+    if (!modalDoc || modalDoc.status !== 'EM_CONFERENCIA' || conferidosChave === '') {
+      setInspecaoTelaAberta(false);
+      return;
+    }
+    setInspecaoTelaAberta(true);
+  }, [modalDoc?.idDocumento, modalDoc?.status, conferidosChave]);
 
   const selecionarProximoPendente = (lista: RecebimentoProdutoConferente[]) => {
     const next = lista.find(itemPendente);
@@ -329,12 +356,24 @@ export default function DigitacaoConferenciaPage() {
       });
       atualizarProduto(modalDoc.idDocumento, r.produto);
       setQtde('');
+      let inspecoesAtuais = detalhe?.inspecoes;
+      if (r.acertou && !r.retornouMesa && !r.contatarQualidade) {
+        try {
+          const data = await fetchRecebimentoDigitacaoDocumento(modalDoc.idDocumento);
+          inspecoesAtuais = data.inspecoes;
+          detalheCacheRef.current.set(modalDoc.idDocumento, data);
+          setDetalhe(data);
+        } catch {
+          /* a contagem local já foi atualizada */
+        }
+      }
+      const restantes = (detalhe?.produtos ?? []).map((p) =>
+        p.idItem === r.produto.idItem ? r.produto : p
+      );
       if (r.contatarQualidade) {
-        setModalDoc((prev) =>
-          prev ? { ...prev, status: r.status, statusLabel: r.statusLabel } : prev
-        );
         setAvisoQualidade(r.emailAviso ?? null);
         setModalQualidade(true);
+        selecionarProximoPendente(restantes);
         return;
       }
       if (r.retornouMesa) {
@@ -348,16 +387,18 @@ export default function DigitacaoConferenciaPage() {
         return;
       }
       setFeedbackRetorno('off');
-      const restantes = (detalhe?.produtos ?? []).map((p) =>
-        p.idItem === r.produto.idItem ? r.produto : p
-      );
       if (r.esgotado) {
         mostrarErroCentro(
           '3 tentativas esgotadas neste item. Ele fica marcado. Continue nos demais.'
         );
         selecionarProximoPendente(restantes);
       } else if (r.acertou) {
-        setAcaoOk('Quantidade conferida.');
+        const plano = (inspecoesAtuais ?? []).find((item) => item.idItem === r.produto.idItem);
+        setAcaoOk(
+          plano && plano.criterios.length > 0
+            ? 'Quantidade conferida. Siga para a inspeção deste material.'
+            : 'Quantidade conferida. A inspeção deste produto aparece abaixo.'
+        );
         selecionarProximoPendente(restantes);
         qtdeRef.current?.focus();
       } else {
@@ -375,8 +416,86 @@ export default function DigitacaoConferenciaPage() {
     }
   };
 
+  const responderInspecao = async (
+    idItemDocumento: number,
+    idCaracteristica: number,
+    valor: string | null,
+    conforme: boolean | null
+  ) => {
+    if (!modalDoc) return;
+    const chave = `${idItemDocumento}:${idCaracteristica}`;
+    setInspecaoSalvando(chave);
+    try {
+      const criterio = await postRecebimentoDigitacaoInspecao({
+        idDocumento: modalDoc.idDocumento,
+        idItem: idItemDocumento,
+        idCaracteristica,
+        valorEncontrado: valor,
+        conforme,
+      });
+      setDetalhe((atual) => {
+        if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
+        const next = {
+          ...atual,
+          inspecoes: (atual.inspecoes ?? []).map((item) =>
+            item.idItem !== idItemDocumento
+              ? item
+              : {
+                  ...item,
+                  criterios: item.criterios.map((ponto) =>
+                    ponto.idCaracteristica === idCaracteristica ? criterio : ponto
+                  ),
+                }
+          ),
+        };
+        detalheCacheRef.current.set(modalDoc.idDocumento, next);
+        return next;
+      });
+    } finally {
+      setInspecaoSalvando(null);
+    }
+  };
+
+  const escolherAvaliacao = async (
+    idItemDocumento: number,
+    avaliacao: 'aprovado' | 'ressalva' | 'reprovado',
+    observacao: string
+  ) => {
+    if (!modalDoc) return;
+    setInspecaoSalvando(`avaliacao:${idItemDocumento}`);
+    try {
+      const resultado = await postRecebimentoDigitacaoAvaliacao({
+        idDocumento: modalDoc.idDocumento,
+        idItem: idItemDocumento,
+        avaliacao,
+        observacao,
+      });
+      setDetalhe((atual) => {
+        if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
+        const next = {
+          ...atual,
+          inspecoes: (atual.inspecoes ?? []).map((item) =>
+            item.idItem === idItemDocumento ? { ...item, avaliacao: resultado } : item
+          ),
+        };
+        detalheCacheRef.current.set(modalDoc.idDocumento, next);
+        return next;
+      });
+    } catch (e) {
+      mostrarErroCentro(e instanceof Error ? e.message : 'Não foi possível gravar a avaliação final.');
+    } finally {
+      setInspecaoSalvando(null);
+    }
+  };
+
+  const semPlanoInspecao =
+    produtos.some((produto) => produto.conferido) &&
+    produtos
+      .filter((produto) => produto.conferido)
+      .every((produto) => (inspecoesPorItem.get(produto.idItem)?.criterios.length ?? 0) === 0);
+
   const devolver = async () => {
-    if (!modalDoc || !itensCarregados || !todosEncerrados) return;
+    if (!modalDoc || !itensCarregados || !todosEncerrados || inspecaoPendente) return;
     setDevolviendo(true);
     setFeedbackRetorno('loading');
     try {
@@ -399,6 +518,12 @@ export default function DigitacaoConferenciaPage() {
     } finally {
       setDevolviendo(false);
     }
+  };
+
+  const fecharInspecao = () => {
+    setInspecaoTelaAberta(false);
+    if (!semPlanoInspecao || !todosConferidos || temDivergencia || detalhe?.inspecaoErro) return;
+    void devolver();
   };
 
   if (!podeAbrirTelaDigitacaoConferencia(hasPermission)) return <Navigate to="/sem-acesso" replace />;
@@ -467,7 +592,7 @@ export default function DigitacaoConferenciaPage() {
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {aba === 'historico'
               ? 'Conferências já enviadas à Mesa, com o conferente, as voltas e a contagem de cada item.'
-              : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. O documento volta à Mesa quando todos os itens tiverem sido conferidos.'}
+              : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. Depois da quantidade, a inspeção do produto aparece nesta mesma tela. A devolução à Mesa é o passo seguinte.'}
           </p>
         </div>
         {aba === 'pendencias' && (
@@ -653,7 +778,8 @@ export default function DigitacaoConferenciaPage() {
                   veio, digite 0: as 3 chances valem igual e, se não bater com a nota, o sistema marca a
                   divergência. A quantidade da NF não aparece nesta tela. Na terceira divergência o item fica
                   marcado e a conferência continua nos demais. Quando todos os itens encerram e algum ficou
-                  divergente, a tela pede para contatar a Qualidade e envia o e-mail configurado.
+                  divergente, a tela pede para contatar a Qualidade e envia o e-mail configurado. Depois da
+                  quantidade, o item conferido mostra a inspeção cadastrada naquele produto.
                 </p>
                 <table className="min-w-full text-sm">
                   <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900">
@@ -709,6 +835,13 @@ export default function DigitacaoConferenciaPage() {
                     )}
                   </tbody>
                 </table>
+                {modalDoc.status === 'EM_CONFERENCIA' && conferidosChave !== '' ? (
+                  <div className="mt-4">
+                    <button type="button" className={btnPrimary} onClick={() => setInspecaoTelaAberta(true)}>
+                      Inspeção de recebimento
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               <div
@@ -801,6 +934,7 @@ export default function DigitacaoConferenciaPage() {
                       salvando ||
                       devolviendo ||
                       !todosEncerrados ||
+                      inspecaoPendente ||
                       modalDoc.status !== 'EM_CONFERENCIA'
                     }
                     onClick={() => void devolver()}
@@ -808,15 +942,31 @@ export default function DigitacaoConferenciaPage() {
                     Devolver à Mesa
                   </button>
                 </form>
-                {todosConferidos && (
+                {todosConferidos && !inspecaoPendente && (
                   <p className="text-sm text-emerald-700 dark:text-emerald-300">
                     Todos os itens conferidos. Devolva à Mesa para ela alterar a movimentação no Nomus.
                   </p>
                 )}
-                {todosEncerrados && temDivergencia && modalDoc.status === 'EM_CONFERENCIA' && (
+                {todosConferidos && inspecaoPendente && (
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
+                    Quantidade conferida. Conclua a inspeção do material para devolver à Mesa.
+                  </p>
+                )}
+                {temDivergencia && modalDoc.status === 'EM_CONFERENCIA' && (
                   <p className="text-sm text-rose-700 dark:text-rose-300">
-                    Há itens com 3 tentativas esgotadas. Ao devolver, a tela pede para contatar a Qualidade. Os
-                    conferidos permanecem concluídos.
+                    Há itens que não fecharam. Eles ficam parados neste documento. O e-mail da Qualidade já foi
+                    enviado. Mesmo assim, chame a Qualidade. Os itens que fecharam seguem na inspeção.
+                  </p>
+                )}
+                {todosEncerrados && temDivergencia && inspecaoPendente && modalDoc.status === 'EM_CONFERENCIA' && (
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
+                    Conclua a inspeção dos itens que fecharam antes de devolver.
+                  </p>
+                )}
+                {todosEncerrados && temDivergencia && !inspecaoPendente && modalDoc.status === 'EM_CONFERENCIA' && (
+                  <p className="text-sm text-rose-700 dark:text-rose-300">
+                    Ao devolver, a Qualidade vincula a RNC e leva o caso ao Compras. Os itens conferidos permanecem
+                    concluídos.
                   </p>
                 )}
                 {acaoOk && (
@@ -829,6 +979,29 @@ export default function DigitacaoConferenciaPage() {
           </div>,
           document.body
         )}
+
+      {modalDoc?.status === 'EM_CONFERENCIA' ? (
+        <DigitacaoInspecaoPainel
+          aberta={inspecaoTelaAberta}
+          onFechar={fecharInspecao}
+          produtos={produtos}
+          documento={{
+            numeroDocumentoFiscal: modalDoc?.numeroDocumentoFiscal ?? null,
+            numeroNfe: modalDoc?.numeroNfe ?? null,
+            nomeParceiro: modalDoc?.nomeParceiro ?? null,
+          }}
+          inspecoes={detalhe?.inspecoes ?? []}
+          erro={detalhe?.inspecaoErro ?? null}
+          salvandoChave={inspecaoSalvando}
+          rotuloFechar={semPlanoInspecao && todosConferidos && !temDivergencia ? 'Entendi' : undefined}
+          onResponder={responderInspecao}
+          onEscolherAvaliacao={escolherAvaliacao}
+          onConcluir={() => {
+            setInspecaoTelaAberta(false);
+            void devolver();
+          }}
+        />
+      ) : null}
 
       {feedbackRetorno !== 'off' &&
         typeof document !== 'undefined' &&
@@ -878,6 +1051,13 @@ export default function DigitacaoConferenciaPage() {
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
                 O e-mail já foi enviado. Mesmo assim, entre em contato com a Qualidade para ela tratar o caso.
               </p>
+              {modalDoc?.status === 'EM_CONFERENCIA' ? (
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                  Os itens que fecharam seguem para a inspeção. Os que não fecharam ficam parados neste documento.
+                  Quando a inspeção dos que fecharam terminar, devolva o documento para a Qualidade vincular a RNC e
+                  levar o caso ao Compras.
+                </p>
+              ) : null}
               {avisoQualidade ? (
                 <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{avisoQualidade}</p>
               ) : null}

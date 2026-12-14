@@ -12,9 +12,11 @@ import {
   queryDevolucaoCompraPorNfeNomus,
   queryDocumentosPreEntradaNomus,
   queryItensDocumentoPreEntradaNomus,
+  queryPedidosCompraDoDocumento,
   movimentacaoDeixouPreEntrada,
   RECEBIMENTO_STATUS,
   RECEBIMENTO_STATUS_LABEL,
+  type RecebimentoPedidoCompraItem,
   type RecebimentoStatus,
 } from '../data/recebimentoNomusRepository.js';
 import {
@@ -62,6 +64,13 @@ import {
   setDestinatariosQualidadeConferencia,
 } from '../services/recebimentoQualidadeEmail.js';
 import { saveRecebimentoRnc, resolveRecebimentoRncAbsPath } from '../utils/recebimentoRncUpload.js';
+import {
+  montarInspecaoDoDocumento,
+  salvarAvaliacaoFinal,
+  salvarRespostaInspecao,
+  textoInspecaoPendente,
+} from '../data/recebimentoInspecaoRepository.js';
+import { avaliacaoFinalValida } from '../data/recebimentoInspecaoPlano.js';
 
 function notificarDocumentoEnviadoConferencia(numeroDocumento: string | null, idDocumento: number): void {
   const documento = numeroDocumento?.trim() || String(idDocumento);
@@ -284,6 +293,13 @@ type ItemNomusHistorico = {
   qtde: number;
 };
 
+type HistoricoInspecaoDto = {
+  idItem: number;
+  criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
+  avaliacao: string | null;
+  observacao: string | null;
+};
+
 type HistoricoVoltaDto = {
   status: RecebimentoStatus;
   statusLabel: string;
@@ -301,9 +317,47 @@ type HistoricoVoltaDto = {
     tentativas: number;
     conferido: boolean;
   }>;
+  inspecoes: HistoricoInspecaoDto[];
   rncNumero: string | null;
   rncVinculadoPorLogin: string | null;
 };
+
+async function inspecoesVivasDaConferencia(conferenciaId: number): Promise<HistoricoInspecaoDto[]> {
+  const [resultados, avaliacoes] = await Promise.all([
+    prisma.recebimentoInspecaoResultado.findMany({
+      where: { conferenciaId },
+      orderBy: { id: 'asc' },
+    }),
+    prisma.recebimentoInspecaoAvaliacao.findMany({ where: { conferenciaId } }),
+  ]);
+  const porItem = new Map<number, HistoricoInspecaoDto>();
+  for (const resultado of resultados) {
+    const item = porItem.get(resultado.idItemDocumento) ?? {
+      idItem: resultado.idItemDocumento,
+      criterios: [],
+      avaliacao: null,
+      observacao: null,
+    };
+    item.criterios.push({
+      nome: resultado.nomeCaracteristica,
+      valorEncontrado: resultado.valorEncontrado,
+      conforme: resultado.conforme,
+    });
+    porItem.set(resultado.idItemDocumento, item);
+  }
+  for (const avaliacao of avaliacoes) {
+    const item = porItem.get(avaliacao.idItemDocumento) ?? {
+      idItem: avaliacao.idItemDocumento,
+      criterios: [],
+      avaliacao: null,
+      observacao: null,
+    };
+    item.avaliacao = avaliacao.avaliacao;
+    item.observacao = avaliacao.observacao;
+    porItem.set(avaliacao.idItemDocumento, item);
+  }
+  return [...porItem.values()];
+}
 
 async function montarHistoricosConferencia(
   local: RecebimentoConferenciaLocal,
@@ -340,12 +394,16 @@ async function montarHistoricosConferencia(
       conferenteNome: ciclo.conferenteNome,
       conferenteLogin: ciclo.conferenteLogin,
       itens: montarItensHistorico(ciclo.itens),
+      inspecoes: ciclo.inspecoes,
       rncNumero: ciclo.rncNumero,
       rncVinculadoPorLogin: ciclo.rncVinculadoPorLogin,
     };
   });
   if (local.finalizadoEm != null) {
-    const linhasAtuais = await listarItensContagem(local.id);
+    const [linhasAtuais, inspecoes] = await Promise.all([
+      listarItensContagem(local.id),
+      inspecoesVivasDaConferencia(local.id),
+    ]);
     const statusAtual =
       local.status === RECEBIMENTO_STATUS.CANCELADO ||
       local.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE ||
@@ -360,6 +418,7 @@ async function montarHistoricosConferencia(
       conferenteNome: local.conferenteNome,
       conferenteLogin: local.conferenteLogin,
       itens: montarItensHistorico(linhasAtuais),
+      inspecoes,
       rncNumero: local.rncNumero,
       rncVinculadoPorLogin: local.rncVinculadoPorLogin,
     });
@@ -373,6 +432,7 @@ async function montarHistoricosConferencia(
       conferenteNome: local.conferenteNome,
       conferenteLogin: local.conferenteLogin,
       itens: montarItensHistorico(linhasAtuais),
+      inspecoes: [],
       rncNumero: null,
       rncVinculadoPorLogin: null,
     });
@@ -765,6 +825,8 @@ type ProdutoConferenteDto = {
   conferido: boolean;
   esgotado: boolean;
   qtdeInformada: number | null;
+  /** Pedido e quantidade pedida. Só depois da contagem, para não antecipar a quantidade da nota. */
+  pedidosCompra: RecebimentoPedidoCompraItem[];
 };
 
 function produtoParaConferente(
@@ -776,7 +838,8 @@ function produtoParaConferente(
     descricaoProduto: string | null;
     unidadeMedida: string | null;
   },
-  local: RecebimentoContagemLinha | undefined
+  local: RecebimentoContagemLinha | undefined,
+  pedidosCompra: RecebimentoPedidoCompraItem[] = []
 ): ProdutoConferenteDto {
   const conferido = local?.conferido === true;
   const tentativasUsadas = local?.tentativas ?? 0;
@@ -793,6 +856,7 @@ function produtoParaConferente(
     conferido,
     esgotado,
     qtdeInformada: local && (conferido || esgotado) ? local.qtdeInformada : null,
+    pedidosCompra: conferido ? pedidosCompra : [],
   };
 }
 
@@ -825,14 +889,29 @@ function statusAoDevolverConferencia(
 async function avisarQualidadeDaDivergencia(
   idDocumento: number,
   numeroDocumento: string | null
-): Promise<string | null> {
+): Promise<{ aviso: string | null; enviado: boolean }> {
   const { documentos } = await queryCabecalhosDocumentosNomus([idDocumento]);
   const cab = documentos[0];
-  const email = await enviarEmailDivergenciaQualidade({
+  return enviarEmailDivergenciaQualidade({
     numeroDocumento: cab?.numeroDocumentoFiscal?.trim() || numeroDocumento?.trim() || String(idDocumento),
     fornecedorNome: cab?.nomeParceiro?.trim() || 'Fornecedor não identificado',
     idDocumento,
   });
+}
+
+/** Um e-mail por volta. Nova contagem zera a marca ao enviar de novo ao conferente. */
+async function avisarQualidadeUmaVez(
+  local: { id: number; numeroDocumento: string | null; qualidadeAvisadaEm: Date | null },
+  idDocumento: number
+): Promise<string | null> {
+  if (local.qualidadeAvisadaEm) return null;
+  const email = await avisarQualidadeDaDivergencia(idDocumento, local.numeroDocumento);
+  if (email.enviado) {
+    await prisma.recebimentoConferencia.update({
+      where: { id: local.id },
+      data: { qualidadeAvisadaEm: new Date() },
+    });
+  }
   return email.aviso;
 }
 
@@ -894,15 +973,21 @@ export async function getRecebimentoDigitacaoDocumento(req: Request, res: Respon
     return;
   }
 
-  const [{ documentos: cabecalhos, erro: erroCab }, { itens, erro: erroItens }, linhas] = await Promise.all([
-    queryCabecalhosDocumentosNomus([idDocumento]),
-    queryItensDocumentoPreEntradaNomus(idDocumento),
-    listarItensContagem(local.id),
-  ]);
+  const [{ documentos: cabecalhos, erro: erroCab }, { itens, erro: erroItens }, linhas, pedidos] =
+    await Promise.all([
+      queryCabecalhosDocumentosNomus([idDocumento]),
+      queryItensDocumentoPreEntradaNomus(idDocumento),
+      listarItensContagem(local.id),
+      queryPedidosCompraDoDocumento(idDocumento),
+    ]);
   const cab = cabecalhos[0] ?? null;
   const erro = erroCab || erroItens;
   const porItem = new Map(
     linhas.filter((l) => l.idItemDocumento != null).map((l) => [l.idItemDocumento as number, l])
+  );
+  const inspecao = await montarInspecaoDoDocumento(
+    local.id,
+    itens.map((it) => ({ idItem: it.idItem, idProduto: it.idProduto }))
   );
 
   res.json({
@@ -916,7 +1001,11 @@ export async function getRecebimentoDigitacaoDocumento(req: Request, res: Respon
     status: local.status,
     statusLabel: RECEBIMENTO_STATUS_LABEL[local.status] ?? local.status,
     atribuidoEm: local.atribuidoEm,
-    produtos: itens.map((it) => produtoParaConferente(it, porItem.get(it.idItem))),
+    produtos: itens.map((it) =>
+      produtoParaConferente(it, porItem.get(it.idItem), pedidos.porItem.get(it.idItem) ?? [])
+    ),
+    inspecoes: inspecao.inspecoes,
+    inspecaoErro: inspecao.erro,
     erro: erro || undefined,
   });
 }
@@ -984,32 +1073,27 @@ export async function postRecebimentoDigitacaoItem(req: Request, res: Response):
     return;
   }
 
-  const linhasApos = await listarItensContagem(local.id);
-  const { todosEncerrados } = situacaoItensConferencia(itens, linhasApos);
-  let status = local.status;
-  let retornouMesa = false;
-  let emailAviso: string | null = null;
-  if (todosEncerrados) {
-    const statusRetorno = statusAoDevolverConferencia(itens, linhasApos);
-    const atualizado = await devolverConferenciaParaMesa(local.id, statusRetorno);
-    status = atualizado.status;
-    retornouMesa = true;
-    if (status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) {
-      emailAviso = await avisarQualidadeDaDivergencia(idDocumento, local.numeroDocumento);
-    }
-  }
+  const status = local.status;
+  const retornouMesa = false;
+  const emailAviso = tentativa.esgotado ? await avisarQualidadeUmaVez(local, idDocumento) : null;
+  const contatarQualidade = tentativa.esgotado;
 
-  const produto = produtoParaConferente(itemNomus, {
-    id: 0,
-    codigoInformado: itemNomus.codigoProduto ?? String(itemNomus.idProduto),
-    qtdeInformada: qtde,
-    idItemDocumento: itemNomus.idItem,
-    idProduto: itemNomus.idProduto,
-    descricaoProduto: itemNomus.descricaoProduto,
-    unidadeMedida: itemNomus.unidadeMedida,
-    tentativas: tentativa.tentativas,
-    conferido: tentativa.conferido,
-  });
+  const pedidos = tentativa.conferido ? await queryPedidosCompraDoDocumento(idDocumento) : null;
+  const produto = produtoParaConferente(
+    itemNomus,
+    {
+      id: 0,
+      codigoInformado: itemNomus.codigoProduto ?? String(itemNomus.idProduto),
+      qtdeInformada: qtde,
+      idItemDocumento: itemNomus.idItem,
+      idProduto: itemNomus.idProduto,
+      descricaoProduto: itemNomus.descricaoProduto,
+      unidadeMedida: itemNomus.unidadeMedida,
+      tentativas: tentativa.tentativas,
+      conferido: tentativa.conferido,
+    },
+    pedidos?.porItem.get(itemNomus.idItem) ?? []
+  );
 
   res.json({
     ok: true,
@@ -1021,7 +1105,7 @@ export async function postRecebimentoDigitacaoItem(req: Request, res: Response):
     retornouMesa,
     status,
     statusLabel: RECEBIMENTO_STATUS_LABEL[status] ?? status,
-    contatarQualidade: status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+    contatarQualidade,
     emailAviso,
     produto,
   });
@@ -1065,6 +1149,18 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
     res.status(400).json({ error: 'Confera todos os itens antes de devolver à Mesa.' });
     return;
   }
+  const inspecaoPendente = await textoInspecaoPendente(
+    local.id,
+    itens.map((it) => ({
+      idItem: it.idItem,
+      idProduto: it.idProduto,
+      conferido: linhas.some((l) => l.idItemDocumento === it.idItem && l.conferido),
+    }))
+  );
+  if (inspecaoPendente) {
+    res.status(400).json({ error: inspecaoPendente });
+    return;
+  }
 
   const atualizado = await devolverConferenciaParaMesa(
     local.id,
@@ -1072,7 +1168,7 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
   );
   const emailAviso =
     atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE
-      ? await avisarQualidadeDaDivergencia(idDocumento, local.numeroDocumento)
+      ? await avisarQualidadeUmaVez(local, idDocumento)
       : null;
   res.json({
     ok: true,
@@ -1081,6 +1177,127 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
     contatarQualidade: atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
     emailAviso,
   });
+}
+
+/**
+ * POST /api/recebimento/digitacao/documentos/:id/inspecao
+ * body: { idItem, idCaracteristica, valorEncontrado?, conforme? }
+ */
+export async function postRecebimentoDigitacaoInspecao(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const idItem = Math.trunc(Number(req.body?.idItem));
+  const idCaracteristica = Math.trunc(Number(req.body?.idCaracteristica));
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
+    res.status(400).json({ error: 'idDocumento inválido.' });
+    return;
+  }
+  if (!Number.isFinite(idItem) || idItem <= 0 || !Number.isFinite(idCaracteristica) || idCaracteristica <= 0) {
+    res.status(400).json({ error: 'Selecione o ponto da inspeção.' });
+    return;
+  }
+
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!conferenciaDoConferente(local, usuario.id)) {
+    res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
+    return;
+  }
+
+  const linhas = await listarItensContagem(local.id);
+  const linha = linhas.find((item) => item.idItemDocumento === idItem);
+  if (!linha?.conferido || linha.idProduto == null) {
+    res.status(400).json({ error: 'A inspeção abre depois que a quantidade deste item confere.' });
+    return;
+  }
+
+  const valor =
+    req.body?.valorEncontrado == null ? null : String(req.body.valorEncontrado);
+  const conforme = req.body?.conforme === true ? true : req.body?.conforme === false ? false : null;
+
+  try {
+    const criterio = await salvarRespostaInspecao({
+      conferenciaId: local.id,
+      idItem,
+      idProduto: linha.idProduto,
+      idCaracteristica,
+      valor,
+      conforme,
+      login: usuario.login,
+    });
+    res.json({ ok: true, idItem, criterio });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const indisponivel = /NOMUS|conectar ao Nomus|ECONN|ETIMEDOUT/i.test(msg);
+    res.status(indisponivel ? 503 : 400).json({ error: indisponivel ? 'Não foi possível ler a inspeção do produto no Nomus.' : msg });
+  }
+}
+
+/**
+ * POST /api/recebimento/digitacao/documentos/:id/inspecao/avaliacao
+ * body: { idItem, avaliacao: 'aprovado' | 'ressalva' | 'reprovado', observacao?: string }
+ */
+export async function postRecebimentoDigitacaoAvaliacao(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const idItem = Math.trunc(Number(req.body?.idItem));
+  const avaliacao = typeof req.body?.avaliacao === 'string' ? req.body.avaliacao : '';
+  const observacaoBruta = typeof req.body?.observacao === 'string' ? req.body.observacao.trim() : '';
+  if (observacaoBruta.length > 1000) {
+    res.status(400).json({ error: 'A observação pode ter no máximo 1000 caracteres.' });
+    return;
+  }
+  const observacao = observacaoBruta || null;
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
+    res.status(400).json({ error: 'idDocumento inválido.' });
+    return;
+  }
+  if (!Number.isFinite(idItem) || idItem <= 0 || !avaliacaoFinalValida(avaliacao)) {
+    res.status(400).json({ error: 'Escolha a avaliação final.' });
+    return;
+  }
+
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!conferenciaDoConferente(local, usuario.id)) {
+    res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
+    return;
+  }
+  if (local.status !== 'EM_CONFERENCIA') {
+    res.status(400).json({ error: 'A avaliação final só vale enquanto a conferência está com o conferente.' });
+    return;
+  }
+
+  const linhas = await listarItensContagem(local.id);
+  const linha = linhas.find((item) => item.idItemDocumento === idItem);
+  if (!linha?.conferido || linha.idProduto == null) {
+    res.status(400).json({ error: 'A inspeção abre depois que a quantidade deste item confere.' });
+    return;
+  }
+
+  try {
+    const resultado = await salvarAvaliacaoFinal({
+      conferenciaId: local.id,
+      idItem,
+      idProduto: linha.idProduto,
+      avaliacao,
+      observacao,
+      login: usuario.login,
+    });
+    res.json({ ok: true, idItem, avaliacao: resultado });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const indisponivel = /NOMUS|conectar ao Nomus|ECONN|ETIMEDOUT/i.test(msg);
+    res.status(indisponivel ? 503 : 400).json({
+      error: indisponivel ? 'Não foi possível ler a inspeção do produto no Nomus.' : msg,
+    });
+  }
 }
 
 /**
@@ -1535,7 +1752,8 @@ export async function getRecebimentoMesaRncArquivo(req: Request, res: Response):
 
 /**
  * POST /api/recebimento/mesa/documentos/:id/devolver-conferente
- * Compras devolve o caso ao mesmo conferente, só com os itens divergentes reabertos.
+ * body: { conferenteUsuarioId: number }
+ * A Mesa escolhe quem recebe a nova conferência. Só os itens divergentes reabrem.
  */
 export async function postRecebimentoMesaDevolverConferente(req: Request, res: Response): Promise<void> {
   if (await recusarVisaoSomenteQualidade(req, res)) return;
@@ -1545,21 +1763,29 @@ export async function postRecebimentoMesaDevolverConferente(req: Request, res: R
     return;
   }
   const idDocumento = Math.trunc(Number(req.params.id));
+  const conferenteUsuarioId = Math.trunc(Number(req.body?.conferenteUsuarioId));
+  if (!Number.isFinite(conferenteUsuarioId) || conferenteUsuarioId <= 0) {
+    res.status(400).json({ error: 'Selecione o conferente da nova conferência.' });
+    return;
+  }
   const local = await obterConferenciaPorDocumento(idDocumento);
   if (!local || local.status !== RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS) {
     res.status(409).json({ error: 'Este documento ainda não está com o setor de compras.' });
     return;
   }
-  if (!local.conferenteUsuarioId) {
-    res.status(400).json({ error: 'O documento não tem conferente para receber a nova conferência.' });
-    return;
-  }
   const conferente = await prisma.usuario.findUnique({
-    where: { id: local.conferenteUsuarioId },
+    where: { id: conferenteUsuarioId },
     select: { id: true, login: true, nome: true, ativo: true },
   });
   if (!conferente || conferente.ativo === false) {
-    res.status(400).json({ error: 'O conferente desta nota não está mais ativo.' });
+    res.status(400).json({ error: 'Conferente inválido ou inativo.' });
+    return;
+  }
+  const permitidos = await listarConferentesRecebimento();
+  if (!permitidos.some((c) => c.id === conferente.id)) {
+    res.status(400).json({
+      error: 'Este usuário não está classificado como conferente. Marque "Usuário conferente" no grupo dele.',
+    });
     return;
   }
   const atualizado = await deliberarConferente({

@@ -41,10 +41,31 @@ export function chavePendenciaComparativo(
   return chaveItemCampo(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo);
 }
 
-export function contarPendentesComparativoLogica(
+export type CampoPendenciaComparativo = 'valor_unitario' | 'qtde' | 'ipi' | 'condicao_pagamento';
+
+export type PendenciaComparativoAberta = {
+  campo: CampoPendenciaComparativo;
+  idItemDocumentoEstoque: number;
+  idItemPedidoCompra: number;
+};
+
+const CAMPOS_PENDENCIA: Array<{
+  campo: CampoPendenciaComparativo;
+  flag: keyof Pick<
+    LinhaPendenciaComparativo,
+    'divergValorUnitario' | 'divergQtde' | 'divergIpi' | 'divergCondicaoPagamento'
+  >;
+}> = [
+  { campo: 'valor_unitario', flag: 'divergValorUnitario' },
+  { campo: 'qtde', flag: 'divergQtde' },
+  { campo: 'ipi', flag: 'divergIpi' },
+  { campo: 'condicao_pagamento', flag: 'divergCondicaoPagamento' },
+];
+
+export function listarPendenciasComparativo(
   linhas: LinhaPendenciaComparativo[],
   decisoes: DecisaoPendenciaComparativo[]
-): number {
+): PendenciaComparativoAberta[] {
   const linhaPorItem = new Map<string, LinhaPendenciaComparativo>();
   for (const l of linhas) {
     linhaPorItem.set(`${l.idItemDocumentoEstoque}:${l.idItemPedidoCompra}`, l);
@@ -60,26 +81,29 @@ export function contarPendentesComparativoLogica(
     }
   }
 
-  const pendentes = new Set<string>();
+  const vistas = new Set<string>();
+  const abertas: PendenciaComparativoAberta[] = [];
   for (const linha of linhas) {
-    if (linha.divergValorUnitario) {
-      const k = chavePendenciaComparativo(linha, 'valor_unitario');
-      if (!resolvidas.has(k)) pendentes.add(k);
-    }
-    if (linha.divergQtde) {
-      const k = chavePendenciaComparativo(linha, 'qtde');
-      if (!resolvidas.has(k)) pendentes.add(k);
-    }
-    if (linha.divergIpi) {
-      const k = chavePendenciaComparativo(linha, 'ipi');
-      if (!resolvidas.has(k)) pendentes.add(k);
-    }
-    if (linha.divergCondicaoPagamento) {
-      const k = chavePendenciaComparativo(linha, 'condicao_pagamento');
-      if (!resolvidas.has(k)) pendentes.add(k);
+    for (const { campo, flag } of CAMPOS_PENDENCIA) {
+      if (!linha[flag]) continue;
+      const k = chavePendenciaComparativo(linha, campo);
+      if (resolvidas.has(k) || vistas.has(k)) continue;
+      vistas.add(k);
+      abertas.push({
+        campo,
+        idItemDocumentoEstoque: linha.idItemDocumentoEstoque,
+        idItemPedidoCompra: linha.idItemPedidoCompra,
+      });
     }
   }
-  return pendentes.size;
+  return abertas;
+}
+
+export function contarPendentesComparativoLogica(
+  linhas: LinhaPendenciaComparativo[],
+  decisoes: DecisaoPendenciaComparativo[]
+): number {
+  return listarPendenciasComparativo(linhas, decisoes).length;
 }
 
 /**

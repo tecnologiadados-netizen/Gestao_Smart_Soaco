@@ -16,6 +16,8 @@ import {
   getRecebimentoMesaHistoricoDocumento,
   getRecebimentoMesaItens,
   postRecebimentoDigitacaoDevolver,
+  postRecebimentoDigitacaoAvaliacao,
+  postRecebimentoDigitacaoInspecao,
   postRecebimentoDigitacaoItem,
   postRecebimentoMesaAcao,
   postRecebimentoMesaCancelar,
@@ -152,6 +154,18 @@ router.post(
   validateCsrf,
   verConferente,
   async503(postRecebimentoDigitacaoDevolver)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoInspecao)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao/avaliacao',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoAvaliacao)
 );
 router.get('/digitacao/historico', verHistorico, async503(getRecebimentoDigitacaoHistorico));
 router.get(

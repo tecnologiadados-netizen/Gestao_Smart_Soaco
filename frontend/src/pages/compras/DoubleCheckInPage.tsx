@@ -45,7 +45,11 @@ import {
   MENSAGEM_DOUBLE_CHECK_SEM_VINCULO,
   MENSAGEM_ITEM_SEM_PEDIDO,
 } from './doubleCheckInSemVinculo';
-import { contarItensSemVinculoPedido } from '../../utils/doubleCheckInPendencias';
+import {
+  contarItensSemVinculoPedido,
+  listarPendenciasComparativo,
+  type CampoPendenciaComparativo,
+} from '../../utils/doubleCheckInPendencias';
 
 const POLL_MS = 120_000;
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -299,6 +303,27 @@ function valorOrdenacaoGrade(nota: DoubleCheckInNota, coluna: string): string | 
   return textoCelulaGrade(nota, coluna);
 }
 
+const ROTULO_CAMPO_PENDENCIA: Record<CampoPendenciaComparativo, string> = {
+  valor_unitario: 'Valor unitário',
+  qtde: 'Quantidade',
+  ipi: 'IPI',
+  condicao_pagamento: 'Parcelas',
+};
+
+function rotuloPendenciaAceite(
+  linha: DoubleCheckInComparativoLinha | undefined,
+  campo: CampoPendenciaComparativo
+): string {
+  const campoLabel = ROTULO_CAMPO_PENDENCIA[campo];
+  if (!linha) return campoLabel;
+  if (campo === 'condicao_pagamento') {
+    const pedido = linha.nomePedidoCompra?.trim() || (linha.idPedidoCompra != null ? `PC ${linha.idPedidoCompra}` : 'Pedido');
+    return `${campoLabel} · ${pedido}`;
+  }
+  const item = [linha.codigoProduto, linha.descricaoProduto].filter(Boolean).join(' · ') || 'Item da nota';
+  return `${campoLabel} · ${item}`;
+}
+
 function resumoFiltroNotas(lista: DoubleCheckInNota[]) {
   let conferido = 0;
   let comDivergencia = 0;
@@ -362,6 +387,7 @@ export default function DoubleCheckInPage() {
   const [compCamposLancados, setCompCamposLancados] = useState<DoubleCheckInCampoComparativo[]>([]);
   const [compSemVinculo, setCompSemVinculo] = useState(false);
   const [compBloqueioMsg, setCompBloqueioMsg] = useState<string | null>(null);
+  const [pendenciasAceite, setPendenciasAceite] = useState<string[] | null>(null);
   const [reabrindoConferencia, setReabrindoConferencia] = useState(false);
 
   const [configAberto, setConfigAberto] = useState(false);
@@ -1021,8 +1047,21 @@ export default function DoubleCheckInPage() {
         ? contarPendentesComparativo(linhas, decisoes)
         : 0;
     if (regimeConferencia === 'completa' && pendentes > 0) {
-      setCompBloqueioMsg(
-        `Há ${pendentes} divergência(s) NF × PC sem decisão. Na divergência real, a solicitação no Otimiza precisa estar concluída. Na benigna, o número é opcional.`
+      const abertas = listarPendenciasComparativo(
+        linhas,
+        decisoes.filter((decisao) => decisao.vigente !== false)
+      );
+      const porItem = new Map(
+        linhas.map((linha) => [`${linha.idItemDocumentoEstoque}:${linha.idItemPedidoCompra}`, linha])
+      );
+      setCompBloqueioMsg(null);
+      setPendenciasAceite(
+        abertas.map((item) =>
+          rotuloPendenciaAceite(
+            porItem.get(`${item.idItemDocumentoEstoque}:${item.idItemPedidoCompra}`),
+            item.campo
+          )
+        )
       );
       return;
     }
@@ -1057,7 +1096,8 @@ export default function DoubleCheckInPage() {
         setSenhaErro(r.erro);
         if (/divergência|pedido de compra/i.test(r.erro)) {
           setSenhaAberto(false);
-          setCompBloqueioMsg(r.erro);
+          setCompBloqueioMsg(null);
+          setPendenciasAceite([r.erro]);
         }
         return;
       }
@@ -2006,6 +2046,44 @@ export default function DoubleCheckInPage() {
                           : 'Confirmar conferência'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {pendenciasAceite &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10120] flex items-center justify-center bg-slate-950/60 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pendencias-aceite-titulo"
+          >
+            <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-amber-300 bg-white shadow-2xl dark:border-amber-700 dark:bg-slate-800">
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 id="pendencias-aceite-titulo" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Ainda há pendência para aceitar
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  Aceite ou recuse estas divergências antes de confirmar a conferência.
+                </p>
+              </div>
+              <ul className="flex-1 space-y-2 overflow-auto px-5 py-4">
+                {pendenciasAceite.map((item, indice) => (
+                  <li
+                    key={`${indice}-${item}`}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                  >
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-end border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnPrimary} onClick={() => setPendenciasAceite(null)}>
+                  Entendi
+                </button>
               </div>
             </div>
           </div>,

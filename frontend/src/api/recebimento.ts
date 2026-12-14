@@ -63,6 +63,13 @@ export type RecebimentoHistoricoConferenciaItem = {
   conferido: boolean;
 };
 
+export type RecebimentoHistoricoInspecao = {
+  idItem: number;
+  criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
+  avaliacao: string | null;
+  observacao: string | null;
+};
+
 export type RecebimentoHistoricoConferencia = {
   status: RecebimentoStatusCodigo;
   statusLabel: string;
@@ -71,6 +78,7 @@ export type RecebimentoHistoricoConferencia = {
   conferenteNome: string | null;
   conferenteLogin: string | null;
   itens: RecebimentoHistoricoConferenciaItem[];
+  inspecoes?: RecebimentoHistoricoInspecao[];
   rncNumero?: string | null;
   rncVinculadoPorLogin?: string | null;
 };
@@ -317,10 +325,48 @@ export type RecebimentoProdutoConferente = {
   conferido: boolean;
   esgotado: boolean;
   qtdeInformada: number | null;
+  pedidosCompra?: Array<{ nome: string; qtde: number; unidade: string | null }>;
+};
+
+export type RecebimentoInspecaoCriterio = {
+  idCaracteristica: number;
+  nome: string;
+  ajuda: string;
+  modo: 'numero' | 'escolha' | 'sim_nao' | 'texto';
+  unidade: string | null;
+  opcoes: string[];
+  obrigatoria: boolean;
+  valorEncontrado: string | null;
+  conforme: boolean | null;
+  prazo?: {
+    previsao: string | null;
+    envio: string | null;
+    dias: number | null;
+    toleranciaDias: number | null;
+    pedido: string | null;
+    aviso: string | null;
+  } | null;
+};
+
+export type RecebimentoAvaliacaoFinal = {
+  sugestao: 'aprovado' | 'ressalva' | 'reprovado' | null;
+  escolhida: 'aprovado' | 'ressalva' | 'reprovado' | null;
+  naoConformes: number;
+  total: number;
+  observacao: string | null;
+};
+
+export type RecebimentoInspecaoItem = {
+  idItem: number;
+  idProduto: number;
+  criterios: RecebimentoInspecaoCriterio[];
+  avaliacao?: RecebimentoAvaliacaoFinal | null;
 };
 
 export type RecebimentoDigitacaoDetalhe = RecebimentoPendenciaConferente & {
   produtos: RecebimentoProdutoConferente[];
+  inspecoes?: RecebimentoInspecaoItem[];
+  inspecaoErro?: string | null;
 };
 
 export type RecebimentoTentativaResultado = {
@@ -393,6 +439,59 @@ export async function postRecebimentoDigitacaoItem(params: {
     emailAviso: body.emailAviso ?? null,
     produto: body.produto,
   };
+}
+
+export async function postRecebimentoDigitacaoInspecao(params: {
+  idDocumento: number;
+  idItem: number;
+  idCaracteristica: number;
+  valorEncontrado?: string | null;
+  conforme?: boolean | null;
+}): Promise<RecebimentoInspecaoCriterio> {
+  const res = await apiFetch(`/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao`, {
+    method: 'POST',
+    body: {
+      idItem: params.idItem,
+      idCaracteristica: params.idCaracteristica,
+      valorEncontrado: params.valorEncontrado ?? null,
+      conforme: params.conforme ?? null,
+    },
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    criterio?: RecebimentoInspecaoCriterio;
+    error?: string;
+  };
+  if (!res.ok || !body.criterio) {
+    throw new Error(body.error ?? res.statusText);
+  }
+  return body.criterio;
+}
+
+export async function postRecebimentoDigitacaoAvaliacao(params: {
+  idDocumento: number;
+  idItem: number;
+  avaliacao: 'aprovado' | 'ressalva' | 'reprovado';
+  observacao?: string | null;
+}): Promise<RecebimentoAvaliacaoFinal> {
+  const res = await apiFetch(
+    `/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao/avaliacao`,
+    {
+      method: 'POST',
+      body: {
+        idItem: params.idItem,
+        avaliacao: params.avaliacao,
+        observacao: params.observacao ?? null,
+      },
+    }
+  );
+  const body = (await res.json().catch(() => ({}))) as {
+    avaliacao?: RecebimentoAvaliacaoFinal;
+    error?: string;
+  };
+  if (!res.ok || !body.avaliacao) {
+    throw new Error(body.error ?? res.statusText);
+  }
+  return body.avaliacao;
 }
 
 export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Promise<{
@@ -609,7 +708,8 @@ export async function postRecebimentoMesaRnc(params: {
 }
 
 export async function postRecebimentoMesaDevolverConferente(
-  idDocumento: number
+  idDocumento: number,
+  conferenteUsuarioId: number
 ): Promise<{
   status: RecebimentoStatusCodigo;
   statusLabel: string;
@@ -620,7 +720,7 @@ export async function postRecebimentoMesaDevolverConferente(
 }> {
   const res = await apiFetch(`/api/recebimento/mesa/documentos/${idDocumento}/devolver-conferente`, {
     method: 'POST',
-    body: {},
+    body: { conferenteUsuarioId },
   });
   const body = (await res.json().catch(() => ({}))) as {
     status?: RecebimentoStatusCodigo;
