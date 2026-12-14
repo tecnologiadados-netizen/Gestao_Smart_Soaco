@@ -1259,8 +1259,10 @@ SELECT
       SELECT SUM(ide2.qtde)
       FROM itemdocumentoestoque_itempedidocompra rel2
       INNER JOIN itemdocumentoestoque ide2 ON ide2.id = rel2.idItemDocumentoEstoque
+      INNER JOIN documentoestoque de2 ON de2.id = ide2.idDocumentoEstoque
       WHERE rel2.idItemPedidoCompra = ipc.id
         AND ide2.id <> ide.id
+        AND de2.idTipoMovimentacao NOT IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
     ),
     0
   ) AS qtdeAtendidaOutrasNfsPC,

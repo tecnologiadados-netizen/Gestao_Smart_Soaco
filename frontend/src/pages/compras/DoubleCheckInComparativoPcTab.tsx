@@ -1227,6 +1227,13 @@ export default function DoubleCheckInComparativoPcTab({
       faturadoParcialKeys.has(
         chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
       );
+    const aceitoFaturadoParcial =
+      c.id === 'qtde' && decVigente?.justificativaCodigo === 'pedido_faturado_parcial';
+    const saldoAChegarParcial =
+      (marcadoFaturadoParcial || aceitoFaturadoParcial) &&
+      (linha.qtdePcSaldoRestante ?? linha.qtdePC) > linha.qtdeNF
+        ? (linha.qtdePcSaldoRestante ?? linha.qtdePC) - linha.qtdeNF
+        : null;
     const natureza = aliquotaIpiMaiorNaNota
       ? 'real'
       : marcadoFaturadoParcial ||
@@ -1407,6 +1414,12 @@ export default function DoubleCheckInComparativoPcTab({
                     {vals.pcDetalhe}
                   </span>
                 )
+              ) : null}
+              {saldoAChegarParcial != null ? (
+                <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Resta chegar: {nfNum.format(saldoAChegarParcial)}{' '}
+                  {(linha.umPC ?? linha.umNF ?? '').trim()}
+                </span>
               ) : null}
             </span>
           </div>
