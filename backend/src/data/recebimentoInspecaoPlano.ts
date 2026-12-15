@@ -246,7 +246,8 @@ export function diferencaDiasCalendario(envio: string, previsao: string): number
 
 /**
  * O prazo não é digitado. A data em que a Mesa enviou ao conferente é comparada
- * com a previsão de entrega do pedido. Dentro da tolerância, para antes ou para depois, é conforme.
+ * com a previsão de entrega do pedido. Qualquer data antes da previsão é conforme.
+ * Depois da previsão, só entra na tolerância cadastrada.
  */
 export function avaliarPrazoEntrega(params: {
   dataPrevisao: string;
@@ -261,7 +262,7 @@ export function avaliarPrazoEntrega(params: {
     return { erro: 'O cadastro do prazo não informa quantos dias de tolerância.' };
   }
   const dias = diferencaDiasCalendario(envio, previsao);
-  const conforme = Math.abs(dias) <= tolerancia;
+  const conforme = dias <= tolerancia;
   const distancia =
     dias === 0
       ? 'No dia da previsão'

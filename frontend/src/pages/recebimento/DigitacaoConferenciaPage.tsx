@@ -22,14 +22,19 @@ import {
   fetchRecebimentoDigitacaoDocumento,
   fetchRecebimentoDigitacaoPendencias,
   fetchRecebimentoQualidadeEmail,
+  fetchRecebimentoRncsDisponiveis,
   postRecebimentoDigitacaoAvaliacao,
   postRecebimentoDigitacaoDevolver,
   postRecebimentoDigitacaoInspecao,
+  postRecebimentoDigitacaoInspecaoAnexo,
+  postRecebimentoDigitacaoInspecaoAnexoExcluir,
+  postRecebimentoDigitacaoInspecaoRnc,
   postRecebimentoDigitacaoItem,
   saveRecebimentoQualidadeEmail,
   type RecebimentoDigitacaoDetalhe,
   type RecebimentoPendenciaConferente,
   type RecebimentoProdutoConferente,
+  type RecebimentoRncDisponivel,
   type RecebimentoStatusCodigo,
 } from '../../api/recebimento';
 
@@ -156,7 +161,9 @@ export default function DigitacaoConferenciaPage() {
   const qtdeRef = useRef<HTMLInputElement>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [avisoQualidade, setAvisoQualidade] = useState<string | null>(null);
+  const [motivoQualidade, setMotivoQualidade] = useState<'quantidade' | 'inspecao' | null>(null);
   const [modalQualidade, setModalQualidade] = useState(false);
+  const [rncsInspecao, setRncsInspecao] = useState<RecebimentoRncDisponivel[]>([]);
   const [emailAberto, setEmailAberto] = useState(false);
   const [emailUsuarios, setEmailUsuarios] = useState<
     { id: number; nome: string | null; login: string; email: string | null }[]
@@ -223,7 +230,13 @@ export default function DigitacaoConferenciaPage() {
       const item = inspecoesPorItem.get(produto.idItem);
       const criterios = item?.criterios ?? [];
       if (criterios.some((criterio) => !criterioInspecaoRespondido(criterio))) return true;
-      return criterios.length > 0 && !item?.avaliacao?.escolhida;
+      if (criterios.length > 0 && !item?.avaliacao?.escolhida) return true;
+      const escolhida = item?.avaliacao?.escolhida;
+      if (escolhida !== 'reprovado') return false;
+      return (
+        !item?.avaliacao?.observacao?.trim() ||
+        !(item.avaliacao.qtdeReprovada != null && item.avaliacao.qtdeReprovada > 0)
+      );
     });
   const conferidosChave = produtos
     .filter((produto) => produto.conferido)
@@ -237,6 +250,24 @@ export default function DigitacaoConferenciaPage() {
     }
     setInspecaoTelaAberta(true);
   }, [modalDoc?.idDocumento, modalDoc?.status, conferidosChave]);
+
+  useEffect(() => {
+    if (!detalhe?.podeVincularRnc) {
+      setRncsInspecao([]);
+      return;
+    }
+    let ativo = true;
+    void fetchRecebimentoRncsDisponiveis()
+      .then((lista) => {
+        if (ativo) setRncsInspecao(lista);
+      })
+      .catch(() => {
+        if (ativo) setRncsInspecao([]);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [detalhe?.idDocumento, detalhe?.podeVincularRnc]);
 
   const selecionarProximoPendente = (lista: RecebimentoProdutoConferente[]) => {
     const next = lista.find(itemPendente);
@@ -371,6 +402,7 @@ export default function DigitacaoConferenciaPage() {
         p.idItem === r.produto.idItem ? r.produto : p
       );
       if (r.contatarQualidade) {
+        setMotivoQualidade('quantidade');
         setAvisoQualidade(r.emailAviso ?? null);
         setModalQualidade(true);
         selecionarProximoPendente(restantes);
@@ -459,7 +491,8 @@ export default function DigitacaoConferenciaPage() {
   const escolherAvaliacao = async (
     idItemDocumento: number,
     avaliacao: 'aprovado' | 'ressalva' | 'reprovado',
-    observacao: string
+    observacao: string,
+    qtdeReprovada: number | null
   ) => {
     if (!modalDoc) return;
     setInspecaoSalvando(`avaliacao:${idItemDocumento}`);
@@ -469,6 +502,7 @@ export default function DigitacaoConferenciaPage() {
         idItem: idItemDocumento,
         avaliacao,
         observacao,
+        qtdeReprovada,
       });
       setDetalhe((atual) => {
         if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
@@ -488,11 +522,140 @@ export default function DigitacaoConferenciaPage() {
     }
   };
 
+  const anexarReprovacao = async (
+    idItemDocumento: number,
+    file: File
+  ): Promise<{ id: number; nome: string } | null> => {
+    if (!modalDoc) return null;
+    setInspecaoSalvando(`avaliacao:${idItemDocumento}`);
+    try {
+      const reader = new FileReader();
+      const contentBase64 = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => {
+          const raw = String(reader.result || '');
+          resolve(raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw);
+        };
+        reader.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
+        reader.readAsDataURL(file);
+      });
+      const anexo = await postRecebimentoDigitacaoInspecaoAnexo({
+        idDocumento: modalDoc.idDocumento,
+        idItem: idItemDocumento,
+        fileName: file.name,
+        contentBase64,
+      });
+      setDetalhe((atual) => {
+        if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
+        const next = {
+          ...atual,
+          inspecoes: (atual.inspecoes ?? []).map((item) =>
+            item.idItem === idItemDocumento && item.avaliacao
+              ? {
+                  ...item,
+                  avaliacao: {
+                    ...item.avaliacao,
+                    anexos: [...(item.avaliacao.anexos ?? []), anexo],
+                    anexoNome: [...(item.avaliacao.anexos ?? []), anexo].map((arquivo) => arquivo.nome).join(', '),
+                  },
+                }
+              : item
+          ),
+        };
+        detalheCacheRef.current.set(modalDoc.idDocumento, next);
+        return next;
+      });
+      return anexo;
+    } catch (e) {
+      mostrarErroCentro(e instanceof Error ? e.message : 'Não foi possível anexar o arquivo.');
+      return null;
+    } finally {
+      setInspecaoSalvando(null);
+    }
+  };
+
+  const excluirAnexoReprovacao = async (idItemDocumento: number, anexoId: number) => {
+    if (!modalDoc) return;
+    setInspecaoSalvando(`avaliacao:${idItemDocumento}`);
+    try {
+      await postRecebimentoDigitacaoInspecaoAnexoExcluir({
+        idDocumento: modalDoc.idDocumento,
+        idItem: idItemDocumento,
+        anexoId,
+      });
+      setDetalhe((atual) => {
+        if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
+        const next = {
+          ...atual,
+          inspecoes: (atual.inspecoes ?? []).map((item) => {
+            if (item.idItem !== idItemDocumento || !item.avaliacao) return item;
+            const anexos = (item.avaliacao.anexos ?? []).filter((arquivo) => arquivo.id !== anexoId);
+            return {
+              ...item,
+              avaliacao: {
+                ...item.avaliacao,
+                anexos,
+                anexoNome: anexos.length > 0 ? anexos.map((arquivo) => arquivo.nome).join(', ') : null,
+              },
+            };
+          }),
+        };
+        detalheCacheRef.current.set(modalDoc.idDocumento, next);
+        return next;
+      });
+    } catch (e) {
+      mostrarErroCentro(e instanceof Error ? e.message : 'Não foi possível excluir o arquivo.');
+      throw e;
+    } finally {
+      setInspecaoSalvando(null);
+    }
+  };
+
+  const vincularRncInspecao = async (idItemDocumento: number, registroId: number) => {
+    if (!modalDoc) return;
+    setInspecaoSalvando(`avaliacao:${idItemDocumento}`);
+    try {
+      const vinculo = await postRecebimentoDigitacaoInspecaoRnc({
+        idDocumento: modalDoc.idDocumento,
+        idItem: idItemDocumento,
+        registroId,
+      });
+      setDetalhe((atual) => {
+        if (!atual || atual.idDocumento !== modalDoc.idDocumento) return atual;
+        const next = {
+          ...atual,
+          inspecoes: (atual.inspecoes ?? []).map((item) =>
+            item.idItem === idItemDocumento && item.avaliacao
+              ? {
+                  ...item,
+                  avaliacao: {
+                    ...item.avaliacao,
+                    rncRegistroId: vinculo.rncRegistroId,
+                    rncNumero: vinculo.rncNumero,
+                  },
+                }
+              : item
+          ),
+        };
+        detalheCacheRef.current.set(modalDoc.idDocumento, next);
+        return next;
+      });
+    } catch (e) {
+      mostrarErroCentro(e instanceof Error ? e.message : 'Não foi possível vincular a RNC.');
+    } finally {
+      setInspecaoSalvando(null);
+    }
+  };
+
   const semPlanoInspecao =
     produtos.some((produto) => produto.conferido) &&
     produtos
       .filter((produto) => produto.conferido)
       .every((produto) => (inspecoesPorItem.get(produto.idItem)?.criterios.length ?? 0) === 0);
+  const reprovacoesInspecao = (detalhe?.inspecoes ?? []).filter(
+    (item) => item.avaliacao?.escolhida === 'reprovado'
+  );
+  const temReprovacaoInspecao = reprovacoesInspecao.length > 0;
+  const reprovacaoSemRnc = reprovacoesInspecao.some((item) => !item.avaliacao?.rncRegistroId);
 
   const devolver = async () => {
     if (!modalDoc || !itensCarregados || !todosEncerrados || inspecaoPendente) return;
@@ -504,15 +667,18 @@ export default function DigitacaoConferenciaPage() {
         setModalDoc((prev) =>
           prev ? { ...prev, status: r.status, statusLabel: r.statusLabel } : prev
         );
+        setMotivoQualidade(r.qualidadeMotivo);
         setAvisoQualidade(r.emailAviso);
         setModalQualidade(true);
         return;
       }
-      fecharAposRetornoMesa(
-        temDivergencia
-          ? 'Conferência encerrada. Os itens com erro voltam para a Mesa; os conferidos ficam concluídos.'
-          : 'Conferência ok. O documento fica aguardando a Mesa alterar a movimentação no Nomus.'
-      );
+      const base =
+        r.status === 'AGUARDANDO_COMPRAS'
+          ? 'A inspeção reprovou parte do material. O documento foi para o tratamento do setor de compras.'
+          : temDivergencia
+            ? 'Conferência encerrada. Os itens com erro voltam para a Mesa; os conferidos ficam concluídos.'
+            : 'Conferência ok. O documento fica aguardando a Mesa alterar a movimentação no Nomus.';
+      fecharAposRetornoMesa(r.emailAviso ? `${base} ${r.emailAviso}` : base);
     } catch (e) {
       mostrarErroCentro(e instanceof Error ? e.message : 'Não foi possível devolver à Mesa.');
     } finally {
@@ -774,12 +940,9 @@ export default function DigitacaoConferenciaPage() {
                   </p>
                 )}
                 <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                  Selecione o produto do documento e informe a quantidade física. Se o item era para vir e não
-                  veio, digite 0: as 3 chances valem igual e, se não bater com a nota, o sistema marca a
-                  divergência. A quantidade da NF não aparece nesta tela. Na terceira divergência o item fica
-                  marcado e a conferência continua nos demais. Quando todos os itens encerram e algum ficou
-                  divergente, a tela pede para contatar a Qualidade e envia o e-mail configurado. Depois da
-                  quantidade, o item conferido mostra a inspeção cadastrada naquele produto.
+                  {todosConferidos
+                    ? 'A quantidade desta entrada já foi conferida. A inspeção abre em seguida.'
+                    : 'Selecione o produto do documento e informe a quantidade física. Se o item era para vir e não veio, digite 0: as 3 chances valem igual e, se não bater com a nota, o sistema marca a divergência. A quantidade da NF não aparece nesta tela. Na terceira divergência o item fica marcado e a conferência continua nos demais. Quando todos os itens encerram e algum ficou divergente, a tela pede para contatar a Qualidade e envia o e-mail configurado. Depois da quantidade, o item conferido mostra a inspeção cadastrada naquele produto.'}
                 </p>
                 <table className="min-w-full text-sm">
                   <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900">
@@ -866,7 +1029,13 @@ export default function DigitacaoConferenciaPage() {
                     {avisoQualidade ? <p className="mt-1 text-xs">{avisoQualidade}</p> : null}
                   </div>
                 )}
-                <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Incluir contagem</p>
+                {todosConferidos ? (
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                    Quantidade conferida. Siga na inspeção.
+                  </p>
+                ) : (
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Incluir contagem</p>
+                )}
                 <form
                   className="flex flex-wrap items-end gap-3"
                   onSubmit={(e) => {
@@ -874,6 +1043,8 @@ export default function DigitacaoConferenciaPage() {
                     void adicionar();
                   }}
                 >
+                  {todosConferidos ? null : (
+                  <>
                   <div className="min-w-[16rem] flex-1">
                     <label className={labelClass}>Produto do documento</label>
                     <select
@@ -926,6 +1097,8 @@ export default function DigitacaoConferenciaPage() {
                   >
                     Adicionar
                   </button>
+                  </>
+                  )}
                   <button
                     type="button"
                     className={btnPrimary}
@@ -942,7 +1115,15 @@ export default function DigitacaoConferenciaPage() {
                     Devolver à Mesa
                   </button>
                 </form>
-                {todosConferidos && !inspecaoPendente && (
+                {todosConferidos && !inspecaoPendente && temReprovacaoInspecao && (
+                  <p className="text-sm text-rose-700 dark:text-rose-300">
+                    A inspeção reprovou parte do material.{' '}
+                    {reprovacaoSemRnc
+                      ? 'Ao devolver, a Qualidade vincula a RNC e o documento segue para o tratamento do setor de compras.'
+                      : 'Ao devolver, o documento segue para o tratamento do setor de compras.'}
+                  </p>
+                )}
+                {todosConferidos && !inspecaoPendente && !temReprovacaoInspecao && (
                   <p className="text-sm text-emerald-700 dark:text-emerald-300">
                     Todos os itens conferidos. Devolva à Mesa para ela alterar a movimentação no Nomus.
                   </p>
@@ -994,8 +1175,13 @@ export default function DigitacaoConferenciaPage() {
           erro={detalhe?.inspecaoErro ?? null}
           salvandoChave={inspecaoSalvando}
           rotuloFechar={semPlanoInspecao && todosConferidos && !temDivergencia ? 'Entendi' : undefined}
+          podeVincularRnc={detalhe?.podeVincularRnc === true}
+          rncs={rncsInspecao}
           onResponder={responderInspecao}
           onEscolherAvaliacao={escolherAvaliacao}
+          onAnexo={anexarReprovacao}
+          onExcluirAnexo={excluirAnexoReprovacao}
+          onVincularRnc={vincularRncInspecao}
           onConcluir={() => {
             setInspecaoTelaAberta(false);
             void devolver();
@@ -1056,6 +1242,11 @@ export default function DigitacaoConferenciaPage() {
                   Os itens que fecharam seguem para a inspeção. Os que não fecharam ficam parados neste documento.
                   Quando a inspeção dos que fecharam terminar, devolva o documento para a Qualidade vincular a RNC e
                   levar o caso ao Compras.
+                </p>
+              ) : motivoQualidade === 'inspecao' ? (
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                  A quantidade reprovada fica como material guardado. Depois que a Qualidade vincular a RNC, o documento
+                  segue para o tratamento do setor de compras.
                 </p>
               ) : null}
               {avisoQualidade ? (

@@ -68,6 +68,11 @@ export type RecebimentoHistoricoInspecao = {
   criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
   avaliacao: string | null;
   observacao: string | null;
+  qtdeReprovada?: number | null;
+  tratativa?: string | null;
+  anexoNome?: string | null;
+  anexos?: Array<{ id: number; nome: string }>;
+  rncNumero?: string | null;
 };
 
 export type RecebimentoHistoricoConferencia = {
@@ -138,6 +143,15 @@ export type RecebimentoDetalhe = {
     vinculadoEm: string | null;
     vinculadoPorLogin: string | null;
   } | null;
+  qualidadeMotivo?: 'quantidade' | 'inspecao' | null;
+  reprovacoes?: Array<{
+    idItem: number;
+    qtdeReprovada: number | null;
+    observacao: string | null;
+    anexoNome: string | null;
+    rncNumero: string | null;
+    tratativa: string | null;
+  }>;
 };
 
 export type RecebimentoDocumentoDevolucao = {
@@ -354,6 +368,12 @@ export type RecebimentoAvaliacaoFinal = {
   naoConformes: number;
   total: number;
   observacao: string | null;
+  qtdeReprovada?: number | null;
+  anexoNome?: string | null;
+  anexos?: Array<{ id: number; nome: string }>;
+  rncRegistroId?: number | null;
+  rncNumero?: string | null;
+  tratativa?: string | null;
 };
 
 export type RecebimentoInspecaoItem = {
@@ -367,6 +387,7 @@ export type RecebimentoDigitacaoDetalhe = RecebimentoPendenciaConferente & {
   produtos: RecebimentoProdutoConferente[];
   inspecoes?: RecebimentoInspecaoItem[];
   inspecaoErro?: string | null;
+  podeVincularRnc?: boolean;
 };
 
 export type RecebimentoTentativaResultado = {
@@ -472,6 +493,7 @@ export async function postRecebimentoDigitacaoAvaliacao(params: {
   idItem: number;
   avaliacao: 'aprovado' | 'ressalva' | 'reprovado';
   observacao?: string | null;
+  qtdeReprovada?: number | null;
 }): Promise<RecebimentoAvaliacaoFinal> {
   const res = await apiFetch(
     `/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao/avaliacao`,
@@ -481,6 +503,7 @@ export async function postRecebimentoDigitacaoAvaliacao(params: {
         idItem: params.idItem,
         avaliacao: params.avaliacao,
         observacao: params.observacao ?? null,
+        qtdeReprovada: params.qtdeReprovada ?? null,
       },
     }
   );
@@ -494,10 +517,70 @@ export async function postRecebimentoDigitacaoAvaliacao(params: {
   return body.avaliacao;
 }
 
+export async function postRecebimentoDigitacaoInspecaoAnexo(params: {
+  idDocumento: number;
+  idItem: number;
+  fileName: string;
+  contentBase64: string;
+}): Promise<{ id: number; nome: string }> {
+  const res = await apiFetch(`/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao/anexo`, {
+    method: 'POST',
+    body: {
+      idItem: params.idItem,
+      arquivo: { fileName: params.fileName, contentBase64: params.contentBase64 },
+    },
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    anexo?: { id?: number; nome?: string };
+    error?: string;
+  };
+  if (!res.ok || body.anexo?.id == null || !body.anexo.nome) throw new Error(body.error ?? res.statusText);
+  return { id: body.anexo.id, nome: body.anexo.nome };
+}
+
+export async function postRecebimentoDigitacaoInspecaoAnexoExcluir(params: {
+  idDocumento: number;
+  idItem: number;
+  anexoId: number;
+}): Promise<void> {
+  const res = await apiFetch(
+    `/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao/anexo/excluir`,
+    {
+      method: 'POST',
+      body: { idItem: params.idItem, anexoId: params.anexoId },
+    }
+  );
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? res.statusText);
+  }
+}
+
+export async function postRecebimentoDigitacaoInspecaoRnc(params: {
+  idDocumento: number;
+  idItem: number;
+  registroId: number;
+}): Promise<{ rncRegistroId: number; rncNumero: string }> {
+  const res = await apiFetch(`/api/recebimento/digitacao/documentos/${params.idDocumento}/inspecao/rnc`, {
+    method: 'POST',
+    body: { idItem: params.idItem, registroId: params.registroId },
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    rncRegistroId?: number;
+    rncNumero?: string;
+    error?: string;
+  };
+  if (!res.ok || body.rncRegistroId == null || !body.rncNumero) {
+    throw new Error(body.error ?? res.statusText);
+  }
+  return { rncRegistroId: body.rncRegistroId, rncNumero: body.rncNumero };
+}
+
 export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Promise<{
   status: RecebimentoStatusCodigo;
   statusLabel: string;
   contatarQualidade: boolean;
+  qualidadeMotivo: 'quantidade' | 'inspecao' | null;
   emailAviso: string | null;
 }> {
   const res = await apiFetch(`/api/recebimento/digitacao/documentos/${idDocumento}/devolver`, {
@@ -508,6 +591,7 @@ export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Pro
     status?: RecebimentoStatusCodigo;
     statusLabel?: string;
     contatarQualidade?: boolean;
+    qualidadeMotivo?: 'quantidade' | 'inspecao' | null;
     emailAviso?: string | null;
     error?: string;
   };
@@ -518,6 +602,7 @@ export async function postRecebimentoDigitacaoDevolver(idDocumento: number): Pro
     status: body.status ?? 'CONFERIDO',
     statusLabel: body.statusLabel ?? 'Aguardando mesa alterar movimentação',
     contatarQualidade: body.contatarQualidade === true,
+    qualidadeMotivo: body.qualidadeMotivo ?? null,
     emailAviso: body.emailAviso ?? null,
   };
 }
@@ -740,6 +825,15 @@ export async function postRecebimentoMesaDevolverConferente(
     conferenteNome: body.conferenteNome ?? null,
     atribuidoEm: body.atribuidoEm ?? null,
   };
+}
+
+export async function obterRecebimentoInspecaoAnexo(idDocumento: number, anexoId: number): Promise<Blob> {
+  const res = await apiFetch(`/api/recebimento/documentos/${idDocumento}/inspecao/anexos/${anexoId}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? 'Não foi possível abrir o anexo.');
+  }
+  return res.blob();
 }
 
 export async function abrirRecebimentoRnc(idDocumento: number, nomeArquivo: string): Promise<void> {

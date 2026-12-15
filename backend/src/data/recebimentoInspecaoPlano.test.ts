@@ -58,6 +58,9 @@ describe('inspeção do produto', () => {
       avaliarPrazoEntrega({ dataPrevisao: '2026-12-10', dataEnvio: '2026-12-05', toleranciaDias: 5 })
     ).toMatchObject({ dias: -5, conforme: true });
     expect(
+      avaliarPrazoEntrega({ dataPrevisao: '2026-12-29', dataEnvio: '2026-12-15', toleranciaDias: 5 })
+    ).toMatchObject({ dias: -14, conforme: true });
+    expect(
       avaliarPrazoEntrega({ dataPrevisao: '2026-12-10', dataEnvio: '2026-12-16', toleranciaDias: 5 })
     ).toMatchObject({ dias: 6, conforme: false });
     expect(

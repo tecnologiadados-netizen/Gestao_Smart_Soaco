@@ -209,9 +209,11 @@ function badgeStatus(status: RecebimentoStatusCodigo, label: string) {
 function HistoricoVolta({
   volta,
   titulo,
+  idDocumento,
 }: {
   volta: RecebimentoHistoricoConferencia;
   titulo: string;
+  idDocumento: number;
 }) {
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-600">
@@ -284,7 +286,7 @@ function HistoricoVolta({
           </tbody>
         </table>
       </div>
-      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} />
+      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} idDocumento={idDocumento} />
     </section>
   );
 }
@@ -1141,6 +1143,7 @@ export default function GestaoMesaPage() {
                         <HistoricoVolta
                           key={`${volta.retornadoEm ?? 'volta'}-${indice}`}
                           volta={volta}
+                          idDocumento={modalDoc.idDocumento}
                           titulo={tituloVolta(lista.length - 1 - indice, lista.length)}
                         />
                       ))}
@@ -1335,6 +1338,17 @@ export default function GestaoMesaPage() {
                           ? 'A Mesa aceitou a quantidade física como está. Troque o tipo de movimentação deste documento no Nomus. Ao atualizar a lista, o Gestão conclui o documento e mantém o histórico, inclusive o motivo do aceite.'
                           : 'A conferência fechou sem divergência. Troque o tipo de movimentação deste documento no Nomus. Ao atualizar a lista, o Gestão conclui o documento e mantém só o histórico.'}
                       </p>
+                      {(detalhe?.reprovacoes?.length ?? 0) > 0 ? (
+                        <ul className="mt-2 space-y-1">
+                          {detalhe?.reprovacoes?.map((item) => (
+                            <li key={item.idItem}>
+                              Material guardado: {item.qtdeReprovada ?? 0}. O restante desta entrada segue para a
+                              alteração da movimentação.
+                              {item.rncNumero ? ` RNC ${item.rncNumero}.` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </div>
                   ) : modalDoc.status === 'AGUARDANDO_QUALIDADE' ? (
                     <div className="space-y-3">
@@ -1342,8 +1356,17 @@ export default function GestaoMesaPage() {
                         Em contato com a qualidade
                       </p>
                       <p className="text-xs text-slate-500">
-                        Vincule uma RNC em aberto ou em andamento. Depois leve o caso ao setor de compras. A Mesa vê o item em tratamento do setor de compras e devolve a conferência quando for necessário.
+                        {detalhe?.qualidadeMotivo === 'inspecao'
+                          ? 'A inspeção reprovou parte do material. Essa quantidade fica guardada. Vincule uma RNC em aberto ou em andamento. O documento segue para o tratamento do setor de compras.'
+                          : 'Vincule uma RNC em aberto ou em andamento. Depois leve o caso ao setor de compras. A Mesa vê o item em tratamento do setor de compras e devolve a conferência quando for necessário.'}
                       </p>
+                      {detalhe?.qualidadeMotivo === 'inspecao' && (detalhe.reprovacoes?.length ?? 0) > 0 ? (
+                        <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-200">
+                          {detalhe.reprovacoes?.map((item) => (
+                            <li key={item.idItem}>Material guardado: {item.qtdeReprovada ?? 0}.</li>
+                          ))}
+                        </ul>
+                      ) : null}
                       {podeVincularRnc ? (
                         <>
                           <select
@@ -1384,7 +1407,9 @@ export default function GestaoMesaPage() {
                         Em tratamento do setor de compras
                       </p>
                       <p className="text-xs text-slate-500">
-                        A Qualidade já vinculou a RNC e levou o caso ao setor de compras. Escolha quem recebe a nova conferência. Só os itens não conferidos reabrem.
+                        {detalhe?.qualidadeMotivo === 'inspecao'
+                          ? 'A inspeção reprovou parte do material. Essa quantidade fica guardada e a RNC está com o setor de compras. Ao enviar de novo, a quantidade que já fechou permanece conferida e o conferente segue direto para a inspeção.'
+                          : 'A Qualidade já vinculou a RNC e levou o caso ao setor de compras. Escolha quem recebe a nova conferência. Só os itens não conferidos reabrem.'}
                       </p>
                       {detalhe?.rncVinculo?.numero ? (
                         <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import SingleSelectWithSearch, { type OptionItem } from '../../components/SingleSelectWithSearch';
 import type {
   RecebimentoAvaliacaoFinal,
   RecebimentoInspecaoCriterio,
   RecebimentoInspecaoItem,
   RecebimentoProdutoConferente,
+  RecebimentoRncDisponivel,
 } from '../../api/recebimento';
 
 const fmtQtde = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
@@ -161,8 +163,8 @@ function CriterioCard({
               ) : null}
               {criterio.prazo.toleranciaDias != null ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Até {criterio.prazo.toleranciaDias} {criterio.prazo.toleranciaDias === 1 ? 'dia' : 'dias'} antes ou
-                  depois da previsão é conforme.
+                  Qualquer data antes da previsão é conforme. Até {criterio.prazo.toleranciaDias}{' '}
+                  {criterio.prazo.toleranciaDias === 1 ? 'dia' : 'dias'} depois também.
                   {criterio.prazo.pedido ? ` Pedido ${criterio.prazo.pedido}.` : ''}
                 </p>
               ) : null}
@@ -301,30 +303,277 @@ function avaliacaoDaTela(
     naoConformes,
     total: criterios.length,
     observacao: salva?.observacao ?? null,
+    qtdeReprovada: salva?.qtdeReprovada ?? null,
+    anexoNome: salva?.anexoNome ?? null,
+    anexos: salva?.anexos ?? [],
+    rncRegistroId: salva?.rncRegistroId ?? null,
+    rncNumero: salva?.rncNumero ?? null,
+    tratativa: salva?.tratativa ?? null,
   };
+}
+
+function opcoesQuantidadeDocumento(total: number): OptionItem[] {
+  if (!(total > 0)) return [];
+  const inteiro = Math.abs(total - Math.round(total)) < 0.0001;
+  const limite = inteiro ? Math.round(total) : Math.floor(total);
+  const opcoes: OptionItem[] = [];
+  for (let n = 1; n <= limite; n += 1) {
+    opcoes.push({ id: n, nome: fmtQtde.format(n), uniqueKey: `q-${n}`, meta: { qtde: n } });
+  }
+  if (!inteiro) {
+    opcoes.push({
+      id: limite + 1,
+      nome: fmtQtde.format(total),
+      uniqueKey: 'q-exata',
+      meta: { qtde: total },
+    });
+  }
+  return opcoes;
+}
+
+function qtdeDaOpcao(opcao: OptionItem | null): number | null {
+  const valor = opcao?.meta?.qtde;
+  return typeof valor === 'number' && valor > 0 ? valor : null;
+}
+
+function reprovacaoIncompleta(avaliacao: RecebimentoAvaliacaoFinal | null): boolean {
+  if (avaliacao?.escolhida !== 'reprovado') return false;
+  return !avaliacao.observacao?.trim() || !(avaliacao.qtdeReprovada != null && avaliacao.qtdeReprovada > 0);
+}
+
+function CampoAnexoReprovacao({
+  anexos,
+  liberado,
+  salvando,
+  onAnexo,
+  onExcluir,
+}: {
+  anexos: Array<{ id: number; nome: string }>;
+  liberado: boolean;
+  salvando: boolean;
+  onAnexo: (file: File) => Promise<{ id: number; nome: string } | null | void>;
+  onExcluir: (anexoId: number) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [locais, setLocais] = useState<
+    Array<{ chave: string; url: string; imagem: boolean; pdf: boolean; nome: string; anexoId: number | null }>
+  >([]);
+  const locaisRef = useRef(locais);
+  locaisRef.current = locais;
+  useEffect(() => {
+    return () => {
+      for (const item of locaisRef.current) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      }
+    };
+  }, []);
+
+  const escolher = (files: File[]) => {
+    const pares = files.map((file, index) => {
+      const imagem = file.type.startsWith('image/');
+      const pdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      return {
+        file,
+        local: {
+          chave: `${file.name}-${file.size}-${file.lastModified}-${Date.now()}-${index}`,
+          url: imagem || pdf ? URL.createObjectURL(file) : '',
+          imagem,
+          pdf,
+          nome: file.name,
+          anexoId: null as number | null,
+        },
+      };
+    });
+    setLocais((atual) => [...atual, ...pares.map((par) => par.local)]);
+    void (async () => {
+      for (const par of pares) {
+        const criado = await onAnexo(par.file);
+        if (criado?.id) {
+          setLocais((atual) =>
+            atual.map((item) => (item.chave === par.local.chave ? { ...item, anexoId: criado.id } : item))
+          );
+        }
+      }
+    })();
+  };
+
+  const excluir = async (alvo: { chave?: string; nome: string; anexoId: number | null }) => {
+    const id = alvo.anexoId ?? anexos.find((anexo) => anexo.nome === alvo.nome)?.id ?? null;
+    if (id != null) await onExcluir(id);
+    if (!alvo.chave) return;
+    setLocais((atual) => {
+      const item = atual.find((candidato) => candidato.chave === alvo.chave);
+      if (item?.url) URL.revokeObjectURL(item.url);
+      return atual.filter((candidato) => candidato.chave !== alvo.chave);
+    });
+  };
+
+  const nomesLocais = new Set(locais.map((item) => item.nome));
+  const salvosSemPreview = anexos.filter((anexo) => !nomesLocais.has(anexo.nome));
+
+  return (
+    <div>
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Anexos</span>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,image/*"
+        className="hidden"
+        disabled={!liberado || salvando}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = '';
+          if (files.length > 0) escolher(files);
+        }}
+      />
+      <button
+        type="button"
+        disabled={!liberado || salvando}
+        onClick={() => inputRef.current?.click()}
+        className="mt-1 flex w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700"
+      >
+        Adicionar arquivo
+      </button>
+      {!liberado ? (
+        <p className="mt-1 text-xs text-slate-500">Grave a reprovação para anexar os arquivos.</p>
+      ) : (
+        <p className="mt-1 text-xs text-slate-500">Pode adicionar mais de um arquivo.</p>
+      )}
+      {locais.length > 0 || salvosSemPreview.length > 0 ? (
+        <ul className="mt-2 space-y-3">
+          {locais.map((item) => (
+            <li key={item.chave}>
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <p className="min-w-0 truncate text-xs text-slate-500">{item.nome}</p>
+                <button
+                  type="button"
+                  disabled={!liberado || salvando}
+                  onClick={() => void excluir(item)}
+                  className="shrink-0 text-xs font-medium text-rose-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-300"
+                >
+                  Excluir
+                </button>
+              </div>
+              {item.imagem ? (
+                <img
+                  src={item.url}
+                  alt={item.nome}
+                  className="max-h-52 w-full rounded-lg border border-slate-200 bg-slate-100 object-contain dark:border-slate-600 dark:bg-slate-900"
+                />
+              ) : null}
+              {item.pdf ? (
+                <iframe
+                  src={item.url}
+                  title={item.nome}
+                  className="h-52 w-full rounded-lg border border-slate-200 bg-white dark:border-slate-600"
+                />
+              ) : null}
+            </li>
+          ))}
+          {salvosSemPreview.map((anexo) => (
+            <li key={anexo.id} className="flex items-center justify-between gap-3">
+              <p className="min-w-0 truncate text-xs text-slate-500">{anexo.nome}</p>
+              <button
+                type="button"
+                disabled={!liberado || salvando}
+                onClick={() => void excluir({ nome: anexo.nome, anexoId: anexo.id })}
+                className="shrink-0 text-xs font-medium text-rose-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-300"
+              >
+                Excluir
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
 
 function AvaliacaoFinalCard({
   avaliacao,
+  qtdeConferida,
+  unidade,
   salvando,
+  podeVincularRnc,
+  rncs,
   onEscolher,
-  onObservacao,
+  onAnexo,
+  onExcluirAnexo,
+  onVincularRnc,
+  onReprovacaoIncompleta,
 }: {
   avaliacao: RecebimentoAvaliacaoFinal;
+  qtdeConferida: number;
+  unidade: string | null;
   salvando: boolean;
-  onEscolher: (codigo: CodigoAvaliacao, observacao: string) => void;
-  onObservacao: (observacao: string) => void;
+  podeVincularRnc: boolean;
+  rncs: RecebimentoRncDisponivel[];
+  onEscolher: (codigo: CodigoAvaliacao, observacao: string, qtdeReprovada: number | null) => void;
+  onAnexo: (file: File) => Promise<{ id: number; nome: string } | null | void>;
+  onExcluirAnexo: (anexoId: number) => Promise<void>;
+  onVincularRnc: (registroId: number) => void;
+  onReprovacaoIncompleta?: (incompleta: boolean) => void;
 }) {
   const pronta = avaliacao.sugestao != null;
   const [texto, setTexto] = useState(avaliacao.observacao ?? '');
+  const [qtde, setQtde] = useState(avaliacao.qtdeReprovada != null ? String(avaliacao.qtdeReprovada) : '');
+  const [avisoLocal, setAvisoLocal] = useState<string | null>(null);
+  const [escolha, setEscolha] = useState<CodigoAvaliacao | null>(avaliacao.escolhida);
+  const escolhaRef = useRef<CodigoAvaliacao | null>(avaliacao.escolhida);
+  const ignorarBlur = useRef(false);
   useEffect(() => {
     setTexto(avaliacao.observacao ?? '');
   }, [avaliacao.observacao]);
+  useEffect(() => {
+    setQtde(avaliacao.qtdeReprovada != null ? String(avaliacao.qtdeReprovada) : '');
+  }, [avaliacao.qtdeReprovada]);
+  useEffect(() => {
+    if (escolhaRef.current == null || escolhaRef.current === avaliacao.escolhida) {
+      escolhaRef.current = avaliacao.escolhida;
+      setEscolha(avaliacao.escolhida);
+    }
+  }, [avaliacao.escolhida]);
+  const qtdeNumero = Number(String(qtde).replace(',', '.'));
+  const qtdeValida = Number.isFinite(qtdeNumero) && qtdeNumero > 0 && qtdeNumero <= qtdeConferida + 0.0001;
+  const opcoesQtde = useMemo(() => opcoesQuantidadeDocumento(qtdeConferida), [qtdeConferida]);
+  const opcaoQtde =
+    opcoesQtde.find((opcao) => {
+      const valor = qtdeDaOpcao(opcao);
+      return valor != null && Math.abs(valor - qtdeNumero) < 0.0001;
+    }) ?? null;
+  const unidadeTexto = unidade?.trim() ? ` ${unidade.trim()}` : '';
+  const qtdeLiberada = qtdeValida ? qtdeConferida - qtdeNumero : null;
+  const mostrandoReprovacao = escolha === 'reprovado';
+  const reprovacaoIncompletaLocal =
+    escolha === 'reprovado' &&
+    (avaliacao.escolhida !== 'reprovado' || !texto.trim() || !qtdeValida);
+  useEffect(() => {
+    onReprovacaoIncompleta?.(reprovacaoIncompletaLocal);
+  }, [onReprovacaoIncompleta, reprovacaoIncompletaLocal]);
+  const marcar = (codigo: CodigoAvaliacao) => {
+    escolhaRef.current = codigo;
+    setEscolha(codigo);
+  };
+  const escolher = (codigo: CodigoAvaliacao) => {
+    marcar(codigo);
+    if (codigo !== 'reprovado') {
+      setAvisoLocal(null);
+      void onEscolher(codigo, texto, null);
+      return;
+    }
+    if (!texto.trim() || !qtdeValida) {
+      setAvisoLocal('Informe a quantidade reprovada e a observação. A quantidade não pode passar da conferida.');
+      return;
+    }
+    setAvisoLocal(null);
+    void onEscolher(codigo, texto, qtdeNumero);
+  };
   return (
     <section className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-600 dark:bg-slate-900/60">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Avaliação final</h4>
-        <p className="text-xs text-slate-400">{avaliacao.escolhida ? 'Escolhida' : 'Pendente'}</p>
+        <p className="text-xs text-slate-400">{escolha && !reprovacaoIncompletaLocal ? 'Escolhida' : 'Pendente'}</p>
       </div>
       <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
         {pronta
@@ -335,7 +584,7 @@ function AvaliacaoFinalCard({
       </p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {OPCOES_AVALIACAO.map((opcao) => {
-          const ativa = avaliacao.escolhida === opcao.id;
+          const ativa = escolha === opcao.id;
           const sugerida = avaliacao.sugestao === opcao.id;
           const cor =
             opcao.id === 'aprovado'
@@ -351,7 +600,10 @@ function AvaliacaoFinalCard({
               type="button"
               disabled={!pronta || salvando}
               className={`h-11 rounded-lg border text-sm font-semibold disabled:opacity-40 ${ativa ? cor : neutro}`}
-              onClick={() => onEscolher(opcao.id, texto)}
+              onMouseDown={() => {
+                ignorarBlur.current = true;
+              }}
+              onClick={() => escolher(opcao.id)}
             >
               {opcao.rotulo}
               {sugerida ? <span className="ml-1 text-[11px] font-medium opacity-80">· sugerida</span> : null}
@@ -359,22 +611,111 @@ function AvaliacaoFinalCard({
           );
         })}
       </div>
+      {mostrandoReprovacao ? (
+        <div className="mt-3">
+          <SingleSelectWithSearch
+            label="Quantidade reprovada"
+            placeholder="Selecione a quantidade…"
+            options={opcoesQtde}
+            value={opcaoQtde}
+            onChange={(opcao) => {
+              const escolhida = qtdeDaOpcao(opcao);
+              setQtde(escolhida == null ? '' : String(escolhida));
+              setAvisoLocal(null);
+              if (escolha === 'reprovado' && escolhida != null && texto.trim()) {
+                marcar('reprovado');
+                onEscolher('reprovado', texto, escolhida);
+              }
+            }}
+            labelClass="text-[11px] font-semibold uppercase tracking-wide text-slate-400"
+            inputClass="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            minWidth="0"
+            fillContainer
+            dropdownInFlow
+            dropdownZIndex={10250}
+            listMaxHeight="220px"
+            clearable={false}
+          />
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            {qtdeLiberada != null
+              ? `${fmtQtde.format(qtdeNumero)}${unidadeTexto} não conforme, fica guardada. ${fmtQtde.format(qtdeLiberada)}${unidadeTexto} segue liberada.`
+              : `A lista vai de 1 até ${fmtQtde.format(qtdeConferida)}${unidadeTexto} do documento. O restante fica liberado.`}
+          </p>
+        </div>
+      ) : null}
       <label className="mt-3 block">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Observações</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          Observações{mostrandoReprovacao ? ' · obrigatória na reprovação' : ''}
+        </span>
         <textarea
           className="mt-1 min-h-[4.5rem] w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           value={texto}
           maxLength={1000}
-          placeholder="Opcional"
+          placeholder={mostrandoReprovacao ? 'Descreva o motivo da reprovação' : 'Opcional'}
           disabled={salvando}
           onChange={(e) => setTexto(e.target.value)}
           onBlur={() => {
-            if (!avaliacao.escolhida) return;
-            if (texto.trim() === (avaliacao.observacao ?? '').trim()) return;
-            onObservacao(texto);
+            if (ignorarBlur.current) {
+              ignorarBlur.current = false;
+              return;
+            }
+            if (!escolha) return;
+            if (escolha === 'reprovado') {
+              if (!texto.trim() || !qtdeValida) return;
+              if (
+                avaliacao.escolhida === 'reprovado' &&
+                texto.trim() === (avaliacao.observacao ?? '').trim() &&
+                qtdeNumero === avaliacao.qtdeReprovada
+              ) {
+                return;
+              }
+              onEscolher('reprovado', texto, qtdeNumero);
+              return;
+            }
+            if (avaliacao.escolhida === escolha && texto.trim() === (avaliacao.observacao ?? '').trim()) return;
+            onEscolher(escolha, texto, null);
           }}
         />
       </label>
+      {mostrandoReprovacao ? (
+        <div className="mt-3 space-y-3 rounded-lg border border-rose-200 bg-white p-3 dark:border-rose-900 dark:bg-slate-800">
+          <CampoAnexoReprovacao
+            anexos={avaliacao.anexos ?? []}
+            liberado={avaliacao.escolhida === 'reprovado'}
+            salvando={salvando}
+            onAnexo={onAnexo}
+            onExcluir={onExcluirAnexo}
+          />
+          {podeVincularRnc ? (
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">RNC</span>
+              <select
+                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900"
+                value={avaliacao.rncRegistroId ?? ''}
+                disabled={salvando || avaliacao.escolhida !== 'reprovado'}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  if (id > 0) onVincularRnc(id);
+                }}
+              >
+                <option value="">{avaliacao.rncNumero ? avaliacao.rncNumero : 'Selecione a RNC…'}</option>
+                {rncs.map((rnc) => (
+                  <option key={rnc.id} value={rnc.id}>
+                    {rnc.numero} · {rnc.statusLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              {avaliacao.rncNumero
+                ? `RNC ${avaliacao.rncNumero} vinculada.`
+                : 'A Qualidade vincula a RNC. Quem faz isso é quem recebe o e-mail da qualidade.'}
+            </p>
+          )}
+          {avisoLocal ? <p className="text-sm text-rose-700 dark:text-rose-300">{avisoLocal}</p> : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -388,8 +729,13 @@ export default function DigitacaoInspecaoPainel({
   erro,
   salvandoChave,
   rotuloFechar,
+  podeVincularRnc,
+  rncs,
   onResponder,
   onEscolherAvaliacao,
+  onAnexo,
+  onExcluirAnexo,
+  onVincularRnc,
   onConcluir,
 }: {
   aberta: boolean;
@@ -404,16 +750,27 @@ export default function DigitacaoInspecaoPainel({
   erro: string | null;
   salvandoChave: string | null;
   rotuloFechar?: string;
+  podeVincularRnc: boolean;
+  rncs: RecebimentoRncDisponivel[];
   onResponder: (
     idItem: number,
     idCaracteristica: number,
     valor: string | null,
     conforme: boolean | null
   ) => Promise<void>;
-  onEscolherAvaliacao: (idItem: number, avaliacao: CodigoAvaliacao, observacao: string) => Promise<void>;
+  onEscolherAvaliacao: (
+    idItem: number,
+    avaliacao: CodigoAvaliacao,
+    observacao: string,
+    qtdeReprovada: number | null
+  ) => Promise<void>;
+  onAnexo: (idItem: number, file: File) => Promise<{ id: number; nome: string } | null | void>;
+  onExcluirAnexo: (idItem: number, anexoId: number) => Promise<void>;
+  onVincularRnc: (idItem: number, registroId: number) => Promise<void>;
   onConcluir: () => void;
 }) {
   const conferidos = produtos.filter((p) => p.conferido);
+  const [reprovacaoAberta, setReprovacaoAberta] = useState<Record<number, boolean>>({});
   if (!aberta || typeof document === 'undefined') return null;
   const porItem = new Map(inspecoes.map((item) => [item.idItem, item]));
   const pontos = conferidos.flatMap((produto) => porItem.get(produto.idItem)?.criterios ?? []);
@@ -423,7 +780,11 @@ export default function DigitacaoInspecaoPainel({
     const item = porItem.get(produto.idItem);
     const criterios = item?.criterios ?? [];
     const avaliacao = avaliacaoDaTela(criterios, item?.avaliacao);
-    return avaliacao?.sugestao != null && avaliacao.escolhida == null;
+    return (
+      (avaliacao?.sugestao != null && avaliacao.escolhida == null) ||
+      reprovacaoIncompleta(avaliacao) ||
+      reprovacaoAberta[produto.idItem] === true
+    );
   });
   const pendente = respondidos < total || faltaAvaliacao;
   const progresso = total === 0 ? 0 : Math.round((respondidos / total) * 100);
@@ -485,23 +846,15 @@ export default function DigitacaoInspecaoPainel({
               Confira a quantidade do material para abrir os pontos da inspeção.
             </p>
           ) : (
-            <div className="space-y-5">
-              {conferidos.map((produto) => {
+            <div className={conferidos.length > 1 ? 'space-y-3' : 'space-y-5'}>
+              {conferidos.map((produto, indiceItem) => {
                 const criterios = porItem.get(produto.idItem)?.criterios ?? [];
-                return (
-                  <section key={produto.idItem}>
-                    {conferidos.length > 1 ? (
-                      <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-                        <Fato rotulo="Código" valor={produto.codigoProduto ?? '—'} />
-                        <Fato rotulo="Descrição" valor={produto.descricaoProduto ?? '—'} largo />
-                        <Fato rotulo="Pedido de compra" valor={textoPedidos(produto).pedido} />
-                        <Fato rotulo="Quantidade pedida" valor={textoPedidos(produto).qtde} />
-                      </dl>
-                    ) : null}
+                const varios = conferidos.length > 1;
+                const corpo = (
+                  <>
                     {criterios.length === 0 ? (
-                      <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-600 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-300">
-                        O código {produto.codigoProduto ?? 'deste item'} não tem características de inspeção no Nomus.
-                        Não há pontos para preencher nesta entrada.
+                      <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-300">
+                        Este material não tem características de inspeção no Nomus.
                       </p>
                     ) : (
                       <div className="grid gap-3 md:grid-cols-2">
@@ -528,18 +881,64 @@ export default function DigitacaoInspecaoPainel({
                       return (
                         <AvaliacaoFinalCard
                           avaliacao={avaliacao}
+                          qtdeConferida={produto.qtdeInformada ?? 0}
+                          unidade={produto.unidadeMedida}
                           salvando={salvandoChave === `avaliacao:${produto.idItem}`}
-                          onEscolher={(codigo, observacao) =>
-                            void onEscolherAvaliacao(produto.idItem, codigo, observacao)
+                          podeVincularRnc={podeVincularRnc}
+                          rncs={rncs}
+                          onEscolher={(codigo, observacao, qtdeReprovada) =>
+                            void onEscolherAvaliacao(produto.idItem, codigo, observacao, qtdeReprovada)
                           }
-                          onObservacao={(observacao) => {
-                            const escolhida = porItem.get(produto.idItem)?.avaliacao?.escolhida;
-                            if (!escolhida) return;
-                            void onEscolherAvaliacao(produto.idItem, escolhida, observacao);
-                          }}
+                          onAnexo={(file) => onAnexo(produto.idItem, file)}
+                          onExcluirAnexo={(anexoId) => onExcluirAnexo(produto.idItem, anexoId)}
+                          onVincularRnc={(registroId) => void onVincularRnc(produto.idItem, registroId)}
+                          onReprovacaoIncompleta={(incompleta) =>
+                            setReprovacaoAberta((atual) =>
+                              atual[produto.idItem] === incompleta
+                                ? atual
+                                : { ...atual, [produto.idItem]: incompleta }
+                            )
+                          }
                         />
                       );
                     })()}
+                  </>
+                );
+                if (!varios) return <section key={produto.idItem}>{corpo}</section>;
+                const pedidos = textoPedidos(produto);
+                return (
+                  <section
+                    key={produto.idItem}
+                    className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-600"
+                  >
+                    <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-600 dark:bg-slate-900/60">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-100">
+                          {indiceItem + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {produto.codigoProduto ?? 'Item'}
+                          </p>
+                          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+                            {produto.descricaoProduto ?? '—'}
+                          </p>
+                        </div>
+                      </div>
+                      <dl className="flex shrink-0 gap-6">
+                        <div>
+                          <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Pedido</dt>
+                          <dd className="text-sm font-medium text-slate-800 dark:text-slate-100">{pedidos.pedido}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                            Qtde pedida
+                          </dt>
+                          <dd className="text-sm font-medium text-slate-800 dark:text-slate-100">{pedidos.qtde}</dd>
+                        </div>
+                      </dl>
+                    </header>
+                    <div className="space-y-3 p-4">{corpo}</div>
                   </section>
                 );
               })}
@@ -554,7 +953,7 @@ export default function DigitacaoInspecaoPainel({
               : respondidos < total
                 ? `Faltam ${total - respondidos} ${total - respondidos === 1 ? 'ponto' : 'pontos'}.`
                 : faltaAvaliacao
-                  ? 'Escolha a avaliação final para concluir a inspeção.'
+                  ? 'Escolha a avaliação final. Na reprovação, informe a quantidade guardada e a observação.'
                   : 'Inspeção pronta. Concluir devolve o documento à Mesa.'}
           </p>
           <button

@@ -538,6 +538,8 @@ model RecebimentoConferencia {
   rncAnexadoPorLogin    String?
   /// Quando a quantidade de algum item não fechou e o e-mail da Qualidade já saiu nesta volta.
   qualidadeAvisadaEm    DateTime?
+  /// quantidade = divergência de contagem. inspecao = material reprovado aguardando RNC.
+  qualidadeMotivo       String?
   /// RNC do SGQ vinculada à volta atual. Ao reenviar, o número fica no ciclo arquivado.
   rncRegistroId         Int?
   rncNumero             String?
@@ -625,15 +627,40 @@ model RecebimentoInspecaoAvaliacao {
   idItemDocumento    Int
   idProduto          Int
   avaliacao          String
-  /// Texto livre. Opcional em qualquer resultado.
+  /// Texto livre. Obrigatória só quando a avaliação é reprovado.
   observacao         String?
+  /// Quantidade que fica guardada. O restante da contagem segue liberado.
+  qtdeReprovada      Float?
+  anexoNome          String?
+  anexoCaminho       String?
+  anexoMime          String?
+  rncRegistroId      Int?
+  rncNumero          String?
+  rncVinculadoPorLogin String?
+  /// material_guardado quando a avaliação é reprovado.
+  tratativa          String?
   escolhidaPorLogin  String?
   escolhidaEm        DateTime @default(now())
   conferencia        RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+  anexos             RecebimentoInspecaoAnexo[]
 
   @@unique([conferenciaId, idItemDocumento])
   @@index([conferenciaId])
   @@map("recebimento_inspecao_avaliacao")
+}
+
+/// Arquivos da reprovação da inspeção. Pode haver mais de um por material.
+model RecebimentoInspecaoAnexo {
+  id          Int      @id @default(autoincrement())
+  avaliacaoId Int
+  nome        String
+  caminho     String
+  mime        String
+  criadoEm    DateTime @default(now())
+  avaliacao   RecebimentoInspecaoAvaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+
+  @@index([avaliacaoId])
+  @@map("recebimento_inspecao_anexo")
 }
 
 /// Tipos de mensagem automática WhatsApp (Integração → SMS)

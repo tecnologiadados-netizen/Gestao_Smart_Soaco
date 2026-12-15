@@ -30,6 +30,7 @@ import {
   cancelarConferencia,
   concluirConferenciaPorMovimentacaoAlterada,
   deliberarConferente,
+  concluirRncInspecaoConferencia,
   devolverConferenciaParaMesa,
   listarConferenciasPorDocumentos,
   listarConferenciasPorStatus,
@@ -63,13 +64,23 @@ import {
   usuarioNaListaEmailQualidade,
   setDestinatariosQualidadeConferencia,
 } from '../services/recebimentoQualidadeEmail.js';
-import { saveRecebimentoRnc, resolveRecebimentoRncAbsPath } from '../utils/recebimentoRncUpload.js';
 import {
+  apagarRecebimentoInspecaoAnexo,
+  resolveRecebimentoInspecaoAnexoAbsPath,
+  resolveRecebimentoRncAbsPath,
+  saveRecebimentoInspecaoAnexo,
+  saveRecebimentoRnc,
+} from '../utils/recebimentoRncUpload.js';
+import {
+  anexarReprovacaoInspecao,
+  excluirAnexoReprovacaoInspecao,
   montarInspecaoDoDocumento,
   salvarAvaliacaoFinal,
   salvarRespostaInspecao,
   textoInspecaoPendente,
+  vincularRncReprovacaoInspecao,
 } from '../data/recebimentoInspecaoRepository.js';
+import { registrarAvaliacaoInspecaoReprovada } from '../services/recebimentoInspecaoAvaliacaoFornecedor.js';
 import { avaliacaoFinalValida } from '../data/recebimentoInspecaoPlano.js';
 
 function notificarDocumentoEnviadoConferencia(numeroDocumento: string | null, idDocumento: number): void {
@@ -298,6 +309,11 @@ type HistoricoInspecaoDto = {
   criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
   avaliacao: string | null;
   observacao: string | null;
+  qtdeReprovada?: number | null;
+  tratativa?: string | null;
+  anexoNome?: string | null;
+  anexos?: Array<{ id: number; nome: string }>;
+  rncNumero?: string | null;
 };
 
 type HistoricoVoltaDto = {
@@ -328,7 +344,10 @@ async function inspecoesVivasDaConferencia(conferenciaId: number): Promise<Histo
       where: { conferenciaId },
       orderBy: { id: 'asc' },
     }),
-    prisma.recebimentoInspecaoAvaliacao.findMany({ where: { conferenciaId } }),
+    prisma.recebimentoInspecaoAvaliacao.findMany({
+      where: { conferenciaId },
+      include: { anexos: { orderBy: { id: 'asc' } } },
+    }),
   ]);
   const porItem = new Map<number, HistoricoInspecaoDto>();
   for (const resultado of resultados) {
@@ -354,9 +373,43 @@ async function inspecoesVivasDaConferencia(conferenciaId: number): Promise<Histo
     };
     item.avaliacao = avaliacao.avaliacao;
     item.observacao = avaliacao.observacao;
+    item.qtdeReprovada = avaliacao.qtdeReprovada;
+    item.tratativa = avaliacao.tratativa;
+    item.anexoNome =
+      avaliacao.anexos.length > 0
+        ? avaliacao.anexos.map((anexo) => anexo.nome).join(', ')
+        : avaliacao.anexoNome;
+    item.anexos = avaliacao.anexos.map((anexo) => ({ id: anexo.id, nome: anexo.nome }));
+    item.rncNumero = avaliacao.rncNumero;
     porItem.set(avaliacao.idItemDocumento, item);
   }
   return [...porItem.values()];
+}
+
+function inspecaoHistoricoPublica(inspecao: {
+  idItem: number;
+  criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
+  avaliacao: string | null;
+  observacao: string | null;
+  qtdeReprovada?: number | null;
+  tratativa?: string | null;
+  anexoNome?: string | null;
+  anexos?: Array<{ id: number; nome: string }>;
+  rncNumero?: string | null;
+}): HistoricoInspecaoDto {
+  return {
+    idItem: inspecao.idItem,
+    criterios: inspecao.criterios,
+    avaliacao: inspecao.avaliacao,
+    observacao: inspecao.observacao,
+    qtdeReprovada: inspecao.qtdeReprovada ?? null,
+    tratativa: inspecao.tratativa ?? null,
+    anexoNome: inspecao.anexoNome ?? null,
+    anexos: (inspecao.anexos ?? [])
+      .filter((anexo) => Number.isFinite(anexo.id) && Boolean(anexo.nome))
+      .map((anexo) => ({ id: anexo.id, nome: anexo.nome })),
+    rncNumero: inspecao.rncNumero ?? null,
+  };
 }
 
 async function montarHistoricosConferencia(
@@ -394,7 +447,7 @@ async function montarHistoricosConferencia(
       conferenteNome: ciclo.conferenteNome,
       conferenteLogin: ciclo.conferenteLogin,
       itens: montarItensHistorico(ciclo.itens),
-      inspecoes: ciclo.inspecoes,
+      inspecoes: ciclo.inspecoes.map(inspecaoHistoricoPublica),
       rncNumero: ciclo.rncNumero,
       rncVinculadoPorLogin: ciclo.rncVinculadoPorLogin,
     };
@@ -529,6 +582,22 @@ export async function getRecebimentoMesaItens(req: Request, res: Response): Prom
           vinculadoPorLogin: local.rncVinculadoPorLogin,
         }
       : null,
+    qualidadeMotivo: local?.qualidadeMotivo ?? null,
+    reprovacoes: local
+      ? (
+          await prisma.recebimentoInspecaoAvaliacao.findMany({
+            where: { conferenciaId: local.id, avaliacao: 'reprovado' },
+            orderBy: { id: 'asc' },
+          })
+        ).map((row) => ({
+          idItem: row.idItemDocumento,
+          qtdeReprovada: row.qtdeReprovada,
+          observacao: row.observacao,
+          anexoNome: row.anexoNome,
+          rncNumero: row.rncNumero,
+          tratativa: row.tratativa,
+        }))
+      : [],
   });
 }
 
@@ -625,6 +694,7 @@ export async function postRecebimentoMesaDeliberar(req: Request, res: Response):
       numeroDocumento: numeroDocumento || null,
       conferente: { id: conferente.id, login: conferente.login, nome: conferente.nome },
       atribuidoPor: mesa,
+      preservarItensConferidos: conferenciaAtual?.status === RECEBIMENTO_STATUS.EM_CONFERENCIA,
     });
     notificarDocumentoEnviadoConferencia(local.numeroDocumento ?? numeroDocumento, idDocumento);
     res.json({
@@ -1006,6 +1076,7 @@ export async function getRecebimentoDigitacaoDocumento(req: Request, res: Respon
     ),
     inspecoes: inspecao.inspecoes,
     inspecaoErro: inspecao.erro,
+    podeVincularRnc: await usuarioNaListaEmailQualidade(usuario.id),
     erro: erro || undefined,
   });
 }
@@ -1162,19 +1233,58 @@ export async function postRecebimentoDigitacaoDevolver(req: Request, res: Respon
     return;
   }
 
-  const atualizado = await devolverConferenciaParaMesa(
-    local.id,
-    statusAoDevolverConferencia(itens, linhas)
-  );
-  const emailAviso =
-    atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE
+  const reprovacoes = await prisma.recebimentoInspecaoAvaliacao.findMany({
+    where: { conferenciaId: local.id, avaliacao: 'reprovado' },
+  });
+  const semRnc = reprovacoes.some((row) => row.rncRegistroId == null);
+  let status = statusAoDevolverConferencia(itens, linhas);
+  let qualidadeMotivo: string | null = null;
+  if (status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) qualidadeMotivo = 'quantidade';
+  else if (reprovacoes.length > 0 && semRnc) {
+    status = RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE;
+    qualidadeMotivo = 'inspecao';
+  } else if (reprovacoes.length > 0) {
+    status = RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS;
+    qualidadeMotivo = 'inspecao';
+  }
+  const rncItem = reprovacoes.find((row) => row.rncRegistroId != null && row.rncNumero);
+  const atualizado = await devolverConferenciaParaMesa({
+    conferenciaId: local.id,
+    status,
+    qualidadeMotivo,
+    rnc:
+      qualidadeMotivo !== 'quantidade' && rncItem?.rncRegistroId != null && rncItem.rncNumero
+        ? {
+            registroId: rncItem.rncRegistroId,
+            numero: rncItem.rncNumero,
+            login: rncItem.rncVinculadoPorLogin,
+          }
+        : null,
+  });
+  const emailQualidade =
+    atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE && qualidadeMotivo === 'quantidade'
       ? await avisarQualidadeUmaVez(local, idDocumento)
       : null;
+  let emailAvaliacao: string | null = null;
+  if (reprovacoes.length > 0) {
+    const porItem = new Map(itens.map((it) => [it.idItem, it.descricaoProduto]));
+    const avaliacao = await registrarAvaliacaoInspecaoReprovada({
+      idDocumento,
+      usuarioLogin: usuario.login,
+      itens: reprovacoes.map((row) => ({
+        descricao: porItem.get(row.idItemDocumento)?.trim() || `Item ${row.idItemDocumento}`,
+        qtdeReprovada: row.qtdeReprovada ?? 0,
+      })),
+    });
+    emailAvaliacao = avaliacao.aviso;
+  }
+  const emailAviso = [emailQualidade, emailAvaliacao].filter((texto) => texto).join(' ') || null;
   res.json({
     ok: true,
     status: atualizado.status,
     statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
     contatarQualidade: atualizado.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+    qualidadeMotivo,
     emailAviso,
   });
 }
@@ -1281,6 +1391,23 @@ export async function postRecebimentoDigitacaoAvaliacao(req: Request, res: Respo
     return;
   }
 
+  let qtdeReprovada: number | null = null;
+  if (avaliacao === 'reprovado') {
+    if (!observacao) {
+      res.status(400).json({ error: 'A observação é obrigatória na reprovação.' });
+      return;
+    }
+    const qtde = Number(req.body?.qtdeReprovada);
+    if (!Number.isFinite(qtde) || qtde <= 0) {
+      res.status(400).json({ error: 'Informe a quantidade reprovada. Ela fica guardada.' });
+      return;
+    }
+    if (qtde > linha.qtdeInformada + 0.0001) {
+      res.status(400).json({ error: 'A quantidade reprovada não pode passar da quantidade conferida.' });
+      return;
+    }
+    qtdeReprovada = qtde;
+  }
   try {
     const resultado = await salvarAvaliacaoFinal({
       conferenciaId: local.id,
@@ -1288,6 +1415,8 @@ export async function postRecebimentoDigitacaoAvaliacao(req: Request, res: Respo
       idProduto: linha.idProduto,
       avaliacao,
       observacao,
+      qtdeReprovada,
+      qtdeConferida: linha.qtdeInformada,
       login: usuario.login,
     });
     res.json({ ok: true, idItem, avaliacao: resultado });
@@ -1297,6 +1426,135 @@ export async function postRecebimentoDigitacaoAvaliacao(req: Request, res: Respo
     res.status(indisponivel ? 503 : 400).json({
       error: indisponivel ? 'Não foi possível ler a inspeção do produto no Nomus.' : msg,
     });
+  }
+}
+
+/**
+ * POST /api/recebimento/digitacao/documentos/:id/inspecao/anexo
+ * body: { idItem, arquivo: { fileName, contentBase64 } }
+ */
+export async function postRecebimentoDigitacaoInspecaoAnexo(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const idItem = Math.trunc(Number(req.body?.idItem));
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!conferenciaDoConferente(local, usuario.id)) {
+    res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
+    return;
+  }
+  const arquivo = req.body?.arquivo as { fileName?: string; contentBase64?: string } | undefined;
+  if (!arquivo?.fileName || !arquivo.contentBase64 || !Number.isFinite(idItem) || idItem <= 0) {
+    res.status(400).json({ error: 'Anexe o arquivo da reprovação.' });
+    return;
+  }
+  try {
+    const salvo = saveRecebimentoInspecaoAnexo({
+      fileName: arquivo.fileName,
+      contentBase64: arquivo.contentBase64,
+    });
+    const anexo = await anexarReprovacaoInspecao({
+      conferenciaId: local.id,
+      idItem,
+      nomeArquivo: salvo.originalName,
+      caminhoArquivo: salvo.storagePath,
+      mimeType: salvo.mimeType,
+    });
+    res.json({ ok: true, anexo });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+/**
+ * POST /api/recebimento/digitacao/documentos/:id/inspecao/anexo/excluir
+ * body: { idItem, anexoId }
+ */
+export async function postRecebimentoDigitacaoInspecaoAnexoExcluir(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const idItem = Math.trunc(Number(req.body?.idItem));
+  const anexoId = Math.trunc(Number(req.body?.anexoId));
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!conferenciaDoConferente(local, usuario.id)) {
+    res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
+    return;
+  }
+  if (!Number.isFinite(idItem) || idItem <= 0 || !Number.isFinite(anexoId) || anexoId <= 0) {
+    res.status(400).json({ error: 'Informe o anexo que será excluído.' });
+    return;
+  }
+  try {
+    const excluido = await excluirAnexoReprovacaoInspecao({
+      conferenciaId: local.id,
+      idItem,
+      anexoId,
+    });
+    try {
+      apagarRecebimentoInspecaoAnexo(excluido.caminho);
+    } catch {
+      /* A lista já não mostra o arquivo. */
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+/**
+ * POST /api/recebimento/digitacao/documentos/:id/inspecao/rnc
+ * body: { idItem, registroId }
+ */
+export async function postRecebimentoDigitacaoInspecaoRnc(req: Request, res: Response): Promise<void> {
+  const usuario = await usuarioLogado(req);
+  if (!usuario) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  if (!(await usuarioNaListaEmailQualidade(usuario.id))) {
+    res.status(403).json({ error: 'Só quem recebe o e-mail da qualidade vincula a RNC.' });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const idItem = Math.trunc(Number(req.body?.idItem));
+  const registroId = Math.trunc(Number(req.body?.registroId));
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!conferenciaDoConferente(local, usuario.id)) {
+    res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
+    return;
+  }
+  const registro = await prisma.sgqRegistro.findUnique({
+    where: { id: registroId },
+    select: { id: true, tipo: true, numero: true, status: true },
+  });
+  if (!registro || registro.tipo !== 'rnc' || !['aberto', 'em_tratamento'].includes(registro.status)) {
+    res.status(400).json({ error: 'Essa RNC não está disponível para vínculo.' });
+    return;
+  }
+  try {
+    const vinculo = await vincularRncReprovacaoInspecao({
+      conferenciaId: local.id,
+      idItem,
+      registroId: registro.id,
+      numero: registro.numero,
+      login: usuario.login,
+    });
+    res.json({ ok: true, ...vinculo });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
   }
 }
 
@@ -1659,6 +1917,34 @@ export async function postRecebimentoMesaVincularRnc(req: Request, res: Response
     res.status(400).json({ error: 'Essa RNC não está disponível para vínculo.' });
     return;
   }
+  if (local.qualidadeMotivo === 'inspecao') {
+    const atualizado = await concluirRncInspecaoConferencia({
+      conferenciaId: local.id,
+      registroId: registro.id,
+      numero: registro.numero,
+      login: usuario.login,
+    });
+    res.json({
+      ok: true,
+      status: atualizado.status,
+      statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+      rncVinculo: {
+        registroId: atualizado.rncRegistroId,
+        numero: atualizado.rncNumero,
+        vinculadoEm: atualizado.rncVinculadoEm,
+        vinculadoPorLogin: atualizado.rncVinculadoPorLogin,
+      },
+    });
+    return;
+  }
+  await prisma.recebimentoInspecaoAvaliacao.updateMany({
+    where: { conferenciaId: local.id, avaliacao: 'reprovado', rncRegistroId: null },
+    data: {
+      rncRegistroId: registro.id,
+      rncNumero: registro.numero,
+      rncVinculadoPorLogin: usuario.login,
+    },
+  });
   const atualizado = await vincularRncRegistroConferencia({
     conferenciaId: local.id,
     registroId: registro.id,
@@ -1734,6 +2020,50 @@ export async function postRecebimentoMesaRnc(req: Request, res: Response): Promi
     const msg = err instanceof Error ? err.message : String(err);
     res.status(400).json({ error: msg });
   }
+}
+
+export async function getRecebimentoInspecaoAnexo(req: Request, res: Response): Promise<void> {
+  const idDocumento = Math.trunc(Number(req.params.id));
+  const anexoId = Math.trunc(Number(req.params.anexoId));
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0 || !Number.isFinite(anexoId) || anexoId <= 0) {
+    res.status(400).json({ error: 'Anexo inválido.' });
+    return;
+  }
+  const local = await obterConferenciaPorDocumento(idDocumento);
+  if (!local) {
+    res.status(404).json({ error: 'Documento não encontrado.' });
+    return;
+  }
+  const vivo = await prisma.recebimentoInspecaoAnexo.findFirst({
+    where: { id: anexoId, avaliacao: { conferenciaId: local.id } },
+  });
+  let nome = vivo?.nome ?? null;
+  let caminho = vivo?.caminho ?? null;
+  let mime = vivo?.mime ?? null;
+  if (!vivo) {
+    const ciclos = await listarCiclosConferencia(local.id);
+    for (const ciclo of ciclos) {
+      for (const inspecao of ciclo.inspecoes) {
+        const achado = inspecao.anexos?.find((anexo) => anexo.id === anexoId && anexo.caminho);
+        if (!achado?.caminho) continue;
+        nome = achado.nome;
+        caminho = achado.caminho;
+        mime = achado.mime ?? null;
+      }
+    }
+  }
+  const abs = resolveRecebimentoInspecaoAnexoAbsPath(caminho);
+  if (!nome || !abs) {
+    res.status(404).json({ error: 'Anexo não encontrado neste documento.' });
+    return;
+  }
+  const seguro = nome.replace(/[\r\n"]/g, '') || 'anexo';
+  res.setHeader('Content-Type', mime || 'application/octet-stream');
+  res.setHeader(
+    'Content-Disposition',
+    `inline; filename="${seguro}"; filename*=UTF-8''${encodeURIComponent(nome)}`
+  );
+  res.sendFile(abs);
 }
 
 export async function getRecebimentoMesaRncArquivo(req: Request, res: Response): Promise<void> {

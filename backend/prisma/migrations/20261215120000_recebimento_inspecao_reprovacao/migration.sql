@@ -1,0 +1,9 @@
+ALTER TABLE "recebimento_conferencia" ADD COLUMN "qualidadeMotivo" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "qtdeReprovada" REAL;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "anexoNome" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "anexoCaminho" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "anexoMime" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "rncRegistroId" INTEGER;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "rncNumero" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "rncVinculadoPorLogin" TEXT;
+ALTER TABLE "recebimento_inspecao_avaliacao" ADD COLUMN "tratativa" TEXT;

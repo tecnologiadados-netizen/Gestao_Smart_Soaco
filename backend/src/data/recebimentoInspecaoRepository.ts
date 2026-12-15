@@ -39,12 +39,32 @@ export type CriterioInspecaoDto = {
   prazo: PrazoAutomaticoDto | null;
 };
 
+export type AnexoInspecaoDto = {
+  id: number;
+  nome: string;
+};
+
 export type AvaliacaoFinalDto = {
   sugestao: AvaliacaoFinalCodigo | null;
   escolhida: AvaliacaoFinalCodigo | null;
   naoConformes: number;
   total: number;
   observacao: string | null;
+  qtdeReprovada: number | null;
+  anexoNome: string | null;
+  anexos: AnexoInspecaoDto[];
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  tratativa: string | null;
+};
+
+type ReprovacaoSalva = {
+  qtdeReprovada: number | null;
+  anexoNome: string | null;
+  anexos: AnexoInspecaoDto[];
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  tratativa: string | null;
 };
 
 export type InspecaoItemDto = {
@@ -54,10 +74,20 @@ export type InspecaoItemDto = {
   avaliacao: AvaliacaoFinalDto | null;
 };
 
+const REPROVACAO_VAZIA: ReprovacaoSalva = {
+  qtdeReprovada: null,
+  anexoNome: null,
+  anexos: [],
+  rncRegistroId: null,
+  rncNumero: null,
+  tratativa: null,
+};
+
 export function montarAvaliacaoFinal(
   criterios: CriterioInspecaoDto[],
   escolhida: string | null,
-  observacao: string | null = null
+  observacao: string | null = null,
+  reprovacao: ReprovacaoSalva = REPROVACAO_VAZIA
 ): AvaliacaoFinalDto | null {
   if (criterios.length === 0) return null;
   const completos = criterios.every((criterio) =>
@@ -73,6 +103,26 @@ export function montarAvaliacaoFinal(
     naoConformes,
     total: criterios.length,
     observacao: observacao?.trim() || null,
+    qtdeReprovada: reprovacao.qtdeReprovada,
+    anexoNome: reprovacao.anexoNome,
+    anexos: reprovacao.anexos,
+    rncRegistroId: reprovacao.rncRegistroId,
+    rncNumero: reprovacao.rncNumero,
+    tratativa: reprovacao.tratativa,
+  };
+}
+
+function reprovacaoDaLinha(
+  row: (ReprovacaoSalva & { anexos?: Array<{ id: number; nome: string }> }) | undefined
+): ReprovacaoSalva {
+  if (!row) return REPROVACAO_VAZIA;
+  return {
+    qtdeReprovada: row.qtdeReprovada,
+    anexoNome: row.anexoNome,
+    anexos: (row.anexos ?? []).map((anexo) => ({ id: anexo.id, nome: anexo.nome })),
+    rncRegistroId: row.rncRegistroId,
+    rncNumero: row.rncNumero,
+    tratativa: row.tratativa,
   };
 }
 
@@ -258,7 +308,10 @@ export async function montarInspecaoDoDocumento(
       conferencia
         ? queryPedidosCompraDoDocumento(conferencia.idDocumentoEstoque)
         : Promise.resolve({ porItem: new Map<number, RecebimentoPedidoCompraItem[]>() }),
-      prisma.recebimentoInspecaoAvaliacao.findMany({ where: { conferenciaId } }),
+      prisma.recebimentoInspecaoAvaliacao.findMany({
+        where: { conferenciaId },
+        include: { anexos: { orderBy: { id: 'asc' } } },
+      }),
     ]);
     const dataEnvio = conferencia?.atribuidoEm ? dataCalendarioBrasil(conferencia.atribuidoEm) : null;
     const escolhaPorItem = new Map(escolhas.map((row) => [row.idItemDocumento, row]));
@@ -280,7 +333,8 @@ export async function montarInspecaoDoDocumento(
         avaliacao: montarAvaliacaoFinal(
           criterios,
           escolhaPorItem.get(it.idItem)?.avaliacao ?? null,
-          escolhaPorItem.get(it.idItem)?.observacao ?? null
+          escolhaPorItem.get(it.idItem)?.observacao ?? null,
+          reprovacaoDaLinha(escolhaPorItem.get(it.idItem))
         ),
       });
     }
@@ -327,6 +381,13 @@ export async function textoInspecaoPendente(
     (item) => item.avaliacao != null && item.avaliacao.sugestao != null && item.avaliacao.escolhida == null
   );
   if (semAvaliacao) return 'Escolha a avaliação final antes de devolver à Mesa.';
+  const reprovadoIncompleto = painel.inspecoes.some((item) => {
+    if (item.avaliacao?.escolhida !== 'reprovado') return false;
+    return !item.avaliacao.observacao || !(item.avaliacao.qtdeReprovada != null && item.avaliacao.qtdeReprovada > 0);
+  });
+  if (reprovadoIncompleto) {
+    return 'Na reprovação, informe a quantidade guardada e a observação antes de concluir a inspeção.';
+  }
   return null;
 }
 
@@ -336,6 +397,8 @@ export async function salvarAvaliacaoFinal(params: {
   idProduto: number;
   avaliacao: AvaliacaoFinalCodigo;
   observacao: string | null;
+  qtdeReprovada: number | null;
+  qtdeConferida: number;
   login: string | null;
 }): Promise<AvaliacaoFinalDto> {
   const painel = await montarInspecaoDoDocumento(params.conferenciaId, [
@@ -347,7 +410,46 @@ export async function salvarAvaliacaoFinal(params: {
   if (item.avaliacao.sugestao == null) {
     throw new Error('Responda todos os pontos antes da avaliação final.');
   }
-  await prisma.recebimentoInspecaoAvaliacao.upsert({
+  if (params.avaliacao === 'reprovado') {
+    if (!params.observacao) throw new Error('A observação é obrigatória na reprovação.');
+    if (params.qtdeReprovada == null || !(params.qtdeReprovada > 0)) {
+      throw new Error('Informe a quantidade reprovada. Ela fica guardada.');
+    }
+    if (params.qtdeReprovada > params.qtdeConferida + 0.0001) {
+      throw new Error('A quantidade reprovada não pode passar da quantidade conferida.');
+    }
+  }
+  const anterior = await prisma.recebimentoInspecaoAvaliacao.findUnique({
+    where: {
+      conferenciaId_idItemDocumento: {
+        conferenciaId: params.conferenciaId,
+        idItemDocumento: params.idItem,
+      },
+    },
+  });
+  const reprovado = params.avaliacao === 'reprovado';
+  const dadosReprovacao = reprovado
+    ? {
+        qtdeReprovada: params.qtdeReprovada,
+        tratativa: 'material_guardado',
+        anexoNome: anterior?.anexoNome ?? null,
+        anexoCaminho: anterior?.anexoCaminho ?? null,
+        anexoMime: anterior?.anexoMime ?? null,
+        rncRegistroId: anterior?.rncRegistroId ?? null,
+        rncNumero: anterior?.rncNumero ?? null,
+        rncVinculadoPorLogin: anterior?.rncVinculadoPorLogin ?? null,
+      }
+    : {
+        qtdeReprovada: null,
+        tratativa: null,
+        anexoNome: null,
+        anexoCaminho: null,
+        anexoMime: null,
+        rncRegistroId: null,
+        rncNumero: null,
+        rncVinculadoPorLogin: null,
+      };
+  const gravada = await prisma.recebimentoInspecaoAvaliacao.upsert({
     where: {
       conferenciaId_idItemDocumento: {
         conferenciaId: params.conferenciaId,
@@ -362,6 +464,7 @@ export async function salvarAvaliacaoFinal(params: {
       observacao: params.observacao,
       escolhidaPorLogin: params.login,
       escolhidaEm: new Date(),
+      ...dadosReprovacao,
     },
     update: {
       idProduto: params.idProduto,
@@ -369,9 +472,134 @@ export async function salvarAvaliacaoFinal(params: {
       observacao: params.observacao,
       escolhidaPorLogin: params.login,
       escolhidaEm: new Date(),
+      ...dadosReprovacao,
     },
   });
-  return { ...item.avaliacao, escolhida: params.avaliacao, observacao: params.observacao };
+  if (!reprovado) {
+    await prisma.recebimentoInspecaoAnexo.deleteMany({ where: { avaliacaoId: gravada.id } });
+  }
+  const anexos = reprovado
+    ? (
+        await prisma.recebimentoInspecaoAnexo.findMany({
+          where: { avaliacaoId: gravada.id },
+          orderBy: { id: 'asc' },
+        })
+      ).map((anexo) => ({ id: anexo.id, nome: anexo.nome }))
+    : [];
+  return {
+    ...item.avaliacao,
+    escolhida: params.avaliacao,
+    observacao: params.observacao,
+    qtdeReprovada: dadosReprovacao.qtdeReprovada,
+    anexoNome: anexos.map((anexo) => anexo.nome).join(', ') || null,
+    anexos,
+    rncRegistroId: dadosReprovacao.rncRegistroId,
+    rncNumero: dadosReprovacao.rncNumero,
+    tratativa: dadosReprovacao.tratativa,
+  };
+}
+
+export async function anexarReprovacaoInspecao(params: {
+  conferenciaId: number;
+  idItem: number;
+  nomeArquivo: string;
+  caminhoArquivo: string;
+  mimeType: string;
+}): Promise<AnexoInspecaoDto> {
+  const row = await prisma.recebimentoInspecaoAvaliacao.findUnique({
+    where: {
+      conferenciaId_idItemDocumento: {
+        conferenciaId: params.conferenciaId,
+        idItemDocumento: params.idItem,
+      },
+    },
+  });
+  if (!row || row.avaliacao !== 'reprovado') {
+    throw new Error('Anexe o arquivo depois de reprovar o material.');
+  }
+  const criado = await prisma.recebimentoInspecaoAnexo.create({
+    data: {
+      avaliacaoId: row.id,
+      nome: params.nomeArquivo,
+      caminho: params.caminhoArquivo,
+      mime: params.mimeType,
+    },
+  });
+  const todos = await prisma.recebimentoInspecaoAnexo.findMany({
+    where: { avaliacaoId: row.id },
+    orderBy: { id: 'asc' },
+  });
+  await prisma.recebimentoInspecaoAvaliacao.update({
+    where: { id: row.id },
+    data: { anexoNome: todos.map((anexo) => anexo.nome).join(', ') },
+  });
+  return { id: criado.id, nome: criado.nome };
+}
+
+export async function excluirAnexoReprovacaoInspecao(params: {
+  conferenciaId: number;
+  idItem: number;
+  anexoId: number;
+}): Promise<{ caminho: string }> {
+  const row = await prisma.recebimentoInspecaoAvaliacao.findUnique({
+    where: {
+      conferenciaId_idItemDocumento: {
+        conferenciaId: params.conferenciaId,
+        idItemDocumento: params.idItem,
+      },
+    },
+  });
+  if (!row || row.avaliacao !== 'reprovado') {
+    throw new Error('Exclua o arquivo na reprovação do material.');
+  }
+  const anexo = await prisma.recebimentoInspecaoAnexo.findFirst({
+    where: { id: params.anexoId, avaliacaoId: row.id },
+  });
+  if (!anexo) throw new Error('Este anexo não está nesta reprovação.');
+  await prisma.recebimentoInspecaoAnexo.delete({ where: { id: anexo.id } });
+  const restantes = await prisma.recebimentoInspecaoAnexo.findMany({
+    where: { avaliacaoId: row.id },
+    orderBy: { id: 'asc' },
+  });
+  await prisma.recebimentoInspecaoAvaliacao.update({
+    where: { id: row.id },
+    data: {
+      anexoNome: restantes.length > 0 ? restantes.map((item) => item.nome).join(', ') : null,
+      ...(row.anexoCaminho === anexo.caminho
+        ? { anexoCaminho: null, anexoMime: null }
+        : {}),
+    },
+  });
+  return { caminho: anexo.caminho };
+}
+
+export async function vincularRncReprovacaoInspecao(params: {
+  conferenciaId: number;
+  idItem: number;
+  registroId: number;
+  numero: string;
+  login: string;
+}): Promise<{ rncRegistroId: number; rncNumero: string }> {
+  const row = await prisma.recebimentoInspecaoAvaliacao.findUnique({
+    where: {
+      conferenciaId_idItemDocumento: {
+        conferenciaId: params.conferenciaId,
+        idItemDocumento: params.idItem,
+      },
+    },
+  });
+  if (!row || row.avaliacao !== 'reprovado') {
+    throw new Error('Vincule a RNC depois de reprovar o material.');
+  }
+  await prisma.recebimentoInspecaoAvaliacao.update({
+    where: { id: row.id },
+    data: {
+      rncRegistroId: params.registroId,
+      rncNumero: params.numero,
+      rncVinculadoPorLogin: params.login,
+    },
+  });
+  return { rncRegistroId: params.registroId, rncNumero: params.numero };
 }
 
 export async function salvarRespostaInspecao(params: {

@@ -18,6 +18,9 @@ import {
   postRecebimentoDigitacaoDevolver,
   postRecebimentoDigitacaoAvaliacao,
   postRecebimentoDigitacaoInspecao,
+  postRecebimentoDigitacaoInspecaoAnexo,
+  postRecebimentoDigitacaoInspecaoAnexoExcluir,
+  postRecebimentoDigitacaoInspecaoRnc,
   postRecebimentoDigitacaoItem,
   postRecebimentoMesaAcao,
   postRecebimentoMesaCancelar,
@@ -25,6 +28,7 @@ import {
   getRecebimentoTratativa,
   putRecebimentoTratativa,
   postRecebimentoMesaRnc,
+  getRecebimentoInspecaoAnexo,
   getRecebimentoMesaRncArquivo,
   postRecebimentoMesaDevolverConferente,
   getRecebimentoQualidadeEmail,
@@ -122,6 +126,45 @@ router.post(
   async503(postRecebimentoMesaRnc)
 );
 router.get('/mesa/documentos/:id/rnc', verMesa, async503(getRecebimentoMesaRncArquivo));
+
+const verAnexoInspecao: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const login = req.user?.login;
+    if (!login) {
+      res.status(401).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const perms = await getPermissoesUsuario(login);
+    const liberado = [
+      PERMISSOES.RECEBIMENTO_MESA,
+      PERMISSOES.RECEBIMENTO_CONFERENTE,
+      PERMISSOES.RECEBIMENTO_TOTAL,
+      PERMISSOES.RECEBIMENTO_HISTORICO,
+    ].some((permissao) => perms.includes(permissao));
+    if (liberado) {
+      next();
+      return;
+    }
+    const usuario = await prisma.usuario.findUnique({ where: { login }, select: { id: true } });
+    if (usuario && (await usuarioNaListaEmailQualidade(usuario.id))) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'Sem permissão para esta ação.', code: 'permission_denied' });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : String(err);
+    console.error('[recebimentoRoutes]', cause);
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Serviço temporariamente indisponível. Tente novamente.', cause });
+    }
+  }
+};
+
+router.get(
+  '/documentos/:id/inspecao/anexos/:anexoId',
+  verAnexoInspecao,
+  async503(getRecebimentoInspecaoAnexo)
+);
 router.post(
   '/mesa/documentos/:id/devolver-conferente',
   validateCsrf,
@@ -166,6 +209,24 @@ router.post(
   validateCsrf,
   verConferente,
   async503(postRecebimentoDigitacaoAvaliacao)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao/anexo',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoInspecaoAnexo)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao/anexo/excluir',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoInspecaoAnexoExcluir)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao/rnc',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoInspecaoRnc)
 );
 router.get('/digitacao/historico', verHistorico, async503(getRecebimentoDigitacaoHistorico));
 router.get(

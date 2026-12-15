@@ -53,6 +53,7 @@ export type RecebimentoConferenciaLocal = {
   rncVinculadoEm: Date | null;
   rncVinculadoPorLogin: string | null;
   qualidadeAvisadaEm: Date | null;
+  qualidadeMotivo: string | null;
 };
 
 export type RecebimentoConferenteOpcao = {
@@ -99,6 +100,7 @@ function mapRow(row: {
   rncVinculadoEm: Date | null;
   rncVinculadoPorLogin: string | null;
   qualidadeAvisadaEm: Date | null;
+  qualidadeMotivo: string | null;
 }): RecebimentoConferenciaLocal {
   return {
     id: row.id,
@@ -132,6 +134,7 @@ function mapRow(row: {
     rncVinculadoEm: row.rncVinculadoEm,
     rncVinculadoPorLogin: row.rncVinculadoPorLogin,
     qualidadeAvisadaEm: row.qualidadeAvisadaEm,
+    qualidadeMotivo: row.qualidadeMotivo,
   };
 }
 
@@ -269,7 +272,10 @@ export async function deliberarConferente(params: {
             where: { conferenciaId: existente.id },
             orderBy: { id: 'asc' },
           }),
-          tx.recebimentoInspecaoAvaliacao.findMany({ where: { conferenciaId: existente.id } }),
+          tx.recebimentoInspecaoAvaliacao.findMany({
+            where: { conferenciaId: existente.id },
+            include: { anexos: { orderBy: { id: 'asc' } } },
+          }),
         ]);
         const inspecoes = new Map<number, InspecaoCicloArquivada>();
         for (const resultado of resultados) {
@@ -295,6 +301,19 @@ export async function deliberarConferente(params: {
           };
           atual.avaliacao = avaliacao.avaliacao;
           atual.observacao = avaliacao.observacao;
+          atual.qtdeReprovada = avaliacao.qtdeReprovada;
+          atual.tratativa = avaliacao.tratativa;
+          atual.anexoNome =
+            avaliacao.anexos.length > 0
+              ? avaliacao.anexos.map((anexo) => anexo.nome).join(', ')
+              : avaliacao.anexoNome;
+          atual.anexos = avaliacao.anexos.map((anexo) => ({
+            id: anexo.id,
+            nome: anexo.nome,
+            caminho: anexo.caminho,
+            mime: anexo.mime,
+          }));
+          atual.rncNumero = avaliacao.rncNumero;
           inspecoes.set(avaliacao.idItemDocumento, atual);
         }
         await tx.recebimentoConferenciaCiclo.create({
@@ -365,6 +384,7 @@ export async function deliberarConferente(params: {
         rncAnexadoEm: null,
         rncAnexadoPorLogin: null,
         qualidadeAvisadaEm: null,
+        qualidadeMotivo: null,
       },
     });
     if (existente) {
@@ -514,6 +534,11 @@ export type InspecaoCicloArquivada = {
   criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
   avaliacao: string | null;
   observacao: string | null;
+  qtdeReprovada?: number | null;
+  tratativa?: string | null;
+  anexoNome?: string | null;
+  anexos?: Array<{ id: number; nome: string; caminho?: string; mime?: string }>;
+  rncNumero?: string | null;
 };
 
 export type RecebimentoCicloArquivado = {
@@ -822,15 +847,60 @@ export async function vincularRncRegistroConferencia(params: {
   return mapRow(row);
 }
 
-export async function devolverConferenciaParaMesa(
-  conferenciaId: number,
-  status: RecebimentoStatus = RECEBIMENTO_STATUS.CONFERIDO
-): Promise<RecebimentoConferenciaLocal> {
+export async function devolverConferenciaParaMesa(params: {
+  conferenciaId: number;
+  status?: RecebimentoStatus;
+  qualidadeMotivo?: string | null;
+  rnc?: { registroId: number; numero: string; login: string | null } | null;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
   const row = await prisma.recebimentoConferencia.update({
-    where: { id: conferenciaId },
+    where: { id: params.conferenciaId },
     data: {
-      status,
-      finalizadoEm: new Date(),
+      status: params.status ?? RECEBIMENTO_STATUS.CONFERIDO,
+      finalizadoEm: agora,
+      qualidadeMotivo: params.qualidadeMotivo ?? null,
+      ...(params.rnc
+        ? {
+            rncRegistroId: params.rnc.registroId,
+            rncNumero: params.rnc.numero,
+            rncVinculadoEm: agora,
+            rncVinculadoPorLogin: params.rnc.login,
+          }
+        : {}),
+    },
+  });
+  return mapRow(row);
+}
+
+/** RNC da inspeção reprovada. O documento segue para o tratamento do setor de compras. */
+export async function concluirRncInspecaoConferencia(params: {
+  conferenciaId: number;
+  registroId: number;
+  numero: string;
+  login: string;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
+  await prisma.recebimentoInspecaoAvaliacao.updateMany({
+    where: { conferenciaId: params.conferenciaId, avaliacao: 'reprovado', rncRegistroId: null },
+    data: {
+      rncRegistroId: params.registroId,
+      rncNumero: params.numero,
+      rncVinculadoPorLogin: params.login,
+    },
+  });
+  const row = await prisma.recebimentoConferencia.update({
+    where: { id: params.conferenciaId },
+    data: {
+      status: RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+      qualidadeMotivo: 'inspecao',
+      rncRegistroId: params.registroId,
+      rncNumero: params.numero,
+      rncVinculadoEm: agora,
+      rncVinculadoPorLogin: params.login,
+      mesaUltimaAcao: 'RNC_INSPECAO',
+      mesaAcaoEm: agora,
+      mesaAcaoPorLogin: params.login,
     },
   });
   return mapRow(row);

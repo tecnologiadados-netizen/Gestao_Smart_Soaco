@@ -1,8 +1,9 @@
-import { useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
 import {
   fetchRecebimentoDigitacaoHistoricoDocumento,
+  obterRecebimentoInspecaoAnexo,
   type RecebimentoHistoricoConferencia,
   type RecebimentoHistoricoEnvio,
   type RecebimentoHistoricoEnvioDetalhe,
@@ -84,45 +85,256 @@ const ROTULO_AVALIACAO: Record<string, string> = {
   reprovado: 'Reprovado',
 };
 
-export function BlocoInspecaoHistorico({ inspecoes }: { inspecoes?: RecebimentoHistoricoInspecao[] }) {
+function complementoCriterio(criterio: RecebimentoHistoricoInspecao['criterios'][number]): string | null {
+  const valor = criterio.valorEncontrado?.trim() ?? '';
+  if (!valor) return null;
+  const rotulo = criterio.conforme == null ? null : criterio.conforme ? 'Conforme' : 'Não conforme';
+  if (rotulo && valor.localeCompare(rotulo, 'pt-BR', { sensitivity: 'accent' }) === 0) return null;
+  return valor;
+}
+
+function tipoAnexo(nome: string, mime: string): 'pdf' | 'imagem' | 'arquivo' {
+  const baixo = nome.toLowerCase();
+  if (mime === 'application/pdf' || baixo.endsWith('.pdf')) return 'pdf';
+  if (mime.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(baixo)) return 'imagem';
+  return 'arquivo';
+}
+
+function baixarBlob(url: string, nome: string) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nome || 'anexo';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function MiniaturaAnexo({
+  idDocumento,
+  anexo,
+}: {
+  idDocumento?: number;
+  anexo: { id: number; nome: string };
+}) {
+  const tipo = tipoAnexo(anexo.nome, '');
+  const [url, setUrl] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aberto, setAberto] = useState(false);
+  const urlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!idDocumento || tipo === 'arquivo') return;
+    let ativo = true;
+    void obterRecebimentoInspecaoAnexo(idDocumento, anexo.id)
+      .then((blob) => {
+        if (!ativo) return;
+        const arquivo =
+          tipo === 'pdf' && blob.type !== 'application/pdf' ? new Blob([blob], { type: 'application/pdf' }) : blob;
+        const criado = URL.createObjectURL(arquivo);
+        urlRef.current = criado;
+        setUrl(criado);
+      })
+      .catch((e: unknown) => {
+        if (!ativo) return;
+        setErro(e instanceof Error ? e.message : 'Não foi possível abrir o anexo.');
+      });
+    return () => {
+      ativo = false;
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    };
+  }, [anexo.id, idDocumento, tipo]);
+
+  const baixar = async () => {
+    if (url) {
+      baixarBlob(url, anexo.nome);
+      return;
+    }
+    if (!idDocumento) return;
+    const blob = await obterRecebimentoInspecaoAnexo(idDocumento, anexo.id);
+    const criado = URL.createObjectURL(blob);
+    baixarBlob(criado, anexo.nome);
+    window.setTimeout(() => URL.revokeObjectURL(criado), 60_000);
+  };
+
+  const previa =
+    tipo === 'imagem' && url ? (
+      <img src={url} alt="" className="h-full w-full object-contain" />
+    ) : tipo === 'pdf' && url ? (
+      <iframe src={url} title={anexo.nome} className="pointer-events-none h-full w-full bg-white" />
+    ) : (
+      <span className="px-2 text-center text-xs text-slate-500">
+        {erro ?? (tipo === 'arquivo' ? 'Documento' : 'Carregando prévia…')}
+      </span>
+    );
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-left hover:border-slate-400 dark:border-slate-600 dark:bg-slate-900 dark:hover:border-slate-400"
+      >
+        <div className="flex h-28 items-center justify-center bg-white dark:bg-slate-950">{previa}</div>
+        <p className="truncate px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300">{anexo.nome}</p>
+      </button>
+      {aberto
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[21000] flex items-center justify-center bg-slate-950/75 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label={anexo.nome}
+              onClick={() => setAberto(false)}
+            >
+              <div
+                className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-600 dark:bg-slate-800"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-600">
+                  <p className="min-w-0 truncate text-sm font-medium text-slate-800 dark:text-slate-100">{anexo.nome}</p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button type="button" className={btnSecondary} onClick={() => void baixar()}>
+                      Baixar
+                    </button>
+                    <button type="button" className={btnSecondary} onClick={() => setAberto(false)}>
+                      Fechar
+                    </button>
+                  </div>
+                </div>
+                {tipo === 'imagem' && url ? (
+                  <img src={url} alt={anexo.nome} className="max-h-[75vh] w-full bg-slate-100 object-contain" />
+                ) : null}
+                {tipo === 'pdf' && url ? (
+                  <iframe src={url} title={anexo.nome} className="h-[75vh] w-full bg-white" />
+                ) : null}
+                {tipo === 'arquivo' || !url ? (
+                  <p className="px-4 py-8 text-sm text-slate-600 dark:text-slate-300">
+                    {erro ?? 'Use Baixar para abrir este arquivo no seu computador.'}
+                  </p>
+                ) : null}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+    </>
+  );
+}
+
+export function BlocoInspecaoHistorico({
+  inspecoes,
+  idDocumento,
+}: {
+  inspecoes?: RecebimentoHistoricoInspecao[];
+  idDocumento?: number;
+}) {
   if (!inspecoes || inspecoes.length === 0) return null;
   return (
     <div className="space-y-3 border-t border-slate-200 px-3 py-3 dark:border-slate-600">
       <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Inspeção</h5>
-      {inspecoes.map((inspecao) => (
-        <div key={inspecao.idItem} className="space-y-1">
-          <ul className="space-y-1">
-            {inspecao.criterios.map((criterio) => (
-              <li key={criterio.nome} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                <span className="text-slate-700 dark:text-slate-200">{criterio.nome}</span>
-                <span
-                  className={`text-xs font-semibold ${
-                    criterio.conforme
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {criterio.conforme == null ? '—' : criterio.conforme ? 'Conforme' : 'Não conforme'}
-                  {criterio.valorEncontrado ? ` · ${criterio.valorEncontrado}` : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {inspecao.avaliacao ? (
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
-              Avaliação final: {ROTULO_AVALIACAO[inspecao.avaliacao] ?? inspecao.avaliacao}
-            </p>
-          ) : null}
-          {inspecao.observacao ? (
-            <p className="text-sm text-slate-600 dark:text-slate-300">Observações: {inspecao.observacao}</p>
-          ) : null}
-        </div>
-      ))}
+      {inspecoes.map((inspecao) => {
+        const rotulo = inspecao.avaliacao
+          ? (ROTULO_AVALIACAO[inspecao.avaliacao] ?? inspecao.avaliacao)
+          : null;
+        const qtde = inspecao.qtdeReprovada;
+        const detalheAvaliacao = [
+          inspecao.avaliacao === 'reprovado' && qtde != null
+            ? `${nfNum.format(qtde)} guardado${qtde === 1 ? '' : 's'} · restante liberado`
+            : null,
+          inspecao.rncNumero ? `RNC ${inspecao.rncNumero}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        const anexos = inspecao.anexos ?? [];
+        const classeAvaliacao =
+          inspecao.avaliacao === 'reprovado'
+            ? 'text-rose-700 dark:text-rose-300'
+            : inspecao.avaliacao === 'ressalva'
+              ? 'text-amber-700 dark:text-amber-300'
+              : 'text-emerald-700 dark:text-emerald-300';
+        return (
+          <div
+            key={inspecao.idItem}
+            className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-600"
+          >
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead className="bg-slate-100/70 text-left text-xs uppercase text-slate-500 dark:bg-slate-900">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Critério</th>
+                    <th className="px-3 py-2 font-medium">Detalhe</th>
+                    <th className="px-3 py-2 text-right font-medium">Resultado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                  {inspecao.criterios.map((criterio) => (
+                    <tr key={criterio.nome}>
+                      <td className="px-3 py-2 text-slate-800 dark:text-slate-100">{criterio.nome}</td>
+                      <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+                        {complementoCriterio(criterio) ?? '—'}
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right text-xs font-semibold ${
+                          criterio.conforme === true
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : criterio.conforme === false
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {criterio.conforme == null ? '—' : criterio.conforme ? 'Conforme' : 'Não conforme'}
+                      </td>
+                    </tr>
+                  ))}
+                  {rotulo ? (
+                    <tr>
+                      <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-100">Avaliação</td>
+                      <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{detalheAvaliacao || '—'}</td>
+                      <td className={`px-3 py-2 text-right text-xs font-semibold ${classeAvaliacao}`}>{rotulo}</td>
+                    </tr>
+                  ) : null}
+                  {inspecao.observacao ? (
+                    <tr>
+                      <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-100">Observação</td>
+                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300" colSpan={2}>
+                        {inspecao.observacao}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            {anexos.length > 0 || inspecao.anexoNome ? (
+              <div className="border-t border-slate-200 px-3 py-3 dark:border-slate-600">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Anexos</p>
+                {anexos.length > 0 ? (
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {anexos.map((anexo) => (
+                      <MiniaturaAnexo key={anexo.id} idDocumento={idDocumento} anexo={anexo} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 truncate text-xs text-slate-500">{inspecao.anexoNome}</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferencia; titulo: string }) {
+function HistoricoVolta({
+  volta,
+  titulo,
+  idDocumento,
+}: {
+  volta: RecebimentoHistoricoConferencia;
+  titulo: string;
+  idDocumento: number;
+}) {
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-600">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 dark:bg-slate-900/60">
@@ -194,7 +406,7 @@ function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferen
           </tbody>
         </table>
       </div>
-      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} />
+      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} idDocumento={idDocumento} />
     </section>
   );
 }
@@ -375,6 +587,7 @@ export default function HistoricoConferenciaResumoModal({
                   <HistoricoVolta
                     key={`${volta.retornadoEm ?? 'volta'}-${indice}`}
                     volta={volta}
+                    idDocumento={idDocumento}
                     titulo={
                       volta.status === 'CANCELADO'
                         ? 'Conferência cancelada'
