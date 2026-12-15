@@ -23,13 +23,17 @@ import {
   PERMISSOES_ACESSO_FINANCEIRO_CARTEIRA,
   PERMISSOES_ACESSO_FINANCEIRO_DIARIO,
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
+  PERMISSOES_ACESSO_FINANCEIRO_NCG,
 } from './financeiroPermissoes';
 import {
   PERMISSOES_ACESSO_TELA_DIGITACAO,
   PERMISSOES_ACESSO_GESTAO_MESA,
   PERMISSOES_ACESSO_RECEBIMENTO,
 } from './recebimentoPermissoes';
-import { PERMISSOES_ACESSO_DOUBLE_CHECKIN } from './doubleCheckInPermissoes';
+import {
+  PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+  PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
+} from './doubleCheckInPermissoes';
 import { PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR } from './materiaisAChegarPermissoes';
 import { PERMISSOES_ACESSO_SOLICITACOES_COMPRA } from './solicitacoesCompraPermissoes';
 import { PERMISSOES_ACESSO_QUALIDADE } from './qualidadePermissoes';
@@ -102,6 +106,7 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
   '/compras': [
     PERMISSOES.COMPRAS_VER,
     ...PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+    ...PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
     ...PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR,
     ...PERMISSOES_ACESSO_SOLICITACOES_COMPRA,
   ],
@@ -109,7 +114,10 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
   '/compras/coletas-precos': [PERMISSOES.COMPRAS_VER],
   '/compras/pre-compra': [PERMISSOES.COMPRAS_VER],
   '/compras/painel-rupturas': [PERMISSOES.COMPRAS_VER],
-  '/compras/double-checkin': PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+  '/compras/double-checkin': [
+    ...PERMISSOES_ACESSO_DOUBLE_CHECKIN,
+    ...PERMISSOES_ACESSO_TAREFAS_DOUBLE_CHECKIN,
+  ],
   '/compras/rotina/pendencias': [PERMISSOES.COMPRAS_VER],
   '/compras/rotina/solicitacoes': PERMISSOES_ACESSO_SOLICITACOES_COMPRA,
   '/compras/materiais-a-chegar': PERMISSOES_ACESSO_MATERIAIS_A_CHEGAR,
@@ -166,6 +174,7 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
   '/financeiro/carteira-financeira': PERMISSOES_ACESSO_FINANCEIRO_CARTEIRA,
   '/financeiro/diario': PERMISSOES_ACESSO_FINANCEIRO_DIARIO,
   '/financeiro/rentabilidade-pedidos': PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
+  '/financeiro/ncg': PERMISSOES_ACESSO_FINANCEIRO_NCG,
   '/comercial/historico-vendas': PERMISSOES_ACESSO_PAINEL_HISTORICO_VENDAS,
   '/comercial/classificacao-rfv': PERMISSOES_ACESSO_PAINEL_RFV,
   '/comercial/comissionamento': PERMISSOES_ACESSO_PAINEL_COMISSIONAMENTO,

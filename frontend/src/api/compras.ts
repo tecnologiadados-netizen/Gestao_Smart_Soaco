@@ -1523,6 +1523,52 @@ export type DoubleCheckInNota = {
     status: 'in_progress' | 'completed' | 'cancelled' | null;
     responsavel?: string | null;
   }>;
+  /** Código da avaliação negativa gerada na confirmação da conferência. */
+  avaliacaoFornecedorId?: number | null;
+  /** Orientação do financeiro quando esta nota carrega a tarefa pendente. */
+  tarefaFinanceiro?: {
+    itemId: number;
+    gerarContasPagar: boolean;
+    observacao: string | null;
+    criadoPor: string;
+    criadoEm: string;
+    flagConfere: boolean;
+    bloqueio: string | null;
+  } | null;
+};
+
+export type DoubleCheckInTarefaItem = {
+  id: number;
+  tarefaId: number;
+  numeroNf: string;
+  nomeFornecedor: string | null;
+  valorTotal: number | null;
+  gerarContasPagar: boolean;
+  observacao: string | null;
+  status: 'pendente' | 'concluida';
+  criadoEm: string;
+  criadoPor: string;
+  destinatarios: string[];
+  copias: string[];
+  idDocumentoEstoque: number | null;
+  concluidoEm: string | null;
+  concluidoPor: string | null;
+};
+
+export type DoubleCheckInTarefaUsuario = {
+  id: number;
+  login: string;
+  nome: string | null;
+  email: string | null;
+};
+
+export type DoubleCheckInTarefaSugestaoNota = {
+  id: number;
+  numero: string;
+  nomeFornecedor: string | null;
+  valorTotal: number | null;
+  dataEmissao: string | null;
+  lancada: boolean;
 };
 
 export type DoubleCheckInHistoricoEntrada = {
@@ -1706,6 +1752,8 @@ export async function conferirDoubleCheckIn(params: {
   jaConferido?: boolean;
   reconferido?: boolean;
   alertaNfPcEnviado?: boolean;
+  avaliacaoFornecedorId?: number | null;
+  avaliacaoAviso?: string | null;
   erro?: string;
 }> {
   const res = await apiFetch('/api/compras/double-checkin/conferir', {
@@ -1725,6 +1773,8 @@ export async function conferirDoubleCheckIn(params: {
     jaConferido?: boolean;
     reconferido?: boolean;
     alertaNfPcEnviado?: boolean;
+    avaliacaoFornecedorId?: number | null;
+    avaliacaoAviso?: string | null;
     error?: string;
   };
   if (!res.ok) {
@@ -1743,6 +1793,9 @@ export async function conferirDoubleCheckIn(params: {
     jaConferido: body.jaConferido,
     reconferido: body.reconferido,
     alertaNfPcEnviado: body.alertaNfPcEnviado,
+    avaliacaoFornecedorId:
+      typeof body.avaliacaoFornecedorId === 'number' ? body.avaliacaoFornecedorId : null,
+    avaliacaoAviso: body.avaliacaoAviso ?? null,
   };
 }
 
@@ -1786,6 +1839,10 @@ export type DoubleCheckInComparativoLinha = {
   umNF: string | null;
   qtdePC: number;
   umPC: string | null;
+  /** Quantidade já atendida em outras NFs vinculadas ao mesmo item do PC. */
+  qtdeAtendidaOutrasNfsPC?: number | null;
+  /** Saldo restante do item do PC para esta NF (`qtdePC - qtdeAtendidaOutrasNfsPC`). */
+  qtdePcSaldoRestante?: number | null;
   /** Soma das linhas do pedido quando a NF trouxe o item numa linha só. */
   qtdePcSoma?: number | null;
   partesQtdePc?: { idItemPedidoCompra: number; qtde: number }[] | null;
@@ -1863,6 +1920,10 @@ export type DoubleCheckInComparativoLinha = {
   pagamentoXmlPendente?: boolean;
   /** Item da nota ainda sem pedido de compra. Não compara NF × PC e impede fechar o documento. */
   semVinculoPedido?: boolean;
+  /** Item sem PC já coberto por devolução de compra — informativo; não bloqueia. */
+  desconsideradoPorDevolucao?: boolean;
+  /** Número do documento de devolução mais recente ligado ao item. */
+  numeroDocumentoDevolucao?: string | null;
   /** Total da NF no XML. */
   valorNfXml?: number | null;
   /** Forma de pagamento lançada quando há boleto a vencer. */
@@ -2287,6 +2348,8 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
   ok: boolean;
   decisao?: DoubleCheckInComparativoDecisao;
   decisoesReplicadas?: DoubleCheckInComparativoDecisao[];
+  avaliacaoGerada?: boolean;
+  avaliacaoAviso?: string | null;
   erro?: string;
 }> {
   const res = await apiFetch('/api/compras/double-checkin/comparativo-decisao', {
@@ -2297,6 +2360,8 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
     ok?: boolean;
     decisao?: DoubleCheckInComparativoDecisao;
     decisoesReplicadas?: DoubleCheckInComparativoDecisao[];
+    avaliacaoGerada?: boolean;
+    avaliacaoAviso?: string | null;
     error?: string;
   };
   if (!res.ok) {
@@ -2306,7 +2371,46 @@ export async function saveDoubleCheckInComparativoDecisao(params: {
     ok: true,
     decisao: body.decisao,
     decisoesReplicadas: Array.isArray(body.decisoesReplicadas) ? body.decisoesReplicadas : [],
+    avaliacaoGerada: body.avaliacaoGerada === true,
+    avaliacaoAviso: body.avaliacaoAviso ?? null,
   };
+}
+
+export type DoubleCheckInAvaliacaoDestinatario = {
+  id: number;
+  login: string;
+  nome: string | null;
+  email: string | null;
+};
+
+export async function fetchDoubleCheckInAvaliacaoDestinatarios(): Promise<{
+  usuarioIds: number[];
+  usuarios: DoubleCheckInAvaliacaoDestinatario[];
+  erro?: string;
+}> {
+  const res = await apiFetch('/api/compras/double-checkin/avaliacao-destinatarios');
+  const body = (await res.json().catch(() => ({}))) as {
+    usuarioIds?: number[];
+    usuarios?: DoubleCheckInAvaliacaoDestinatario[];
+    error?: string;
+  };
+  if (!res.ok) return { usuarioIds: [], usuarios: [], erro: body.error ?? res.statusText };
+  return {
+    usuarioIds: body.usuarioIds ?? [],
+    usuarios: body.usuarios ?? [],
+  };
+}
+
+export async function saveDoubleCheckInAvaliacaoDestinatarios(
+  usuarioIds: number[]
+): Promise<{ ok: boolean; usuarioIds: number[]; erro?: string }> {
+  const res = await apiFetch('/api/compras/double-checkin/avaliacao-destinatarios', {
+    method: 'PUT',
+    body: { usuarioIds },
+  });
+  const body = (await res.json().catch(() => ({}))) as { usuarioIds?: number[]; error?: string };
+  if (!res.ok) return { ok: false, usuarioIds, erro: body.error ?? res.statusText };
+  return { ok: true, usuarioIds: body.usuarioIds ?? usuarioIds };
 }
 
 export async function addDoubleCheckInComparativoObservacao(params: {
@@ -2437,6 +2541,66 @@ export async function fetchDoubleCheckInDestinatarios(): Promise<{
     grupos: Array.isArray(body.grupos) ? body.grupos : [],
     usuarios: Array.isArray(body.usuarios) ? body.usuarios : [],
   };
+}
+
+export async function fetchDoubleCheckInTarefas(): Promise<{
+  itens: DoubleCheckInTarefaItem[];
+  erro?: string;
+}> {
+  const res = await apiFetch('/api/compras/double-checkin/tarefas');
+  const body = (await res.json().catch(() => ({}))) as {
+    itens?: DoubleCheckInTarefaItem[];
+    error?: string;
+  };
+  if (!res.ok) return { itens: [], erro: body.error ?? res.statusText };
+  return { itens: Array.isArray(body.itens) ? body.itens : [] };
+}
+
+export async function fetchDoubleCheckInTarefaUsuarios(): Promise<{
+  usuarios: DoubleCheckInTarefaUsuario[];
+  erro?: string;
+}> {
+  const res = await apiFetch('/api/compras/double-checkin/tarefas/usuarios');
+  const body = (await res.json().catch(() => ({}))) as {
+    usuarios?: DoubleCheckInTarefaUsuario[];
+    error?: string;
+  };
+  if (!res.ok) return { usuarios: [], erro: body.error ?? res.statusText };
+  return { usuarios: Array.isArray(body.usuarios) ? body.usuarios : [] };
+}
+
+export async function fetchDoubleCheckInTarefaSugestoes(
+  q: string
+): Promise<{ notas: DoubleCheckInTarefaSugestaoNota[]; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('q', q);
+  const res = await apiFetch(`/api/compras/double-checkin/tarefas/sugestoes?${sp}`);
+  const body = (await res.json().catch(() => ({}))) as {
+    notas?: DoubleCheckInTarefaSugestaoNota[];
+    error?: string;
+  };
+  if (!res.ok) return { notas: [], erro: body.error ?? res.statusText };
+  return { notas: Array.isArray(body.notas) ? body.notas : [] };
+}
+
+export async function criarDoubleCheckInTarefa(params: {
+  itens: Array<{
+    numeroNf: string;
+    nomeFornecedor: string | null;
+    valorTotal: number | null;
+    gerarContasPagar: boolean;
+    observacao: string;
+  }>;
+  usuarioIds: number[];
+  copiaIds: number[];
+}): Promise<{ ok: boolean; emailErro?: string | null; erro?: string }> {
+  const res = await apiFetch('/api/compras/double-checkin/tarefas', {
+    method: 'POST',
+    body: params,
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; emailErro?: string | null };
+  if (!res.ok) return { ok: false, erro: body.error ?? res.statusText };
+  return { ok: true, emailErro: body.emailErro ?? null };
 }
 
 export async function saveDoubleCheckInDestinatarios(params: {

@@ -18,6 +18,13 @@ WHERE (ISNULL(nfe.status) = 1 OR nfe.status = 4)
   AND DATE(de.dataEmissao) >= ?
   AND DATE(de.dataEmissao) BETWEEN ? AND ?
   AND de.idEmpresaEntrada IN (?)
+  -- Vendas /2 (44 e 150) não entram na receita da DRE; a devolução delas também não deduz.
+  AND NOT EXISTS (
+    SELECT 1
+    FROM itemdocumentoestoque ide_origem
+    WHERE ide_origem.id = ide.idItemOrigemDevolucao
+      AND ide_origem.idTipoMovimentacao IN (44, 150)
+  )
 GROUP BY
   de.idEmpresaEntrada,
   DATE(de.dataEmissao),

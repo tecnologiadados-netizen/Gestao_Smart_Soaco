@@ -85,13 +85,15 @@ export function contarPendentesComparativoLogica(
 /**
  * Itens da nota sem pedido, só quando o documento também tem item vinculado.
  * Documento inteiro sem pedido continua no fluxo do espelho, sem esta pendência.
+ * Item sem PC já coberto por devolução de compra não conta (desconsiderado).
  */
 export function contarItensSemVinculoPedido(
-  linhas: Array<{ semVinculoPedido?: boolean }>
+  linhas: Array<{ semVinculoPedido?: boolean; desconsideradoPorDevolucao?: boolean }>
 ): number {
   let semPedido = 0;
   let comPedido = 0;
   for (const linha of linhas) {
+    if (linha.desconsideradoPorDevolucao) continue;
     if (linha.semVinculoPedido) semPedido += 1;
     else comPedido += 1;
   }

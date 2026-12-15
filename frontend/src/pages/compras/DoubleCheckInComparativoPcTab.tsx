@@ -33,6 +33,17 @@ const nfBrl4 = new Intl.NumberFormat('pt-BR', {
 });
 const nfNum = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
 
+/** Mesma comparação do backend: alíquota da nota maior que a do pedido é divergência real. */
+function aliquotaIpiNfMaiorQuePc(nf: number | null | undefined, pc: number | null | undefined): boolean {
+  const fator = 10 ** 4;
+  const arredondar = (n: number | null | undefined) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return 0;
+    return Math.round((v + Number.EPSILON) * fator) / fator;
+  };
+  return arredondar(nf) > arredondar(pc);
+}
+
 const UNIDADES_TONELADA = new Set(['t', 'ton', 'tonelada', 'toneladas']);
 const UNIDADES_QUILOGRAMA = new Set([
   'kg',
@@ -319,6 +330,20 @@ function valoresExibicao(
           pcDetalhe: `soma de ${partes.length} linhas do pedido: ${composicao}`,
         };
       }
+      if (
+        linha.qtdePcSaldoRestante != null &&
+        linha.qtdeAtendidaOutrasNfsPC != null &&
+        linha.qtdeAtendidaOutrasNfsPC > 0
+      ) {
+        const um = (linha.umPC ?? linha.umNF ?? '').trim();
+        return {
+          nf: nfConvertida?.nf ?? `${nfNum.format(linha.qtdeNF)} ${linha.umNF ?? ''}`.trim(),
+          nfDetalhe: nfConvertida?.nfDetalhe,
+          nfTitle: nfConvertida?.nfTitle,
+          pc: `${nfNum.format(linha.qtdePcSaldoRestante)} ${um}`.trim(),
+          pcDetalhe: `saldo do PC (${nfNum.format(linha.qtdePC)} − ${nfNum.format(linha.qtdeAtendidaOutrasNfsPC)} já atend.)`,
+        };
+      }
       return {
         nf: nfConvertida?.nf ?? `${nfNum.format(linha.qtdeNF)} ${linha.umNF ?? ''}`.trim(),
         nfDetalhe: nfConvertida?.nfDetalhe,
@@ -543,6 +568,10 @@ export default function DoubleCheckInComparativoPcTab({
     contexto?: string;
   } | null>(null);
   const [draft, setDraft] = useState<DraftJustif | null>(null);
+  const [faturadoParcialKeys, setFaturadoParcialKeys] = useState<Set<string>>(() => new Set());
+  const [faturadoParcialNaoKeys, setFaturadoParcialNaoKeys] = useState<Set<string>>(
+    () => new Set()
+  );
   const [opcaoId, setOpcaoId] = useState<number | ''>('');
   const [obs, setObs] = useState('');
   const [numeroOtimiza, setNumeroOtimiza] = useState('');
@@ -774,25 +803,35 @@ export default function DoubleCheckInComparativoPcTab({
   const abrirJustificativa = (
     linha: DoubleCheckInComparativoLinha,
     campo: DoubleCheckInCampoComparativo,
-    decisao: 'aceita' | 'recusa'
+    decisao: 'aceita' | 'recusa',
+    opts?: {
+      forcarBenigna?: boolean;
+      justificativaOpcaoId?: number;
+      dispensarOtimiza?: boolean;
+    }
   ) => {
-    const existente = decisaoMap.get(
-      chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo)
-    );
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo);
+    const existente = decisaoMap.get(chave);
     // Após conferida, só permite decidir campos ainda pendentes (ex.: divergência nova).
     if (conferido && existente?.vigente !== false) return;
-    const salva = solicitacaoMap.get(
-      chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, campo)
-    );
-    const benigna = linha.naturezaDivergencias?.[campo] === 'benigna';
+    const salva = solicitacaoMap.get(chave);
+    const marcadoParcial = campo === 'qtde' && faturadoParcialKeys.has(chave);
+    const benigna =
+      opts?.forcarBenigna ||
+      marcadoParcial ||
+      linha.naturezaDivergencias?.[campo] === 'benigna';
     const chamadoFinalizado =
       salva?.status === 'completed' || salva?.status === 'cancelled';
     if (!benigna && !chamadoFinalizado) return;
     setDraft({ linha, campo, decisao });
-    setOpcaoId(existente?.justificativaOpcaoId ?? '');
+    setOpcaoId(opts?.justificativaOpcaoId ?? existente?.justificativaOpcaoId ?? '');
     setObs(existente?.observacao ?? '');
     setQuerInserirOtimiza(
-      decisao === 'aceita' && benigna && chamadoFinalizado ? true : null
+      opts?.dispensarOtimiza
+        ? false
+        : decisao === 'aceita' && benigna && chamadoFinalizado
+          ? true
+          : null
     );
     setNumeroOtimiza(salva != null ? String(salva.numero) : '');
     setNumeroGravado(salva?.numero ?? null);
@@ -806,6 +845,30 @@ export default function DoubleCheckInComparativoPcTab({
         ? `A solicitação ${salva.numero} do Otimiza ainda está em andamento. O número permanece nesta divergência e o aceite continua pendente.`
         : null
     );
+  };
+
+  const marcarPedidoFaturadoParcial = (linha: DoubleCheckInComparativoLinha) => {
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde');
+    setFaturadoParcialKeys((prev) => {
+      const next = new Set(prev);
+      next.add(chave);
+      return next;
+    });
+    const opcaoParcial = justificativas.find((j) => j.codigo === 'pedido_faturado_parcial');
+    abrirJustificativa(linha, 'qtde', 'aceita', {
+      forcarBenigna: true,
+      justificativaOpcaoId: opcaoParcial?.id,
+      dispensarOtimiza: true,
+    });
+  };
+
+  const marcarPedidoFaturadoParcialNao = (linha: DoubleCheckInComparativoLinha) => {
+    const chave = chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde');
+    setFaturadoParcialNaoKeys((prev) => {
+      const next = new Set(prev);
+      next.add(chave);
+      return next;
+    });
   };
 
   const abrirNovaObservacao = (
@@ -826,7 +889,16 @@ export default function DoubleCheckInComparativoPcTab({
     numeroGravado != null && numeroOtimiza.trim() === String(numeroGravado);
   const solicitacaoConcluida = statusGravado === 'completed' || statusGravado === 'cancelled';
   const divergenciaBenigna =
-    draft?.decisao === 'aceita' && draft.linha.naturezaDivergencias?.[draft.campo] === 'benigna';
+    draft?.decisao === 'aceita' &&
+    (draft.linha.naturezaDivergencias?.[draft.campo] === 'benigna' ||
+      (draft.campo === 'qtde' &&
+        faturadoParcialKeys.has(
+          chaveDecisao(
+            draft.linha.idItemDocumentoEstoque,
+            draft.linha.idItemPedidoCompra,
+            'qtde'
+          )
+        )));
   const dispensouOtimiza = divergenciaBenigna && querInserirOtimiza === false;
   const aceiteLiberado =
     draft?.decisao !== 'aceita' ||
@@ -1146,9 +1218,29 @@ export default function DoubleCheckInComparativoPcTab({
       chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, c.id)
     );
     const decVigente = dec?.vigente === false ? undefined : dec;
-    const natureza =
-      decVigente &&
-      ['arredondamento', 'ipi_reflexo'].includes(decVigente.justificativaCodigo)
+    const aliquotaIpiMaiorNaNota =
+      c.id === 'ipi' &&
+      linha.conferenciaIpi === 'percentual' &&
+      aliquotaIpiNfMaiorQuePc(linha.aliquotaIpiNF, linha.aliquotaIpiPC);
+    const marcadoFaturadoParcial =
+      c.id === 'qtde' &&
+      faturadoParcialKeys.has(
+        chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
+      );
+    const aceitoFaturadoParcial =
+      c.id === 'qtde' && decVigente?.justificativaCodigo === 'pedido_faturado_parcial';
+    const saldoAChegarParcial =
+      (marcadoFaturadoParcial || aceitoFaturadoParcial) &&
+      (linha.qtdePcSaldoRestante ?? linha.qtdePC) > linha.qtdeNF
+        ? (linha.qtdePcSaldoRestante ?? linha.qtdePC) - linha.qtdeNF
+        : null;
+    const natureza = aliquotaIpiMaiorNaNota
+      ? 'real'
+      : marcadoFaturadoParcial ||
+          (decVigente &&
+            ['arredondamento', 'ipi_reflexo', 'pedido_faturado_parcial'].includes(
+              decVigente.justificativaCodigo
+            ))
         ? 'benigna'
         : linha.naturezaDivergencias?.[c.id];
     const hist = historicoDaDecisao(dec);
@@ -1162,7 +1254,7 @@ export default function DoubleCheckInComparativoPcTab({
       dec?.numeroSolicitacaoOtimiza ?? solicitacaoCampo?.numero ?? null;
     const otimizaEmAndamento = !decVigente && solicitacaoCampo?.status === 'in_progress';
     const cardConferido = Boolean(decVigente);
-    const divergenciaReal = diverg && linha.naturezaDivergencias?.[c.id] !== 'benigna';
+    const divergenciaReal = diverg && natureza !== 'benigna';
     const chamadoFinalizado =
       solicitacaoCampo?.status === 'completed' || solicitacaoCampo?.status === 'cancelled';
     const podeInserirChamado =
@@ -1323,6 +1415,12 @@ export default function DoubleCheckInComparativoPcTab({
                   </span>
                 )
               ) : null}
+              {saldoAChegarParcial != null ? (
+                <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Resta chegar: {nfNum.format(saldoAChegarParcial)}{' '}
+                  {(linha.umPC ?? linha.umNF ?? '').trim()}
+                </span>
+              ) : null}
             </span>
           </div>
         </div>
@@ -1391,16 +1489,52 @@ export default function DoubleCheckInComparativoPcTab({
                 </div>
               )}
             </div>
-            {podeInserirChamado && (
-              <button
-                type="button"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-sky-400 bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950"
-                onClick={() => abrirChamadoOtimiza(linha, c.id)}
-              >
-                <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                Inserir chamado do otimiza
-              </button>
-            )}
+            {podeInserirChamado && (() => {
+              const chaveQtde = chaveDecisao(
+                linha.idItemDocumentoEstoque,
+                linha.idItemPedidoCompra,
+                'qtde'
+              );
+              const mostrarPerguntaParcial =
+                c.id === 'qtde' && !faturadoParcialNaoKeys.has(chaveQtde);
+              if (mostrarPerguntaParcial) {
+                return (
+                  <div className="space-y-1.5 rounded-md border border-slate-200/80 bg-slate-50/70 p-2 dark:border-slate-700/80 dark:bg-slate-900/60">
+                    <p className="text-center text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      Pedido foi faturado parcial?
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-emerald-400/80 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-600/80 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
+                        onClick={() => marcarPedidoFaturadoParcial(linha)}
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Sim
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-rose-400/80 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-600/80 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-950/70"
+                        onClick={() => marcarPedidoFaturadoParcialNao(linha)}
+                      >
+                        <X className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Não
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-sky-400 bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950"
+                  onClick={() => abrirChamadoOtimiza(linha, c.id)}
+                >
+                  <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  Inserir chamado do otimiza
+                </button>
+              );
+            })()}
             {hist.length > 0 && (
               <div className="space-y-1 rounded-md bg-slate-100/80 px-1.5 py-1 dark:bg-slate-800/80">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -1556,6 +1690,12 @@ export default function DoubleCheckInComparativoPcTab({
         {contarItensSemVinculoPedido(linhas) > 0 ? (
           <span className="rounded-full bg-rose-100 px-2.5 py-1 font-medium text-rose-800 dark:bg-rose-900/40 dark:text-rose-200">
             {contarItensSemVinculoPedido(linhas)} sem pedido
+          </span>
+        ) : null}
+        {linhas.filter((linha) => linha.desconsideradoPorDevolucao).length > 0 ? (
+          <span className="rounded-full bg-slate-200 px-2.5 py-1 font-medium text-slate-700 dark:bg-slate-600 dark:text-slate-200">
+            {linhas.filter((linha) => linha.desconsideradoPorDevolucao).length} desconsiderado(s) por
+            devolução
           </span>
         ) : null}
         {pagamentoXmlPendente ? (
@@ -1726,7 +1866,7 @@ export default function DoubleCheckInComparativoPcTab({
                   <strong className="font-semibold text-slate-700 dark:text-slate-200">líquido dos produtos não fechar</strong>,
                   a diferença de até 10% do preço do pedido fica{' '}
                   <strong className="font-semibold text-emerald-700 dark:text-emerald-300">benigna</strong>{' '}
-                  em unidade, peça e demais medidas que não são peso. No peso, o limite é 5%. Acima disso →{' '}
+                  em unidade, peça e demais medidas que não são peso. No peso, o limite é 2%. Acima disso →{' '}
                   <strong className="font-semibold text-rose-700 dark:text-rose-300">real</strong>.
                 </li>
               </ul>
@@ -1794,6 +1934,53 @@ export default function DoubleCheckInComparativoPcTab({
 
       <div className="space-y-3">
         {linhas.map((linha) => {
+          if (linha.desconsideradoPorDevolucao) {
+            const ipi =
+              linha.conferenciaIpi === 'percentual'
+                ? fmtAliquotaIpi(linha.aliquotaIpiNF)
+                : nfBrl.format(linha.valorIpiNF);
+            const docDev = (linha.numeroDocumentoDevolucao ?? '').trim();
+            return (
+              <div
+                key={`devolucao-${linha.idItemDocumentoEstoque}`}
+                className="rounded-xl border border-slate-300 bg-slate-50/80 px-3 py-3 dark:border-slate-600 dark:bg-slate-800/50"
+              >
+                <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-800 dark:text-slate-100">
+                      {linha.codigoProduto ?? linha.idProduto ?? '—'}
+                    </div>
+                    <div className="text-xs text-slate-500 line-clamp-2">
+                      {linha.descricaoProduto ?? '—'}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs text-slate-600 dark:text-slate-300">
+                    <div className="font-semibold">Desconsiderado — devolução vinculada</div>
+                    <div>Item NF #{linha.idItemDocumentoEstoque}</div>
+                    {docDev ? <div>Doc. devolução {docDev}</div> : null}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-900/50">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Quantidade NF</p>
+                    <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                      {nfNum.format(linha.qtdeNF)} {linha.umNF ?? ''}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-900/50">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Valor unitário NF</p>
+                    <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                      {nfBrl.format(linha.valorUnitarioNF)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-900/50">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">IPI NF</p>
+                    <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{ipi}</p>
+                  </div>
+                </div>
+              </div>
+            );
+          }
           if (linha.semVinculoPedido) {
             const ipi =
               linha.conferenciaIpi === 'percentual'

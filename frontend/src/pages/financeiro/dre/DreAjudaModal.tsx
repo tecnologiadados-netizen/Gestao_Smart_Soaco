@@ -22,12 +22,17 @@ const SECOES: SecaoAjuda[] = [
       {
         titulo: 'Indireto',
         texto:
-          'Vendas que passam por outro arranjo comercial (repasse / markup entre empresas do grupo). Mostra o faturamento bruto desse canal e, quando o MKP está ativo, também a visão líquida depois do markup acordado por grupo de produto. Em Só Móveis, a parte indireta reflete a margem desse markup alocada à loja.',
+          'Vendas que passam por outro arranjo comercial (repasse / markup entre empresas do grupo). Mostra o faturamento bruto desse canal e, quando o MKP está ativo, também a visão líquida depois do markup acordado por grupo de produto. Em Só Móveis, a linha 1.4.2 é a margem desse markup (bruto − líquido), sempre calculada nas NFs da Só Aço — mesmo quando o filtro mostra só a loja Móveis.',
       },
       {
         titulo: 'Por loja / empresa',
         texto:
-          'Cada bloco (Só Aço, Só Móveis, Refrigeração, RN Marques) só entra na grade quando a empresa correspondente está selecionada no filtro. Assim você compara o faturamento de cada operação sem misturar o que não quer ver.',
+          'Cada bloco (Só Aço, Só Móveis, Refrigeração, RN Marques) só entra na grade quando a empresa correspondente está selecionada no filtro. Assim você compara o faturamento de cada operação sem misturar o que não quer ver. O faturamento indireto de Móveis não troca de empresa no filtro: a fonte continua sendo a Só Aço.',
+      },
+      {
+        titulo: 'Detalhe do faturamento',
+        texto:
+          'Clique na célula de receita para abrir uma linha por nota: data, NF (número da NF-e e, abaixo, o documento Nomus), pedido, cliente, movimentação e valor. Clique na nota para expandir os produtos, com grupo, quantidade e valor. No indireto, a expansão também mostra unitário, MKP %, bruto e valor indireto. A soma dos produtos da nota é o valor da linha, e o total do modal continua igual à célula da grade.',
       },
     ],
   },
@@ -45,9 +50,19 @@ const SECOES: SecaoAjuda[] = [
           'ICMS s/ vendas, substituição tributária e guia de antecipação ficam no grupo 4.1 ICMS. O valor do grupo é a soma das três. Clique nele para abrir os lançamentos juntos; expanda se quiser ver cada parte. ICMS Difal continua em linha própria.',
       },
       {
+        titulo: 'Simples Nacional (Shop9)',
+        texto:
+          'Além da conta de plano com “Simples” no nome, a DRE traz para 4.14 Imposto – Simples Nacional os títulos Shop9 em Dívida Federal cuja descrição/observação contenha PARCELAMENTO SIMPLES. Os demais lançamentos de Dívida Federal não entram nessa linha.',
+      },
+      {
         titulo: 'Detalhe de lançamentos',
         texto:
           'O modal de uma despesa lista os lançamentos Nomus e Shop9 daquela conta e daquele mês. O total, sem filtro na grade do modal, deve bater com o valor da célula. O rodapé mostra o valor da grade para conferir. Quando o lançamento tem nota ou documento de entrada com itens, clique na linha para abrir produto, grupo, quantidade e valor logo abaixo.',
+      },
+      {
+        titulo: 'Devoluções de venda /2',
+        texto:
+          'Entram somente devoluções cuja venda de origem compõe a receita da DRE. Devoluções originadas dos movimentos “VENDA DE PROD DO ESTABELECIMENTO CONS FINAL/2” (44) e “VENDA DE PRODUÇÃO DO ESTABELECIMENTO CONTRIBUINTE/2” (150) não são deduzidas, pois essas vendas também não são reconhecidas no faturamento da DRE.',
       },
       {
         titulo: 'Detalhe de devoluções',
@@ -68,6 +83,16 @@ const SECOES: SecaoAjuda[] = [
         titulo: 'Direto × indireto no custo',
         texto:
           'O custo direto acompanha as vendas do canal próprio. O custo indireto acompanha o canal com markup / repasse entre empresas, para a margem fazer sentido nas duas visões de receita.',
+      },
+      {
+        titulo: 'Detalhe do CPV (Só Aço)',
+        texto:
+          'Clique na célula de 6.1.1, 6.1.2 ou 6.2.2 (e nos grupos de produto) para abrir as notas no mesmo modelo das devoluções: NF, pedido, cliente, quantidade de itens, valor de venda e custo da nota. Expandindo a nota, cada produto mostra código, descrição, qtde, valor, custo e margem % ((valor − custo) / valor). Clique no produto para ver a ficha técnica (composição BOM) com quantidade e valor unitário de cada componente. O total de custo do modal deve bater com a célula da grade.',
+      },
+      {
+        titulo: 'Conversão de unidade nas entradas (TN ↔ KG e similares)',
+        texto:
+          'No Nomus a quantidade da entrada pode já vir na unidade do estoque (ex.: kg) enquanto o valor unitário ainda está na unidade da NF (ex.: R$/tonelada). O CPV Só Aço (e a precificação / NCG que usam a mesma regra) normaliza esse unitário pelo fator de conversão do item antes de montar o custo médio: só divide quando o total da linha bate com a quantidade informada na NF. Assim o custo fica em R$/kg (e não ~1000× inflado), e a grade continua igual ao modal/ficha.',
       },
     ],
   },

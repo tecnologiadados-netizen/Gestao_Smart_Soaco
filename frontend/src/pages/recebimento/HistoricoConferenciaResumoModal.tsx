@@ -6,6 +6,7 @@ import {
   type RecebimentoHistoricoConferencia,
   type RecebimentoHistoricoEnvio,
   type RecebimentoHistoricoEnvioDetalhe,
+  type RecebimentoHistoricoInspecao,
   type RecebimentoStatusCodigo,
 } from '../../api/recebimento';
 
@@ -77,6 +78,50 @@ function acaoMesaLabel(acao: string | null): string {
   return ACAO_MESA_LABEL[acao] ?? acao;
 }
 
+const ROTULO_AVALIACAO: Record<string, string> = {
+  aprovado: 'Aprovado',
+  ressalva: 'Aprovado com ressalva',
+  reprovado: 'Reprovado',
+};
+
+export function BlocoInspecaoHistorico({ inspecoes }: { inspecoes?: RecebimentoHistoricoInspecao[] }) {
+  if (!inspecoes || inspecoes.length === 0) return null;
+  return (
+    <div className="space-y-3 border-t border-slate-200 px-3 py-3 dark:border-slate-600">
+      <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Inspeção</h5>
+      {inspecoes.map((inspecao) => (
+        <div key={inspecao.idItem} className="space-y-1">
+          <ul className="space-y-1">
+            {inspecao.criterios.map((criterio) => (
+              <li key={criterio.nome} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <span className="text-slate-700 dark:text-slate-200">{criterio.nome}</span>
+                <span
+                  className={`text-xs font-semibold ${
+                    criterio.conforme
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {criterio.conforme == null ? '—' : criterio.conforme ? 'Conforme' : 'Não conforme'}
+                  {criterio.valorEncontrado ? ` · ${criterio.valorEncontrado}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {inspecao.avaliacao ? (
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+              Avaliação final: {ROTULO_AVALIACAO[inspecao.avaliacao] ?? inspecao.avaliacao}
+            </p>
+          ) : null}
+          {inspecao.observacao ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">Observações: {inspecao.observacao}</p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferencia; titulo: string }) {
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-600">
@@ -88,6 +133,12 @@ function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferen
             {volta.atribuidoEm ? ` · Enviado para conferência ${fmtDateTimeBr(volta.atribuidoEm)}` : ''}
             {volta.retornadoEm ? ` · Devolvido à Mesa ${fmtDateTimeBr(volta.retornadoEm)}` : ''}
           </p>
+          {volta.rncNumero ? (
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+              RNC {volta.rncNumero} vinculada nesta conferência
+              {volta.rncVinculadoPorLogin ? ` · ${volta.rncVinculadoPorLogin}` : ''}
+            </p>
+          ) : null}
         </div>
         {badgeStatus(volta.status, volta.statusLabel)}
       </div>
@@ -143,6 +194,7 @@ function HistoricoVolta({ volta, titulo }: { volta: RecebimentoHistoricoConferen
           </tbody>
         </table>
       </div>
+      <BlocoInspecaoHistorico inspecoes={volta.inspecoes} />
     </section>
   );
 }

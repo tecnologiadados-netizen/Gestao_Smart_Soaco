@@ -1,8 +1,10 @@
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { validateCsrf } from '../middleware/csrf.js';
-import { requirePermission } from '../middleware/requirePermission.js';
+import { getPermissoesUsuario, requirePermission } from '../middleware/requirePermission.js';
 import { PERMISSOES } from '../config/permissoes.js';
+import { prisma } from '../config/prisma.js';
+import { usuarioNaListaEmailQualidade } from '../services/recebimentoQualidadeEmail.js';
 import {
   getRecebimentoDigitacaoDocumento,
   getRecebimentoDigitacaoHistorico,
@@ -14,16 +16,55 @@ import {
   getRecebimentoMesaHistoricoDocumento,
   getRecebimentoMesaItens,
   postRecebimentoDigitacaoDevolver,
+  postRecebimentoDigitacaoAvaliacao,
+  postRecebimentoDigitacaoInspecao,
   postRecebimentoDigitacaoItem,
   postRecebimentoMesaAcao,
   postRecebimentoMesaCancelar,
   postRecebimentoMesaDeliberar,
+  getRecebimentoTratativa,
+  putRecebimentoTratativa,
+  postRecebimentoMesaRnc,
+  getRecebimentoMesaRncArquivo,
+  postRecebimentoMesaDevolverConferente,
+  getRecebimentoQualidadeEmail,
+  putRecebimentoQualidadeEmail,
+  getRecebimentoRncsDisponiveis,
+  postRecebimentoMesaVincularRnc,
 } from '../controllers/recebimentoController.js';
 
 const router = Router();
 router.use(requireAuth);
 
-const verMesa = requirePermission(PERMISSOES.RECEBIMENTO_MESA, PERMISSOES.RECEBIMENTO_TOTAL);
+const verMesa: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const login = req.user?.login;
+    if (!login) {
+      res.status(401).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const perms = await getPermissoesUsuario(login);
+    if (
+      perms.includes(PERMISSOES.RECEBIMENTO_MESA) ||
+      perms.includes(PERMISSOES.RECEBIMENTO_TOTAL)
+    ) {
+      next();
+      return;
+    }
+    const usuario = await prisma.usuario.findUnique({ where: { login }, select: { id: true } });
+    if (usuario && (await usuarioNaListaEmailQualidade(usuario.id))) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'Sem permissão para esta ação.', code: 'permission_denied' });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : String(err);
+    console.error('[recebimentoRoutes]', cause);
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Serviço temporariamente indisponível. Tente novamente.', cause });
+    }
+  }
+};
 const verConferente = requirePermission(PERMISSOES.RECEBIMENTO_CONFERENTE, PERMISSOES.RECEBIMENTO_TOTAL);
 const verHistorico = requirePermission(PERMISSOES.RECEBIMENTO_HISTORICO);
 
@@ -42,6 +83,8 @@ function async503(handler: RequestHandler): RequestHandler {
   };
 }
 
+router.get('/mesa/tratativa', verMesa, async503(getRecebimentoTratativa));
+router.put('/mesa/tratativa', validateCsrf, verMesa, async503(putRecebimentoTratativa));
 router.get('/mesa/documentos', verMesa, async503(getRecebimentoMesaDocumentos));
 router.get('/mesa/historico', verMesa, async503(getRecebimentoMesaHistorico));
 router.get('/mesa/historico/:id', verMesa, async503(getRecebimentoMesaHistoricoDocumento));
@@ -65,7 +108,39 @@ router.post(
   verMesa,
   async503(postRecebimentoMesaCancelar)
 );
+router.get('/mesa/rncs-disponiveis', verMesa, async503(getRecebimentoRncsDisponiveis));
+router.post(
+  '/mesa/documentos/:id/vincular-rnc',
+  validateCsrf,
+  verMesa,
+  async503(postRecebimentoMesaVincularRnc)
+);
+router.post(
+  '/mesa/documentos/:id/rnc',
+  validateCsrf,
+  verMesa,
+  async503(postRecebimentoMesaRnc)
+);
+router.get('/mesa/documentos/:id/rnc', verMesa, async503(getRecebimentoMesaRncArquivo));
+router.post(
+  '/mesa/documentos/:id/devolver-conferente',
+  validateCsrf,
+  verMesa,
+  async503(postRecebimentoMesaDevolverConferente)
+);
 
+const verEmailQualidade = requirePermission(
+  PERMISSOES.RECEBIMENTO_CONFERENTE,
+  PERMISSOES.RECEBIMENTO_MESA,
+  PERMISSOES.RECEBIMENTO_TOTAL
+);
+router.get('/digitacao/qualidade-email', verEmailQualidade, async503(getRecebimentoQualidadeEmail));
+router.put(
+  '/digitacao/qualidade-email',
+  validateCsrf,
+  verEmailQualidade,
+  async503(putRecebimentoQualidadeEmail)
+);
 router.get('/digitacao/pendencias', verConferente, async503(getRecebimentoDigitacaoPendencias));
 router.get('/digitacao/documentos/:id', verConferente, async503(getRecebimentoDigitacaoDocumento));
 router.post(
@@ -79,6 +154,18 @@ router.post(
   validateCsrf,
   verConferente,
   async503(postRecebimentoDigitacaoDevolver)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoInspecao)
+);
+router.post(
+  '/digitacao/documentos/:id/inspecao/avaliacao',
+  validateCsrf,
+  verConferente,
+  async503(postRecebimentoDigitacaoAvaliacao)
 );
 router.get('/digitacao/historico', verHistorico, async503(getRecebimentoDigitacaoHistorico));
 router.get(

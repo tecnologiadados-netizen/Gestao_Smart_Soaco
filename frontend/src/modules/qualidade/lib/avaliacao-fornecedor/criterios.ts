@@ -30,6 +30,34 @@ export function calcularMediaNotas(
   return Math.round((soma / valores.length) * 10) / 10;
 }
 
+export function notaClassificada(nota: unknown): nota is number {
+  return (
+    typeof nota === "number" &&
+    Number.isInteger(nota) &&
+    nota >= NOTA_MIN &&
+    nota <= NOTA_MAX
+  );
+}
+
+/** Só os critérios que receberam estrela. Os demais não entram na avaliação. */
+export function criteriosClassificados(
+  notas: Partial<Record<string, unknown>> | null | undefined
+): Array<{ id: CriterioId; label: string; nota: number }> {
+  return CRITERIOS_AVALIACAO.flatMap((criterio) => {
+    const nota = notas?.[criterio.id];
+    return notaClassificada(nota) ? [{ ...criterio, nota }] : [];
+  });
+}
+
+export function mediaDasNotasClassificadas(
+  notas: Partial<Record<string, unknown>> | null | undefined
+): number {
+  const valores = criteriosClassificados(notas).map((criterio) => criterio.nota);
+  if (valores.length === 0) return 0;
+  const soma = valores.reduce((total, nota) => total + nota, 0);
+  return Math.round((soma / valores.length) * 10) / 10;
+}
+
 export function validarNotas(
   notas: Record<CriterioId, number | "">
 ): notas is Record<CriterioId, number> {

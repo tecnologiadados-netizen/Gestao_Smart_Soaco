@@ -10,6 +10,7 @@ import {
   removerSnapshotSequenciamento,
   sanitizarSimulacao,
 } from '../data/sequenciamentoCarradasRepository.js';
+import { buscarPedidosNosSnapshots } from '../data/sequenciamentoPedidosSnapshot.js';
 
 /**
  * POST /api/pedidos/sequenciamento-carradas/snapshots
@@ -114,7 +115,8 @@ export async function getSequenciamentoCarradasSnapshots(req: Request, res: Resp
   try {
     const limitRaw = parseInt(String(req.query.limit ?? '100'), 10);
     const limit = Number.isFinite(limitRaw) ? limitRaw : 100;
-    const rows = await listarSnapshotsSequenciamento(limit);
+    const pedido = String(req.query.pedido ?? '').trim();
+    const rows = await listarSnapshotsSequenciamento(limit, pedido || undefined);
     res.json({
       data: rows.map((r) => ({
         id: r.id,
@@ -128,6 +130,25 @@ export async function getSequenciamentoCarradasSnapshots(req: Request, res: Resp
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[sequenciamentoCarradasController] getSnapshots:', msg);
+    res.status(503).json({ error: msg });
+  }
+}
+
+/**
+ * GET /api/pedidos/sequenciamento-carradas/snapshots/pedidos?q=
+ * Typeahead dos pedidos de venda presentes nos snapshots gravados.
+ */
+export async function getSequenciamentoCarradasPedidosSnapshots(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const q = String(req.query.q ?? '');
+    const data = await buscarPedidosNosSnapshots(q);
+    res.json({ data });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[sequenciamentoCarradasController] getPedidosSnapshots:', msg);
     res.status(503).json({ error: msg });
   }
 }

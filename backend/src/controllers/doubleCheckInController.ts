@@ -82,6 +82,12 @@ import {
   observacaoNaturezaDivergencia,
   type NaturezaDivergencia,
 } from '../services/doubleCheckInNatureza.js';
+import {
+  getDestinatariosAvaliacaoDoubleCheck,
+  listarIdsAvaliacaoDoubleCheck,
+  registrarAvaliacaoNaConferencia,
+  setDestinatariosAvaliacaoDoubleCheck,
+} from '../services/doubleCheckInAvaliacaoFornecedor.js';
 import { documentoConferidoComDivergencia } from '../services/doubleCheckInStatusConferencia.js';
 import {
   resolveDoubleCheckInFormularioAbsPath,
@@ -98,6 +104,11 @@ import {
   type RegimeConferenciaDoubleCheck,
 } from '../services/doubleCheckInConferenciaPeriodo.js';
 import { conferenciaDoubleCheckLiberadaParaMesa } from '../services/mesaDoubleCheckGate.js';
+import { anexarTarefaFinanceiraNasNotas } from '../data/doubleCheckInTarefaRepository.js';
+import {
+  baixarTarefaFinanceiraNaConferencia,
+  gateTarefaFinanceiraNaConferencia,
+} from './doubleCheckInTarefaController.js';
 import {
   consultarStatusesOtimiza,
   consultarStatusSolicitacaoOtimiza,
@@ -383,6 +394,8 @@ export type DoubleCheckInNotaComConferencia = DoubleCheckInNota & {
     status: 'in_progress' | 'completed' | 'cancelled' | null;
     responsavel: string | null;
   }>;
+  /** Avaliação negativa gerada na confirmação, quando houve divergência real aceita. */
+  avaliacaoFornecedorId: number | null;
 };
 
 type StatusOtimizaGravado = 'in_progress' | 'completed' | 'cancelled' | null;
@@ -438,10 +451,11 @@ async function enriquecerNotasComConferencia(
   const idsConferenciaCompleta = notas
     .filter((n) => regimeConferenciaPorDataEntrada(n.dataEntrada) === 'completa')
     .map((n) => n.idDocumento);
-  const [map, resumosAtuais, solicitacoesOtimiza] = await Promise.all([
+  const [map, resumosAtuais, solicitacoesOtimiza, avaliacoes] = await Promise.all([
     listarDocumentosConferidos(ids),
     carregarResumosDivergenciasAtuais(idsConferenciaCompleta),
     listarSolicitacoesOtimizaPorDocumentos(ids),
+    listarIdsAvaliacaoDoubleCheck(ids),
   ]);
   const consultadosOtimiza = await refrescarStatusOtimiza([...solicitacoesOtimiza.values()].flat());
   const nomes = await nomesConferidores([...map.values()]);
@@ -479,6 +493,7 @@ async function enriquecerNotasComConferencia(
         regimeConferencia === 'completa' && Boolean(atual?.temBenigna),
       temDivergenciaRealHistorica: Boolean(c?.temDivergenciaRealHistorica),
       totalDivergenciasReaisHistorica: c?.totalDivergenciasReaisHistorica ?? 0,
+      avaliacaoFornecedorId: avaliacoes.get(n.idDocumento) ?? null,
       otimizaVinculados: (solicitacoesOtimiza.get(n.idDocumento) ?? []).map((solicitacao) => {
         const status = statusOtimizaEfetivo(solicitacao.numero, solicitacao.status, consultadosOtimiza);
         return {
@@ -557,7 +572,9 @@ export async function getDoubleCheckInNotas(req: Request, res: Response): Promis
     res.status(503).json({ notas: [], erro, error: erro });
     return;
   }
-  const notasComConf = await enriquecerNotasComConferencia(notas);
+  const notasComConf = await anexarTarefaFinanceiraNasNotas(
+    await enriquecerNotasComConferencia(notas)
+  );
   res.json({ notas: notasComConf, dataInicio, dataFim });
 }
 
@@ -1271,7 +1288,8 @@ export async function putDoubleCheckInSolicitacaoOtimizaSemVinculo(
       });
       return;
     }
-    if (linhas.length > 0) {
+    const vinculadas = linhas.filter((linha) => !linha.semVinculoPedido);
+    if (vinculadas.length > 0) {
       res.status(400).json({
         error: 'O documento já possui vínculo com pedido de compra. Vincule o Otimiza à divergência correspondente.',
       });
@@ -1434,6 +1452,15 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
             item.idItemPedidoCompra === idItemPedidoCompra
         );
         natureza = linha ? classificarNaturezaDivergencia({ linha, campo }) : 'real';
+        if (natureza !== 'benigna' && campo === 'qtde' && justificativaOpcaoId != null) {
+          const opcao = await prisma.doubleCheckInJustificativaOpcao.findUnique({
+            where: { id: justificativaOpcaoId },
+            select: { codigo: true },
+          });
+          if (opcao?.codigo === 'pedido_faturado_parcial') {
+            natureza = 'benigna';
+          }
+        }
       }
       if (dispensarOtimiza) {
         if (natureza !== 'benigna') {
@@ -1795,6 +1822,16 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
     const ja = await getDocumentoConferido(idDocumento);
     const reconferenciaSolicitada = Boolean(req.body?.reconferencia);
     if (regimeConferencia === 'simples') {
+      const vaiGravar = !(ja && !reconferenciaSolicitada);
+      let tarefaItemIds: number[] = [];
+      if (vaiGravar) {
+        const gate = await gateTarefaFinanceiraNaConferencia(idDocumento);
+        if (!gate.ok) {
+          res.status(gate.status).json({ error: gate.error });
+          return;
+        }
+        tarefaItemIds = gate.itemIds;
+      }
       const simples =
         ja && !reconferenciaSolicitada
           ? ja
@@ -1804,6 +1841,12 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
               usuarioLogin: usuario.login,
               renovar: Boolean(ja && reconferenciaSolicitada),
             });
+      if (vaiGravar) {
+        await baixarTarefaFinanceiraNaConferencia(idDocumento, tarefaItemIds, {
+          id: usuario.id,
+          login: usuario.login,
+        });
+      }
       await atualizarClassificacaoHistoricaConferencia({
         idDocumentoEstoque: idDocumento,
         totalReais: 0,
@@ -1885,14 +1928,40 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
       return;
     }
 
+    const gateTarefa = await gateTarefaFinanceiraNaConferencia(idDocumento);
+    if (!gateTarefa.ok) {
+      res.status(gateTarefa.status).json({ error: gateTarefa.error });
+      return;
+    }
+
     const created = await marcarDocumentoConferido({
       idDocumentoEstoque: idDocumento,
       usuarioId: usuario.id,
       usuarioLogin: usuario.login,
       renovar: Boolean(ja && reconferenciaSolicitada),
     });
+    await baixarTarefaFinanceiraNaConferencia(idDocumento, gateTarefa.itemIds, {
+      id: usuario.id,
+      login: usuario.login,
+    });
 
     const conferidoPor = await nomeConferidor(created.usuarioId, created.usuarioLogin);
+    let avaliacaoFornecedorId: number | null = null;
+    let avaliacaoAviso: string | null = null;
+    try {
+      const avaliacao = await registrarAvaliacaoNaConferencia({
+        idDocumento,
+        usuarioLogin: usuario.login,
+        linhas,
+        decisoes,
+      });
+      avaliacaoFornecedorId = avaliacao.id;
+      avaliacaoAviso = avaliacao.aviso;
+    } catch (errAvaliacao) {
+      const msgAvaliacao = errAvaliacao instanceof Error ? errAvaliacao.message : String(errAvaliacao);
+      console.error('[postDoubleCheckInConferir] avaliação de fornecedor', msgAvaliacao);
+      avaliacaoAviso = `A conferência foi confirmada, mas a avaliação não foi gravada: ${msgAvaliacao}`;
+    }
     const relato = montarRelatoConferencia({
       meta: {
         numeroNfe: typeof req.body?.numeroNfe === 'string' ? req.body.numeroNfe : null,
@@ -1955,6 +2024,8 @@ export async function postDoubleCheckInConferir(req: Request, res: Response): Pr
       totalDivergenciasReaisHistorica: totalReaisHistorica,
       idDocumento,
       alertaNfPcEnviado,
+      avaliacaoFornecedorId,
+      avaliacaoAviso,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2048,6 +2119,17 @@ export async function putDoubleCheckInParametros(req: Request, res: Response): P
 /**
  * GET /api/compras/double-checkin/destinatarios
  */
+export async function getDoubleCheckInAvaliacaoDestinatarios(_req: Request, res: Response): Promise<void> {
+  const data = await getDestinatariosAvaliacaoDoubleCheck();
+  res.json(data);
+}
+
+export async function putDoubleCheckInAvaliacaoDestinatarios(req: Request, res: Response): Promise<void> {
+  const usuarioIds = Array.isArray(req.body?.usuarioIds) ? req.body.usuarioIds : [];
+  const ids = await setDestinatariosAvaliacaoDoubleCheck(usuarioIds);
+  res.json({ ok: true, usuarioIds: ids });
+}
+
 export async function getDoubleCheckInDestinatariosCtrl(_req: Request, res: Response): Promise<void> {
   try {
     const data = await getDoubleCheckInDestinatarios();
@@ -2190,7 +2272,9 @@ export async function postDoubleCheckInSincronizar(req: Request, res: Response):
     }
   }
 
-  const notasComConf = await enriquecerNotasComConferencia(notas);
+  const notasComConf = await anexarTarefaFinanceiraNasNotas(
+    await enriquecerNotasComConferencia(notas)
+  );
 
   res.json({
     notas: notasComConf,

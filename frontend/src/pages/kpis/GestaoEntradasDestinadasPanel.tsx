@@ -3,6 +3,7 @@ import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalho
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
+import { criarLinkEvidenciaDoubleCheck } from '../../api/compras';
 import {
   fetchGestaoEntradasDestinadas,
   type EtapaDestinada,
@@ -10,7 +11,13 @@ import {
   type LinhaDestinada,
 } from '../../api/gestaoEntradas';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
-import { imprimirPendenciasDestinadas } from './imprimirPendenciasDestinadas';
+import FiltroRelatorioPendenciasModal from './FiltroRelatorioPendenciasModal';
+import PedidosMencionadosDestinadasModal from './PedidosMencionadosDestinadasModal';
+import {
+  imprimirPendenciasDestinadas,
+  opcoesMotivoRelatorio,
+  type OpcaoMotivoRelatorio,
+} from './imprimirPendenciasDestinadas';
 
 const panelSurface =
   'rounded-2xl border border-slate-200/80 bg-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.05)] backdrop-blur-sm dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(22,26,40,0.96),rgba(12,14,22,0.96))] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_40px_rgba(0,0,0,0.28)]';
@@ -131,6 +138,74 @@ function tomStatusOtimiza(status: ChamadoDestinadaLinha['status']): 'amber' | 'e
   return 'amber';
 }
 
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function ehAnaliseDivergencia(etapa: string | null): boolean {
+  const texto = semAcento(etapa ?? '').toLocaleLowerCase('pt-BR');
+  return texto.includes('analise') && texto.includes('diverg');
+}
+
+function chamadoEmAndamento(status: ChamadoDestinadaLinha['status']): boolean {
+  return status === 'in_progress' || status == null;
+}
+
+function urlNoNavegador(url: string): string {
+  try {
+    return `${window.location.origin}${new URL(url).pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function LinkDivergenciaOtimiza({ linha }: { linha: LinhaDestinada }) {
+  const [abrindo, setAbrindo] = useState(false);
+  const [falha, setFalha] = useState(false);
+
+  async function abrir() {
+    if (abrindo || linha.idDocumento == null || linha.idDocumento <= 0) return;
+    setAbrindo(true);
+    setFalha(false);
+    try {
+      const resultado = await criarLinkEvidenciaDoubleCheck({
+        idDocumento: linha.idDocumento,
+        numeroDocumentoFiscal: linha.numeroDocumento,
+        numeroNfe: linha.numero,
+        dataEntrada: linha.dataEntrada,
+        dataEmissao: linha.dataEmissao,
+        nomeParceiro: linha.nomeFornecedor,
+      });
+      if (!resultado.url) {
+        setFalha(true);
+        return;
+      }
+      window.open(urlNoNavegador(resultado.url), '_blank', 'noopener,noreferrer');
+    } catch {
+      setFalha(true);
+    } finally {
+      setAbrindo(false);
+    }
+  }
+
+  return (
+    <span className="basis-full">
+      <button
+        type="button"
+        className="text-[11px] font-semibold text-sky-700 underline decoration-sky-700/40 hover:text-sky-900 disabled:opacity-60 dark:text-sky-300 dark:hover:text-sky-100"
+        onClick={(evento) => {
+          evento.stopPropagation();
+          void abrir();
+        }}
+        disabled={abrindo}
+      >
+        {abrindo ? 'Abrindo…' : 'Ver divergência'}
+      </button>
+      {falha ? <span className="ml-1 text-[11px] text-rose-600 dark:text-rose-300">não abriu</span> : null}
+    </span>
+  );
+}
+
 function textoOtimizaChamado(item: ChamadoDestinadaLinha): string {
   const responsavel = item.responsavel?.trim();
   const etapa = item.etapa?.trim();
@@ -246,6 +321,12 @@ function renderCelulaDestinada(linha: LinhaDestinada, coluna: string) {
               {etapa ? (
                 <span className="basis-full text-[11px] leading-4 text-slate-500 dark:text-slate-400">{etapa}</span>
               ) : null}
+              {ehAnaliseDivergencia(etapa ?? null) &&
+              chamadoEmAndamento(item.status) &&
+              linha.idDocumento != null &&
+              linha.idDocumento > 0 ? (
+                <LinkDivergenciaOtimiza linha={linha} />
+              ) : null}
             </li>
           );
         })}
@@ -314,6 +395,9 @@ export default function GestaoEntradasDestinadasPanel() {
   const [filtroMaterial, setFiltroMaterial] = useState<FiltroMaterial | null>(null);
   const [loading, setLoading] = useState(true);
   const [imprimindo, setImprimindo] = useState(false);
+  const [filtroRelatorioAberto, setFiltroRelatorioAberto] = useState(false);
+  const [pedidosMencionadosAberto, setPedidosMencionadosAberto] = useState(false);
+  const [opcoesRelatorio, setOpcoesRelatorio] = useState<OpcaoMotivoRelatorio[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoImpressao, setAvisoImpressao] = useState<string | null>(null);
   const [dados, setDados] = useState<GradeDestinadas | null>(null);
@@ -442,8 +526,22 @@ export default function GestaoEntradasDestinadasPanel() {
     void carregar(dataInicio, dataFim);
   }
 
-  async function imprimirRelatorio() {
+  function abrirImpressao() {
     if (!dados || dados.linhas.length === 0) return;
+    const opcoes = opcoesMotivoRelatorio(dados.linhas);
+    if (opcoes.length === 0) {
+      setAvisoImpressao('Não há pendências neste período.');
+      setErro(null);
+      return;
+    }
+    setAvisoImpressao(null);
+    setErro(null);
+    setOpcoesRelatorio(opcoes);
+    setFiltroRelatorioAberto(true);
+  }
+
+  async function imprimirRelatorio(motivos: string[]) {
+    if (!dados || dados.linhas.length === 0 || motivos.length === 0) return;
     setImprimindo(true);
     setAvisoImpressao(null);
     setErro(null);
@@ -452,6 +550,7 @@ export default function GestaoEntradasDestinadasPanel() {
         dataInicio: dados.dataInicio,
         dataFim: dados.dataFim,
         linhas: dados.linhas,
+        motivos,
       });
       if (resultado === 'vazio') {
         setAvisoImpressao('Não há pendências neste período.');
@@ -462,6 +561,7 @@ export default function GestaoEntradasDestinadasPanel() {
       setErro(e instanceof Error ? e.message : 'Não foi possível imprimir o relatório.');
     } finally {
       setImprimindo(false);
+      setFiltroRelatorioAberto(false);
     }
   }
 
@@ -514,9 +614,17 @@ export default function GestaoEntradasDestinadasPanel() {
           type="button"
           className={btnSecondary}
           disabled={loading || imprimindo || !dados || dados.linhas.length === 0}
-          onClick={() => void imprimirRelatorio()}
+          onClick={abrirImpressao}
         >
           {imprimindo ? 'Imprimindo…' : 'Imprimir relatório'}
+        </button>
+        <button
+          type="button"
+          className={btnSecondary}
+          disabled={loading}
+          onClick={() => setPedidosMencionadosAberto(true)}
+        >
+          Pedidos mencionados em destinadas
         </button>
         <div className="min-w-[16rem] flex-1">
           <label className={labelClass} htmlFor="ge-dest-busca">
@@ -662,7 +770,7 @@ export default function GestaoEntradasDestinadasPanel() {
           <p className="px-4 py-10 text-center text-sm text-slate-500">Nenhuma nota neste indicador.</p>
         ) : null}
         {linhas.length > 0 ? (
-          <div ref={grade.tableScrollRef} className="overflow-auto">
+          <div ref={grade.tableScrollRef} className="max-h-[72vh] overflow-auto overscroll-contain">
             <table className="w-full min-w-[980px] border-separate border-spacing-0 text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-white">
                 <tr className="bg-primary-600">
@@ -738,6 +846,21 @@ export default function GestaoEntradasDestinadasPanel() {
           />
         ) : null}
       </div>
+      <FiltroRelatorioPendenciasModal
+        aberto={filtroRelatorioAberto}
+        opcoes={opcoesRelatorio}
+        imprimindo={imprimindo}
+        onClose={() => {
+          if (!imprimindo) setFiltroRelatorioAberto(false);
+        }}
+        onImprimir={(motivos) => void imprimirRelatorio(motivos)}
+      />
+      <PedidosMencionadosDestinadasModal
+        aberto={pedidosMencionadosAberto}
+        dataInicio={dataInicio}
+        dataFim={dataFim}
+        onClose={() => setPedidosMencionadosAberto(false)}
+      />
     </div>
   );
 }

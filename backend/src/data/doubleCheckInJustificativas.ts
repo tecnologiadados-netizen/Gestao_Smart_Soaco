@@ -59,6 +59,12 @@ export const JUSTIFICATIVA_SEED: readonly JustificativaSeed[] = [
     campos: ['valor_unitario', 'qtde'],
   },
   {
+    codigo: 'pedido_faturado_parcial',
+    label: 'Pedido faturado parcial',
+    sortOrder: 19,
+    campos: ['qtde'],
+  },
+  {
     codigo: 'qtde_parcial',
     label: 'Quantidade parcial / saldo de PC',
     sortOrder: 20,

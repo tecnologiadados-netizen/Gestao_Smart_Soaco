@@ -688,6 +688,7 @@ function mapVerificacao(row: {
 }
 
 function mapAvaliacao(row: {
+  id: number;
   uid: string;
   fornecedorId: string;
   fornecedorNome: string;
@@ -704,6 +705,7 @@ function mapAvaliacao(row: {
 }) {
   return {
     id: row.uid,
+    codigo: row.id,
     fornecedorId: row.fornecedorId,
     fornecedorNome: row.fornecedorNome,
     avaliadorId: row.avaliadorLogin,

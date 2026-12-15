@@ -8,6 +8,7 @@ type Opcao = { id: number; nome: string };
 type Empresa = Opcao & { uf: string; crt: string };
 type Usuario = { id: number; nome: string; login: string; idEmpresa: number | null };
 type ModoOperacao = 'pedido' | 'orcamento' | 'ambos';
+type TipoEmissaoFiscal = 'nfce' | 'nfe' | 'ambas';
 
 type Config = {
   idEmpresa: number;
@@ -25,17 +26,28 @@ type Config = {
   idPessoaVendedor: number | null;
   ignorarEstoque: boolean;
   modoOperacao: ModoOperacao;
+  tipoEmissaoFiscal: TipoEmissaoFiscal;
   exigeAberturaCaixa: boolean;
 };
 
 const MODOS_OPERACAO: { id: ModoOperacao; label: string; ajuda: string }[] = [
-  { id: 'pedido', label: 'Pedido direto', ajuda: 'Gera pedido de venda e documento de saída no Nomus.' },
+  { id: 'pedido', label: 'Pedido direto', ajuda: 'Gera pedido de venda no Nomus e libera emissão fiscal.' },
   { id: 'orcamento', label: 'Só orçamento', ajuda: 'Gera proposta comercial; o fechamento fica fora do PDV.' },
   { id: 'ambos', label: 'Orçamento e pedido', ajuda: 'Operador escolhe no balcão e pode transformar orçamento em pedido.' },
 ];
 
+const TIPOS_EMISSAO_FISCAL: { id: TipoEmissaoFiscal; label: string; ajuda: string }[] = [
+  { id: 'ambas', label: 'Ambas (NFC-e e NF-e)', ajuda: 'Permite escolher Cupom Não Fiscal, NFC-e ou NF-e (nota grande).' },
+  { id: 'nfce', label: 'Somente NFC-e', ajuda: 'Permite escolher Cupom Não Fiscal ou NFC-e ao finalizar o pedido.' },
+  { id: 'nfe', label: 'Somente NF-e (nota grande)', ajuda: 'Permite escolher Cupom Não Fiscal ou NF-e ao finalizar o pedido.' },
+];
+
 function rotuloModo(modo: ModoOperacao | undefined) {
   return MODOS_OPERACAO.find((m) => m.id === modo)?.label ?? 'Pedido direto';
+}
+
+function rotuloEmissaoFiscal(tipo: TipoEmissaoFiscal | undefined) {
+  return TIPOS_EMISSAO_FISCAL.find((t) => t.id === tipo)?.label ?? 'Ambas (NFC-e e NF-e)';
 }
 type Cert = {
   idEmpresa: number;
@@ -78,6 +90,7 @@ const vazio: Omit<Config, 'idEmpresa'> = {
   idPessoaVendedor: null,
   ignorarEstoque: false,
   modoOperacao: 'pedido',
+  tipoEmissaoFiscal: 'ambas',
   exigeAberturaCaixa: true,
 };
 
@@ -119,6 +132,7 @@ export default function PdvConfigPage() {
   const [proximoNfce, setProximoNfce] = useState(1);
   const [proximoNfe, setProximoNfe] = useState(1);
   const [ambiente, setAmbiente] = useState<'homologacao' | 'producao'>('homologacao');
+  const [tipoEmissaoFiscal, setTipoEmissaoFiscal] = useState<TipoEmissaoFiscal>('ambas');
   const [msg, setMsg] = useState('');
   const [erro, setErro] = useState('');
 
@@ -157,6 +171,10 @@ export default function PdvConfigPage() {
   useEffect(() => {
     if (!aberta) return;
     if (configAtual) {
+      const tipoFiscal: TipoEmissaoFiscal =
+        configAtual.tipoEmissaoFiscal === 'nfce' || configAtual.tipoEmissaoFiscal === 'nfe'
+          ? configAtual.tipoEmissaoFiscal
+          : 'ambas';
       setForm({
         ...vazio,
         ...configAtual,
@@ -164,10 +182,13 @@ export default function PdvConfigPage() {
           configAtual.modoOperacao === 'orcamento' || configAtual.modoOperacao === 'ambos'
             ? configAtual.modoOperacao
             : 'pedido',
+        tipoEmissaoFiscal: tipoFiscal,
         exigeAberturaCaixa: configAtual.exigeAberturaCaixa !== false,
       });
+      setTipoEmissaoFiscal(tipoFiscal);
     } else if (empresaAberta) {
       setForm({ ...vazio, nomeEmpresa: empresaAberta.nome, uf: empresaAberta.uf, crt: empresaAberta.crt });
+      setTipoEmissaoFiscal('ambas');
     }
     if (certAtual) {
       setCscId(certAtual.cscId);
@@ -261,6 +282,7 @@ export default function PdvConfigPage() {
         method: 'PUT',
         body: {
           ambiente,
+          tipoEmissaoFiscal,
           csc: csc || undefined,
           cscId,
           serieNfce,
@@ -327,6 +349,8 @@ export default function PdvConfigPage() {
                 </p>
                 <p className="mt-auto pt-4 text-xs text-slate-600 dark:text-slate-300">
                   {rotuloModo(config?.modoOperacao)}
+                  {' · '}
+                  {rotuloEmissaoFiscal(config?.tipoEmissaoFiscal)}
                   {' · '}
                   {cert?.temCertificado ? 'Certificado cadastrado' : 'Sem certificado'}
                   {' · '}
@@ -498,19 +522,52 @@ export default function PdvConfigPage() {
               {aba === 'nota' ? (
                   <section className="grid gap-2">
                     <p className="text-xs text-slate-500">O ambiente inicial é homologação. Produção só depois do certificado, do CSC e do credenciamento.</p>
-                    <Campo label="Id do CSC" value={cscId} onChange={setCscId} />
-                    <input
-                      type="password"
-                      value={csc}
-                      onChange={(e) => setCsc(e.target.value)}
-                      placeholder={certAtual?.temCsc ? 'CSC já cadastrado — preencha só para trocar' : 'CSC'}
-                      className="rounded border px-2 py-1 dark:bg-slate-900"
-                    />
+                    <label className="block">
+                      Tipo de emissão fiscal
+                      <select
+                        value={tipoEmissaoFiscal}
+                        onChange={(e) =>
+                          setTipoEmissaoFiscal(
+                            (e.target.value === 'nfce' || e.target.value === 'nfe'
+                              ? e.target.value
+                              : 'ambas') as TipoEmissaoFiscal,
+                          )
+                        }
+                        className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900"
+                      >
+                        {TIPOS_EMISSAO_FISCAL.map((op) => (
+                          <option key={op.id} value={op.id}>{op.label}</option>
+                        ))}
+                      </select>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        {TIPOS_EMISSAO_FISCAL.find((t) => t.id === tipoEmissaoFiscal)?.ajuda}
+                      </span>
+                    </label>
+                    {tipoEmissaoFiscal !== 'nfe' ? (
+                      <>
+                        <Campo label="Id do CSC" value={cscId} onChange={setCscId} />
+                        <input
+                          type="password"
+                          value={csc}
+                          onChange={(e) => setCsc(e.target.value)}
+                          placeholder={certAtual?.temCsc ? 'CSC já cadastrado — preencha só para trocar' : 'CSC'}
+                          className="rounded border px-2 py-1 dark:bg-slate-900"
+                        />
+                      </>
+                    ) : null}
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Campo label="Série NFC-e" value={String(serieNfce)} onChange={(v) => setSerieNfce(Number(v) || 1)} />
-                      <Campo label="Próximo número NFC-e" value={String(proximoNfce)} onChange={(v) => setProximoNfce(Number(v) || 1)} />
-                      <Campo label="Série NF-e" value={String(serieNfe)} onChange={(v) => setSerieNfe(Number(v) || 1)} />
-                      <Campo label="Próximo número NF-e" value={String(proximoNfe)} onChange={(v) => setProximoNfe(Number(v) || 1)} />
+                      {tipoEmissaoFiscal !== 'nfe' ? (
+                        <>
+                          <Campo label="Série NFC-e" value={String(serieNfce)} onChange={(v) => setSerieNfce(Number(v) || 1)} />
+                          <Campo label="Próximo número NFC-e" value={String(proximoNfce)} onChange={(v) => setProximoNfce(Number(v) || 1)} />
+                        </>
+                      ) : null}
+                      {tipoEmissaoFiscal !== 'nfce' ? (
+                        <>
+                          <Campo label="Série NF-e" value={String(serieNfe)} onChange={(v) => setSerieNfe(Number(v) || 1)} />
+                          <Campo label="Próximo número NF-e" value={String(proximoNfe)} onChange={(v) => setProximoNfe(Number(v) || 1)} />
+                        </>
+                      ) : null}
                     </div>
                     <label>
                       Ambiente

@@ -875,6 +875,105 @@ export async function fetchDreCpvMoveisDireto(params: {
   };
 }
 
+export interface DreCpvSoAcoDetalheLinha {
+  idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
+  idProduto: number | null;
+  produto: string | null;
+  produtoDescricao: string | null;
+  idItemPedidoSM: string;
+  mes: number;
+  ano: number;
+  dataEmissao: string | null;
+  tipoMovimentacao: string | null;
+  numeroDocumentoFiscal: string | null;
+  numeroNfe: string | null;
+  pedido: string | null;
+  cliente: string | null;
+  qtde: number;
+  valorTotal: number;
+  grupoProduto: string;
+  custoTotal: number;
+  margemPct: number | null;
+}
+
+export interface DreCpvSoAcoFichaComponente {
+  idComponente: number;
+  componenteCodigo: string | null;
+  componenteDescricao: string | null;
+  qtde: number;
+  valorUnitario: number;
+  custoTotal: number;
+}
+
+export interface DreCpvSoAcoFicha {
+  idProduto: number;
+  produtoCodigo: string | null;
+  produtoDescricao: string | null;
+  mes: number;
+  ano: number;
+  qtdeVendida: number;
+  componentes: DreCpvSoAcoFichaComponente[];
+  custoTotal: number;
+}
+
+export async function fetchDreCpvSoAcoFicha(params: {
+  idProduto: number;
+  mes: number;
+  ano: number;
+  qtde: number;
+}): Promise<{ ficha: DreCpvSoAcoFicha | null; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('idProduto', String(params.idProduto));
+  sp.set('mes', String(params.mes));
+  sp.set('ano', String(params.ano));
+  sp.set('qtde', String(params.qtde));
+  const res = await apiFetch(`/api/financeiro/dre/cpv-so-aco/ficha?${sp.toString()}`);
+  const body = (await res.json().catch(() => ({}))) as {
+    ficha?: DreCpvSoAcoFicha | null;
+    erro?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    return { ficha: null, erro: body.error ?? body.erro ?? res.statusText };
+  }
+  return { ficha: body.ficha ?? null, erro: body.erro };
+}
+
+export async function fetchDreCpvSoAcoDetalhe(params: {
+  dataInicio: string;
+  dataFim: string;
+  idEmpresaSaida?: number;
+  escopo: 'direto' | 'indireto' | 'margem_mkp';
+  grupoProduto?: string;
+}): Promise<{ detalhes: DreCpvSoAcoDetalheLinha[]; truncado?: boolean; erro?: string }> {
+  const sp = new URLSearchParams();
+  sp.set('dataInicio', params.dataInicio);
+  sp.set('dataFim', params.dataFim);
+  sp.set('escopo', params.escopo);
+  if (params.idEmpresaSaida != null && params.idEmpresaSaida > 0) {
+    sp.set('idEmpresaSaida', String(params.idEmpresaSaida));
+  }
+  if (params.grupoProduto?.trim()) {
+    sp.set('grupoProduto', params.grupoProduto.trim());
+  }
+  const res = await apiFetch(`/api/financeiro/dre/cpv-so-aco/detalhe?${sp.toString()}`);
+  const body = (await res.json().catch(() => ({}))) as {
+    detalhes?: DreCpvSoAcoDetalheLinha[];
+    truncado?: boolean;
+    erro?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    return { detalhes: [], erro: body.error ?? body.erro ?? res.statusText };
+  }
+  return {
+    detalhes: Array.isArray(body.detalhes) ? body.detalhes : [],
+    truncado: body.truncado === true,
+    erro: body.erro,
+  };
+}
+
 export async function fetchDreCpvSoAco(params: {
   dataInicio: string;
   dataFim: string;
@@ -912,6 +1011,7 @@ export async function fetchDreCpvSoAco(params: {
 
 export interface DreReceitaVendasDetalheLinha {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -930,6 +1030,8 @@ export interface DreReceitaVendasDetalheLinha {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
 }
 
 export async function fetchDreReceitaVendasDetalhe(params: {
@@ -1011,6 +1113,7 @@ export async function fetchDreReceitaIndiretaProdutos(params: {
 
 export interface DreReceitaIndiretaDetalheLinha {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -1029,6 +1132,8 @@ export interface DreReceitaIndiretaDetalheLinha {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
   percMarkup: number;
   valorIndireto: number;
 }

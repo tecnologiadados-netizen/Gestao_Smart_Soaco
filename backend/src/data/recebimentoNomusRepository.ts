@@ -68,6 +68,8 @@ export const RECEBIMENTO_STATUS = {
   TRATAMENTO_COMPRAS: 'TRATAMENTO_COMPRAS',
   AGUARDANDO_DEVOLUCAO: 'AGUARDANDO_DEVOLUCAO',
   DEVOLUCAO_VINCULADA: 'DEVOLUCAO_VINCULADA',
+  AGUARDANDO_QUALIDADE: 'AGUARDANDO_QUALIDADE',
+  AGUARDANDO_COMPRAS: 'AGUARDANDO_COMPRAS',
   FINALIZADO: 'FINALIZADO',
   CANCELADO: 'CANCELADO',
 } as const;
@@ -83,6 +85,8 @@ export const RECEBIMENTO_STATUS_LABEL: Record<RecebimentoStatus, string> = {
   TRATAMENTO_COMPRAS: 'Tratamento compras',
   AGUARDANDO_DEVOLUCAO: 'Aguardando documento de devolução',
   DEVOLUCAO_VINCULADA: 'Devolução vinculada',
+  AGUARDANDO_QUALIDADE: 'Em contato com a qualidade',
+  AGUARDANDO_COMPRAS: 'Em tratamento do setor de compras',
   FINALIZADO: 'Concluído',
   CANCELADO: 'Cancelado',
 };
@@ -482,6 +486,64 @@ export async function lookupProdutoCodigoDocumentoNomus(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { produto: null, erro: msg };
+  }
+}
+
+export type RecebimentoPedidoCompraItem = {
+  nome: string;
+  qtde: number;
+  unidade: string | null;
+  /** Previsão de entrega do item do pedido, no formato aaaa-mm-dd. */
+  dataEntrega: string | null;
+};
+
+/** Pedido e quantidade pedida de cada item da entrada. Leitura do vínculo já gravado no Nomus. */
+export async function queryPedidosCompraDoDocumento(
+  idDocumento: number
+): Promise<{ porItem: Map<number, RecebimentoPedidoCompraItem[]>; erro?: string }> {
+  const porItem = new Map<number, RecebimentoPedidoCompraItem[]>();
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) return { porItem };
+  if (!isNomusEnabled()) return { porItem, erro: 'NOMUS_DB_URL não configurado' };
+  const pool = getNomusPool();
+  if (!pool) return { porItem, erro: 'NOMUS_DB_URL não configurado' };
+
+  try {
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(
+      pool,
+      `SELECT ide.id AS idItem,
+              COALESCE(NULLIF(TRIM(pc.nome), ''), CONCAT('PC ', pc.id)) AS nomePedido,
+              ipc.qtde AS qtdePedida,
+              um.nome AS unidade,
+              DATE_FORMAT(CAST(ipc.dataEntrega AS DATE), '%Y-%m-%d') AS dataEntrega
+       FROM itemdocumentoestoque ide
+       INNER JOIN itemdocumentoestoque_itempedidocompra rel
+         ON rel.idItemDocumentoEstoque = ide.id
+       INNER JOIN itempedidocompra ipc ON ipc.id = rel.idItemPedidoCompra
+       INNER JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
+       LEFT JOIN unidademedida um ON um.id = COALESCE(ipc.idUnidadeMedida, ide.idUnidadeMedida)
+       WHERE ide.idDocumentoEstoque = ?
+         AND ide.discriminador = 'ItemDocumentoEntrada'
+       ORDER BY ide.id, pc.nome, ipc.id`,
+      [idDocumento]
+    );
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const idItem = toInt(row.idItem);
+      const nome = strOrNull(row.nomePedido);
+      if (!idItem || !nome) continue;
+      const lista = porItem.get(idItem) ?? [];
+      const dataEntrega = strOrNull(row.dataEntrega);
+      lista.push({
+        nome,
+        qtde: toNum(row.qtdePedida),
+        unidade: strOrNull(row.unidade),
+        dataEntrega: dataEntrega && /^\d{4}-\d{2}-\d{2}$/.test(dataEntrega) ? dataEntrega : null,
+      });
+      porItem.set(idItem, lista);
+    }
+    return { porItem };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { porItem, erro: msg };
   }
 }
 

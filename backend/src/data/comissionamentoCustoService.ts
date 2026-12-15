@@ -12,6 +12,7 @@ import { readFileSync, existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
+import { injetarValorUnitarioEntrada } from './valorUnitarioEntradaConvertido.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -43,7 +44,11 @@ function loadSqlBom(): string {
 }
 
 function loadSqlCusto(): string {
-  if (!sqlCusto) sqlCusto = readFileSync(resolveSql('comissionamentoCustoMedio.sql'), 'utf8');
+  if (!sqlCusto) {
+    sqlCusto = injetarValorUnitarioEntrada(
+      readFileSync(resolveSql('comissionamentoCustoMedio.sql'), 'utf8'),
+    );
+  }
   return sqlCusto;
 }
 

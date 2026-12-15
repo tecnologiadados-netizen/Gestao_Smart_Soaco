@@ -65,7 +65,7 @@ type Props = {
   pedidosEntrega: PedidoAlterado[];
   /** Quantidade de carradas que terão apenas a Data de produção atualizada (sem mudança de previsão). */
   qtdCarradasSomenteProducao: number;
-  /** Soma de Qtde Romaneada do item excede o Pendente — bloqueia confirmação. */
+  /** Soma de Qtde Romaneada (> 0) do item excede o Pendente — bloqueia confirmação. */
   excessosQtdeRomaneada?: ExcessoQtdeRomaneadaCanon[];
   /**
    * Itens/carradas com datas anteriores a hoje — corrigidos neste mesmo modal.

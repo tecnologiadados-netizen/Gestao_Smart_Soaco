@@ -7,7 +7,7 @@ import { numeroSolicitacaoOtimizaValido } from './doubleCheckInOtimiza.js';
 
 const URL_PADRAO =
   'https://eifsophpuwmhebzfznxc.supabase.co/functions/v1/lookup-request-by-keyword';
-const LOTE = 100;
+const LOTE = 50;
 
 function configLookup(): { url: string; anonKey: string; apiKey: string } {
   return {
@@ -157,6 +157,10 @@ async function postLookup(
         : 'O Otimiza limitou as consultas. Aguarde um momento e tente de novo.'
     );
   }
+  if (res.status === 503) {
+    console.error('[otimiza] lote excedeu o tempo', { qtde: keywords.length });
+    throw new Error('OTIMIZA_TIMEOUT');
+  }
   if (res.status === 401 || res.status === 403) {
     console.error('[otimiza] lote recusado', { status: res.status });
     throw new Error('A consulta ao Otimiza foi recusada.');
@@ -197,14 +201,66 @@ function palavrasUnicas(keywords: string[]): string[] {
   return unicos;
 }
 
+async function postLookupComCorte(
+  url: string,
+  anonKey: string,
+  apiKey: string,
+  keywords: string[],
+  onlyOpen: boolean
+): Promise<unknown> {
+  try {
+    return await postLookup(url, anonKey, apiKey, keywords, onlyOpen);
+  } catch (err) {
+    if (!(err instanceof Error) || err.message !== 'OTIMIZA_TIMEOUT' || keywords.length < 2) throw err;
+    const meio = Math.ceil(keywords.length / 2);
+    const [esquerda, direita] = await Promise.all([
+      postLookupComCorte(url, anonKey, apiKey, keywords.slice(0, meio), onlyOpen),
+      postLookupComCorte(url, anonKey, apiKey, keywords.slice(meio), onlyOpen),
+    ]);
+    const itensEsquerda =
+      esquerda && typeof esquerda === 'object' && Array.isArray((esquerda as { items?: unknown }).items)
+        ? (esquerda as { items: unknown[] }).items
+        : [];
+    const itensDireita =
+      direita && typeof direita === 'object' && Array.isArray((direita as { items?: unknown }).items)
+        ? (direita as { items: unknown[] }).items
+        : [];
+    return { items: [...itensEsquerda, ...itensDireita] };
+  }
+}
+
 async function consultarLote(url: string, anonKey: string, apiKey: string, keywords: string[]): Promise<Map<string, number[]>> {
-  const body = await postLookup(url, anonKey, apiKey, keywords, true);
+  const body = await postLookupComCorte(url, anonKey, apiKey, keywords, true);
   const mapa = interpretarLoteLookupOtimiza(body);
   for (const palavra of keywords) {
     const chave = palavra.toUpperCase();
     if (!mapa.has(chave)) mapa.set(chave, []);
   }
   return mapa;
+}
+
+/** Lookup em paralelo moderado; contexto completo fica em série para evitar 429. */
+const CONCORRENCIA_LOTES = 2;
+
+async function mapLotesEmParalelo<T>(
+  unicos: string[],
+  fn: (parte: string[]) => Promise<T>
+): Promise<T[]> {
+  const lotes: string[][] = [];
+  for (let i = 0; i < unicos.length; i += LOTE) lotes.push(unicos.slice(i, i + LOTE));
+  if (lotes.length === 0) return [];
+  const saida: T[] = new Array(lotes.length);
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= lotes.length) return;
+      saida[idx] = await fn(lotes[idx]!);
+    }
+  }
+  const n = Math.min(CONCORRENCIA_LOTES, lotes.length);
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return saida;
 }
 
 /** Uma entrada por palavra. Palavra ausente na resposta fica com lista vazia. */
@@ -215,9 +271,8 @@ export async function consultarChamadosAbertosOtimiza(keywords: string[]): Promi
   }
   const unicos = palavrasUnicas(keywords);
   const mapa = new Map<string, number[]>();
-  for (let i = 0; i < unicos.length; i += LOTE) {
-    const parte = unicos.slice(i, i + LOTE);
-    const parcial = await consultarLote(url, anonKey, apiKey, parte);
+  const parciais = await mapLotesEmParalelo(unicos, (parte) => consultarLote(url, anonKey, apiKey, parte));
+  for (const parcial of parciais) {
     for (const [chave, numeros] of parcial) mapa.set(chave, numeros);
   }
   return mapa;
@@ -233,15 +288,17 @@ export async function consultarChamadosPorPalavra(
   }
   const unicos = palavrasUnicas(keywords);
   const mapa = new Map<string, ChamadoOtimizaKeyword[]>();
-  for (let i = 0; i < unicos.length; i += LOTE) {
-    const parte = unicos.slice(i, i + LOTE);
-    const body = await postLookup(url, anonKey, apiKey, parte, false);
+  const parciais = await mapLotesEmParalelo(unicos, async (parte) => {
+    const body = await postLookupComCorte(url, anonKey, apiKey, parte, false);
     const parcial = interpretarLoteLookupOtimizaDetalhe(body);
-    for (const [chave, chamados] of parcial) mapa.set(chave, chamados);
     for (const palavra of parte) {
       const chave = palavra.toUpperCase();
-      if (!mapa.has(chave)) mapa.set(chave, []);
+      if (!parcial.has(chave)) parcial.set(chave, []);
     }
+    return parcial;
+  });
+  for (const parcial of parciais) {
+    for (const [chave, chamados] of parcial) mapa.set(chave, chamados);
   }
   return mapa;
 }

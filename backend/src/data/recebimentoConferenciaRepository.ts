@@ -43,6 +43,16 @@ export type RecebimentoConferenciaLocal = {
   numeroDocumentoDevolucao: string | null;
   numeroNfeDevolucao: string | null;
   devolucaoVinculadaEm: Date | null;
+  rncNomeArquivo: string | null;
+  rncCaminhoArquivo: string | null;
+  rncMimeType: string | null;
+  rncAnexadoEm: Date | null;
+  rncAnexadoPorLogin: string | null;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
+  qualidadeAvisadaEm: Date | null;
 };
 
 export type RecebimentoConferenteOpcao = {
@@ -79,6 +89,16 @@ function mapRow(row: {
   numeroDocumentoDevolucao: string | null;
   numeroNfeDevolucao: string | null;
   devolucaoVinculadaEm: Date | null;
+  rncNomeArquivo: string | null;
+  rncCaminhoArquivo: string | null;
+  rncMimeType: string | null;
+  rncAnexadoEm: Date | null;
+  rncAnexadoPorLogin: string | null;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
+  qualidadeAvisadaEm: Date | null;
 }): RecebimentoConferenciaLocal {
   return {
     id: row.id,
@@ -102,6 +122,16 @@ function mapRow(row: {
     numeroDocumentoDevolucao: row.numeroDocumentoDevolucao,
     numeroNfeDevolucao: row.numeroNfeDevolucao,
     devolucaoVinculadaEm: row.devolucaoVinculadaEm,
+    rncNomeArquivo: row.rncNomeArquivo,
+    rncCaminhoArquivo: row.rncCaminhoArquivo,
+    rncMimeType: row.rncMimeType,
+    rncAnexadoEm: row.rncAnexadoEm,
+    rncAnexadoPorLogin: row.rncAnexadoPorLogin,
+    rncRegistroId: row.rncRegistroId,
+    rncNumero: row.rncNumero,
+    rncVinculadoEm: row.rncVinculadoEm,
+    rncVinculadoPorLogin: row.rncVinculadoPorLogin,
+    qualidadeAvisadaEm: row.qualidadeAvisadaEm,
   };
 }
 
@@ -234,6 +264,39 @@ export async function deliberarConferente(params: {
         orderBy: { id: 'asc' },
       });
       if (itens.length > 0) {
+        const [resultados, avaliacoes] = await Promise.all([
+          tx.recebimentoInspecaoResultado.findMany({
+            where: { conferenciaId: existente.id },
+            orderBy: { id: 'asc' },
+          }),
+          tx.recebimentoInspecaoAvaliacao.findMany({ where: { conferenciaId: existente.id } }),
+        ]);
+        const inspecoes = new Map<number, InspecaoCicloArquivada>();
+        for (const resultado of resultados) {
+          const atual = inspecoes.get(resultado.idItemDocumento) ?? {
+            idItem: resultado.idItemDocumento,
+            criterios: [],
+            avaliacao: null,
+            observacao: null,
+          };
+          atual.criterios.push({
+            nome: resultado.nomeCaracteristica,
+            valorEncontrado: resultado.valorEncontrado,
+            conforme: resultado.conforme,
+          });
+          inspecoes.set(resultado.idItemDocumento, atual);
+        }
+        for (const avaliacao of avaliacoes) {
+          const atual = inspecoes.get(avaliacao.idItemDocumento) ?? {
+            idItem: avaliacao.idItemDocumento,
+            criterios: [],
+            avaliacao: null,
+            observacao: null,
+          };
+          atual.avaliacao = avaliacao.avaliacao;
+          atual.observacao = avaliacao.observacao;
+          inspecoes.set(avaliacao.idItemDocumento, atual);
+        }
         await tx.recebimentoConferenciaCiclo.create({
           data: {
             conferenciaId: existente.id,
@@ -243,9 +306,15 @@ export async function deliberarConferente(params: {
             conferenteNome: existente.conferenteNome,
             atribuidoEm: existente.atribuidoEm,
             finalizadoEm: existente.finalizadoEm,
-            itensJson: JSON.stringify(itens.map(mapItem)),
+            itensJson: JSON.stringify({ itens: itens.map(mapItem), inspecoes: [...inspecoes.values()] }),
+            rncRegistroId: existente.rncRegistroId,
+            rncNumero: existente.rncNumero,
+            rncVinculadoEm: existente.rncVinculadoEm,
+            rncVinculadoPorLogin: existente.rncVinculadoPorLogin,
           },
         });
+        await tx.recebimentoInspecaoResultado.deleteMany({ where: { conferenciaId: existente.id } });
+        await tx.recebimentoInspecaoAvaliacao.deleteMany({ where: { conferenciaId: existente.id } });
       }
     }
 
@@ -286,6 +355,16 @@ export async function deliberarConferente(params: {
         numeroDocumentoDevolucao: null,
         numeroNfeDevolucao: null,
         devolucaoVinculadaEm: null,
+        rncRegistroId: null,
+        rncNumero: null,
+        rncVinculadoEm: null,
+        rncVinculadoPorLogin: null,
+        rncNomeArquivo: null,
+        rncCaminhoArquivo: null,
+        rncMimeType: null,
+        rncAnexadoEm: null,
+        rncAnexadoPorLogin: null,
+        qualidadeAvisadaEm: null,
       },
     });
     if (existente) {
@@ -306,7 +385,13 @@ export async function listarPendenciasConferente(
   const rows = await prisma.recebimentoConferencia.findMany({
     where: {
       conferenteUsuarioId,
-      status: RECEBIMENTO_STATUS.EM_CONFERENCIA,
+      status: {
+        in: [
+          RECEBIMENTO_STATUS.EM_CONFERENCIA,
+          RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
+          RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+        ],
+      },
     },
     orderBy: [{ atribuidoEm: 'desc' }, { id: 'desc' }],
   });
@@ -424,6 +509,13 @@ export async function listarItensContagem(conferenciaId: number): Promise<Recebi
   return rows.map(mapItem);
 }
 
+export type InspecaoCicloArquivada = {
+  idItem: number;
+  criterios: Array<{ nome: string; valorEncontrado: string | null; conforme: boolean | null }>;
+  avaliacao: string | null;
+  observacao: string | null;
+};
+
 export type RecebimentoCicloArquivado = {
   status: RecebimentoStatus;
   conferenteUsuarioId: number | null;
@@ -432,7 +524,32 @@ export type RecebimentoCicloArquivado = {
   atribuidoEm: Date | null;
   finalizadoEm: Date | null;
   itens: RecebimentoContagemLinha[];
+  inspecoes: InspecaoCicloArquivada[];
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 };
+
+function lerSnapshotCiclo(itensJson: string): {
+  itens: RecebimentoContagemLinha[];
+  inspecoes: InspecaoCicloArquivada[];
+} {
+  try {
+    const parsed = JSON.parse(itensJson) as unknown;
+    if (Array.isArray(parsed)) return { itens: parsed as RecebimentoContagemLinha[], inspecoes: [] };
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { itens?: unknown }).itens)) {
+      const objeto = parsed as { itens: RecebimentoContagemLinha[]; inspecoes?: unknown };
+      return {
+        itens: objeto.itens,
+        inspecoes: Array.isArray(objeto.inspecoes) ? (objeto.inspecoes as InspecaoCicloArquivada[]) : [],
+      };
+    }
+  } catch {
+    /* snapshot antigo ou inválido */
+  }
+  return { itens: [], inspecoes: [] };
+}
 
 function mapCicloArquivado(ciclo: {
   statusRetorno: string;
@@ -442,14 +559,12 @@ function mapCicloArquivado(ciclo: {
   atribuidoEm: Date | null;
   finalizadoEm: Date | null;
   itensJson: string;
+  rncRegistroId: number | null;
+  rncNumero: string | null;
+  rncVinculadoEm: Date | null;
+  rncVinculadoPorLogin: string | null;
 }): RecebimentoCicloArquivado {
-  let itens: RecebimentoContagemLinha[] = [];
-  try {
-    const parsed = JSON.parse(ciclo.itensJson) as unknown;
-    if (Array.isArray(parsed)) itens = parsed as RecebimentoContagemLinha[];
-  } catch {
-    itens = [];
-  }
+  const snapshot = lerSnapshotCiclo(ciclo.itensJson);
   return {
     status: asStatus(ciclo.statusRetorno),
     conferenteUsuarioId: ciclo.conferenteUsuarioId,
@@ -457,7 +572,12 @@ function mapCicloArquivado(ciclo: {
     conferenteNome: ciclo.conferenteNome,
     atribuidoEm: ciclo.atribuidoEm,
     finalizadoEm: ciclo.finalizadoEm,
-    itens,
+    itens: snapshot.itens,
+    inspecoes: snapshot.inspecoes,
+    rncRegistroId: ciclo.rncRegistroId,
+    rncNumero: ciclo.rncNumero,
+    rncVinculadoEm: ciclo.rncVinculadoEm,
+    rncVinculadoPorLogin: ciclo.rncVinculadoPorLogin,
   };
 }
 
@@ -652,6 +772,54 @@ export async function registrarTentativaContagem(params: {
     conferido,
     esgotado: !conferido && tentativas >= RECEBIMENTO_TENTATIVAS_MAX,
   };
+}
+
+export async function anexarRncConferencia(params: {
+  conferenciaId: number;
+  nomeArquivo: string;
+  caminhoArquivo: string;
+  mimeType: string;
+  login: string;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
+  const row = await prisma.recebimentoConferencia.update({
+    where: { id: params.conferenciaId },
+    data: {
+      status: RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+      rncNomeArquivo: params.nomeArquivo,
+      rncCaminhoArquivo: params.caminhoArquivo,
+      rncMimeType: params.mimeType,
+      rncAnexadoEm: agora,
+      rncAnexadoPorLogin: params.login,
+      mesaUltimaAcao: 'RNC_ENVIADA_COMPRAS',
+      mesaAcaoEm: agora,
+      mesaAcaoPorLogin: params.login,
+    },
+  });
+  return mapRow(row);
+}
+
+export async function vincularRncRegistroConferencia(params: {
+  conferenciaId: number;
+  registroId: number;
+  numero: string;
+  login: string;
+}): Promise<RecebimentoConferenciaLocal> {
+  const agora = new Date();
+  const row = await prisma.recebimentoConferencia.update({
+    where: { id: params.conferenciaId },
+    data: {
+      status: RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
+      rncRegistroId: params.registroId,
+      rncNumero: params.numero,
+      rncVinculadoEm: agora,
+      rncVinculadoPorLogin: params.login,
+      mesaUltimaAcao: 'RNC_VINCULADA',
+      mesaAcaoEm: agora,
+      mesaAcaoPorLogin: params.login,
+    },
+  });
+  return mapRow(row);
 }
 
 export async function devolverConferenciaParaMesa(

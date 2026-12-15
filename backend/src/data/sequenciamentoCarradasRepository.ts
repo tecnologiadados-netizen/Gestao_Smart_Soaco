@@ -7,6 +7,10 @@ import {
 import { listarPedidos } from './pedidosRepository.js';
 import { getProgramacaoSetorialEstoqueSaldo } from './programacaoSetorialRepository.js';
 import { isCarradaEmFormacao } from '../utils/rotaCarrada.js';
+import {
+  idsSnapshotsDoPedido,
+  invalidarIndicePedidosSnapshots,
+} from './sequenciamentoPedidosSnapshot.js';
 
 export const SEQUENCIAMENTO_PAYLOAD_MAX_CHARS = 24 * 1024 * 1024;
 
@@ -650,6 +654,7 @@ export async function gravarSnapshotSequenciamento(
           status: 'rascunho',
         },
       });
+      invalidarIndicePedidosSnapshots();
       return {
         id: row.id,
         cod: row.cod,
@@ -808,6 +813,7 @@ export async function removerSnapshotSequenciamento(
     return { ok: false, error: 'Somente sequências em rascunho podem ser excluídas.' };
   }
   await prisma.sequenciamentoCarradasSnapshot.delete({ where: { id } });
+  invalidarIndicePedidosSnapshots();
   return { ok: true };
 }
 
@@ -882,7 +888,10 @@ export async function obterOuCongelarConsultaSnapshot<T>(
   }
 }
 
-export async function listarSnapshotsSequenciamento(limit = 100): Promise<
+export async function listarSnapshotsSequenciamento(
+  limit = 100,
+  pedido?: string
+): Promise<
   Array<{
     id: number;
     cod: string;
@@ -893,7 +902,11 @@ export async function listarSnapshotsSequenciamento(limit = 100): Promise<
   }>
 > {
   const lim = Math.min(Math.max(1, limit), 500);
+  const pedidoNome = pedido?.trim() ?? '';
+  const ids = pedidoNome ? await idsSnapshotsDoPedido(pedidoNome) : null;
+  if (ids && ids.length === 0) return [];
   const rows = await prisma.sequenciamentoCarradasSnapshot.findMany({
+    where: ids ? { id: { in: ids } } : undefined,
     orderBy: { createdAt: 'desc' },
     take: lim,
     select: {

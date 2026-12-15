@@ -9,13 +9,18 @@ base AS (
     ide.idProduto,
     ide.idTipoMovimentacao,
     ide.qtde,
-    CASE WHEN p.descricao LIKE '%GRAMPO%GRAMPEADO%PNEU%' THEN 0.01 ELSE ide.valorUnitario END AS valorUnitario,
+    CASE
+      WHEN p.descricao LIKE '%GRAMPO%GRAMPEADO%PNEU%' THEN 0.01
+      ELSE {{VALOR_UNITARIO_ENTRADA}}
+    END AS valorUnitario,
     d.dataEntrada,
     p.descricao,
     p.nome
   FROM itemdocumentoestoque ide
   JOIN documentoestoque d ON d.id = ide.idDocumentoEstoque
   JOIN produto p ON p.id = ide.idProduto
+  LEFT JOIN unidademedida umi ON umi.id = ide.idUnidadeMedida
+  LEFT JOIN unidademedida ump ON ump.id = p.idUnidadeMedida
   WHERE ide.idTipoMovimentacao IN (11, 71, 116, 115, 114, 113, 112, 111, 142)
     AND ide.idSetorEntrada IN (2, 19, 20, 32)
     AND d.dataEntrada >= DATE('{{DATA_ENTRADA_MIN}}')

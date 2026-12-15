@@ -16,6 +16,10 @@ export const PERMISSOES = {
   COMPRAS_DOUBLE_CHECKIN_JUSTIFICATIVAS: 'compras.double_checkin.justificativas',
   /** Double Check NFe — parâmetros, destinatários, cadastros e critérios de divergência. */
   COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES: 'compras.double_checkin.configuracoes',
+  /** Double Check NFe — consultar tarefas do financeiro (pendentes e concluídas). */
+  COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER: 'compras.double_checkin.tarefas.ver',
+  /** Double Check NFe — cadastrar tarefa e enviar o e-mail de orientação. */
+  COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR: 'compras.double_checkin.tarefas.criar',
   DIVERGENCIAS_REABRIR_CONFERENCIA: 'divergencias.reabrir_conferencia',
   COMPRAS_PENDENCIAS_PRIORIDADE_COMPRADOR_1: 'compras.pendencias.prioridade.comprador_1',
   COMPRAS_PENDENCIAS_PRIORIDADE_COMPRADOR_2: 'compras.pendencias.prioridade.comprador_2',
@@ -86,6 +90,7 @@ export const PERMISSOES = {
   FINANCEIRO_DIARIO_VER: 'financeiro.diario.ver',
   FINANCEIRO_DIARIO_APROVAR: 'financeiro.diario.aprovar',
   FINANCEIRO_RENTABILIDADE_PEDIDOS_VER: 'financeiro.rentabilidade_pedidos.ver',
+  FINANCEIRO_NCG_VER: 'financeiro.ncg.ver',
 
   // Logística / Cubagem
   LOGISTICA_VER: 'logistica.ver',

@@ -22,7 +22,9 @@ import {
 import {
   ehTipoPreEntrada,
   RECEBIMENTO_IDS_TIPO_PRE_ENTRADA,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL,
 } from './recebimentoNomusRepository.js';
+import { normalizarNumeroNf } from '../utils/doubleCheckInTarefaNf.js';
 import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
 import { resolverPagamentoPreEntradaLote } from './doubleCheckInPagamentoXmlRepository.js';
 import type { PagamentoPreEntradaResolvido } from './nfeXmlParcelas.js';
@@ -50,6 +52,9 @@ export type DoubleCheckInNota = {
   nomeCriador: string | null;
   /** Tipo de movimentação vigente do documento no Nomus. */
   tipoMovimentacao: string | null;
+  idTipoMovimentacao: number | null;
+  /** 0 = não gera contas a pagar. Ausente no Nomus conta como 1. */
+  geraAgendamentoFinanceiro: number;
   /** Pedidos de compra ligados aos itens da nota, sem repetir o mesmo pedido. */
   pedidosVinculados: Array<{ id: number; nome: string }>;
   qtdeItens: number;
@@ -109,6 +114,8 @@ SELECT
   pe.nome AS nomeParceiro,
   MAX(NULLIF(TRIM(uc.nome), '')) AS nomeCriador,
   MAX(NULLIF(TRIM(tp.nome), '')) AS tipoMovimentacao,
+  de.idTipoMovimentacao AS idTipoMovimentacao,
+  IFNULL(de.geraAgendamentoFinanceiro, 1) AS geraAgendamentoFinanceiro,
   COUNT(ide.id) AS qtdeItens
 FROM itemdocumentoestoque ide
 LEFT JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
@@ -127,7 +134,9 @@ GROUP BY
   DATE(de.dataEntrada),
   DATE(de.dataEmissao),
   de.idParceiro,
-  pe.nome
+  pe.nome,
+  de.idTipoMovimentacao,
+  de.geraAgendamentoFinanceiro
 ORDER BY DATE(de.dataEntrada) DESC, de.id DESC
 LIMIT 2000
 `.trim();
@@ -283,6 +292,11 @@ export async function queryDoubleCheckInNotas(params: {
       nomeParceiro: strOrNull(r.nomeParceiro ?? r['nomeParceiro']),
       nomeCriador: strOrNull(r.nomeCriador ?? r['nomeCriador']),
       tipoMovimentacao: strOrNull(r.tipoMovimentacao ?? r['tipoMovimentacao']),
+      idTipoMovimentacao:
+        r.idTipoMovimentacao != null ? toInt(r.idTipoMovimentacao ?? r['idTipoMovimentacao']) : null,
+      geraAgendamentoFinanceiro: toInt(
+        r.geraAgendamentoFinanceiro ?? r['geraAgendamentoFinanceiro'] ?? 1
+      ),
       pedidosVinculados: [],
       qtdeItens: toInt(r.qtdeItens ?? r['qtdeItens']),
     }));
@@ -322,6 +336,123 @@ export async function queryDoubleCheckInDataEntrada(
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[doubleCheckInRepository] queryDoubleCheckInDataEntrada:', msg);
     return { dataEntrada: null, erro: msg };
+  }
+}
+
+const SQL_CONTEXTO_TAREFA = `
+SELECT
+  nfe.numero AS numeroNfe,
+  de.idTipoMovimentacao AS idTipoMovimentacao,
+  IFNULL(de.geraAgendamentoFinanceiro, 1) AS geraAgendamentoFinanceiro
+FROM documentoestoque de
+LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.id = ?
+LIMIT 1
+`.trim();
+
+const SQL_PRE_ENTRADA_MESMA_NF = `
+SELECT de.id AS idDocumento, nfe.numero AS numeroNfe
+FROM documentoestoque de
+INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.id <> ?
+  AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+  AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  AND nfe.numero IS NOT NULL
+  AND (
+    nfe.numero = ?
+    OR TRIM(LEADING '0' FROM TRIM(nfe.numero)) = ?
+    OR nfe.numero LIKE ?
+  )
+LIMIT 30
+`.trim();
+
+/** Cabeçalho usado para cruzar a orientação do financeiro com a flag do documento. */
+export async function queryContextoTarefaDocumento(idDocumento: number): Promise<{
+  documento: {
+    numeroNfe: string | null;
+    idTipoMovimentacao: number | null;
+    geraAgendamentoFinanceiro: number;
+    existeOutraPreEntradaDaMesmaNf: boolean;
+  } | null;
+  erro?: string;
+}> {
+  if (!isNomusEnabled()) {
+    return { documento: null, erro: 'NOMUS_DB_URL não configurado' };
+  }
+  const pool = getNomusPool();
+  if (!pool) return { documento: null, erro: 'NOMUS_DB_URL não configurado' };
+
+  try {
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, SQL_CONTEXTO_TAREFA, [
+      idDocumento,
+    ]);
+    const row = Array.isArray(rows) ? rows[0] : undefined;
+    if (!row) return { documento: null };
+    const numeroNfe = strOrNull(row.numeroNfe);
+    const norm = normalizarNumeroNf(numeroNfe);
+    let existeOutraPreEntradaDaMesmaNf = false;
+    if (norm) {
+      const [irmas] = await nomusQueryWithRetry<Record<string, unknown>[]>(
+        pool,
+        SQL_PRE_ENTRADA_MESMA_NF,
+        [idDocumento, numeroNfe, norm, `%${norm}%`]
+      );
+      const lista = Array.isArray(irmas) ? irmas : [];
+      existeOutraPreEntradaDaMesmaNf = lista.some(
+        (irma) => normalizarNumeroNf(strOrNull(irma.numeroNfe)) === norm
+      );
+    }
+    return {
+      documento: {
+        numeroNfe,
+        idTipoMovimentacao: row.idTipoMovimentacao != null ? toInt(row.idTipoMovimentacao) : null,
+        geraAgendamentoFinanceiro: toInt(row.geraAgendamentoFinanceiro ?? 1),
+        existeOutraPreEntradaDaMesmaNf,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[doubleCheckInRepository] queryContextoTarefaDocumento:', msg);
+    return { documento: null, erro: msg };
+  }
+}
+
+/** Normas de NF que já têm pré-entrada no Nomus, para não pendurar a orientação na entrada efetivada. */
+export async function normasComPreEntradaNomus(normas: string[]): Promise<Set<string>> {
+  const unicas = [...new Set(normas.map((n) => n.trim()).filter(Boolean))].slice(0, 40);
+  const encontradas = new Set<string>();
+  if (unicas.length === 0 || !isNomusEnabled()) return encontradas;
+  const pool = getNomusPool();
+  if (!pool) return encontradas;
+  const clausulas = unicas
+    .map(() => `(nfe.numero = ? OR TRIM(LEADING '0' FROM TRIM(nfe.numero)) = ? OR nfe.numero LIKE ?)`)
+    .join(' OR ');
+  const params: string[] = [];
+  for (const norm of unicas) {
+    params.push(norm, norm, `%${norm}%`);
+  }
+  const sql = `
+SELECT nfe.numero AS numeroNfe
+FROM documentoestoque de
+INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
+WHERE de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+  AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  AND nfe.numero IS NOT NULL
+  AND (${clausulas})
+LIMIT 80
+`.trim();
+  try {
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, sql, params);
+    const lista = Array.isArray(rows) ? rows : [];
+    for (const row of lista) {
+      const norm = normalizarNumeroNf(strOrNull(row.numeroNfe));
+      if (norm && unicas.includes(norm)) encontradas.add(norm);
+    }
+    return encontradas;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[doubleCheckInRepository] normasComPreEntradaNomus:', msg);
+    return encontradas;
   }
 }
 
@@ -778,6 +909,10 @@ export type DoubleCheckInComparativoLinha = {
   umNF: string | null;
   qtdePC: number;
   umPC: string | null;
+  /** Quantidade já atendida em outras NFs vinculadas ao mesmo item do PC. */
+  qtdeAtendidaOutrasNfsPC?: number | null;
+  /** Saldo restante do item do PC para esta NF (`qtdePC - qtdeAtendidaOutrasNfsPC`). */
+  qtdePcSaldoRestante?: number | null;
   /** Valor unitário bruto (sem desconto). */
   valorUnitarioBrutoNF: number;
   valorUnitarioBrutoPC: number;
@@ -885,6 +1020,13 @@ export type DoubleCheckInComparativoLinha = {
    * Enquanto existir junto com item vinculado, a conferência do documento não fecha.
    */
   semVinculoPedido?: boolean;
+  /**
+   * Item sem PC, mas já coberto por devolução de compra no Nomus.
+   * Aparece no comparativo só como informação; não bloqueia a conferência.
+   */
+  desconsideradoPorDevolucao?: boolean;
+  /** Número do documento de devolução de compra mais recente ligado ao item. */
+  numeroDocumentoDevolucao?: string | null;
 };
 
 export type DoubleCheckInParcelaPrazo = {
@@ -1112,6 +1254,18 @@ SELECT
   ide.qtdeConversaoSecundaria AS qtdeConversaoSecundariaNF,
   umide.nome AS umNF,
   ipc.qtde AS qtdePC,
+  IFNULL(
+    (
+      SELECT SUM(ide2.qtde)
+      FROM itemdocumentoestoque_itempedidocompra rel2
+      INNER JOIN itemdocumentoestoque ide2 ON ide2.id = rel2.idItemDocumentoEstoque
+      INNER JOIN documentoestoque de2 ON de2.id = ide2.idDocumentoEstoque
+      WHERE rel2.idItemPedidoCompra = ipc.id
+        AND ide2.id <> ide.id
+        AND de2.idTipoMovimentacao NOT IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+    ),
+    0
+  ) AS qtdeAtendidaOutrasNfsPC,
   umipc.nome AS umPC,
   ide.valorUnitario AS valorUnitarioBrutoNF,
   ipc.precoUnitario AS valorUnitarioBrutoPC,
@@ -1157,6 +1311,28 @@ WHERE de.id IN (__IDS__)
 ORDER BY de.id ASC, ide.id ASC, ipc.id ASC
 `.trim();
 
+/**
+ * Item da entrada já apontado por devolução de compra no Nomus
+ * (`itemdocumentoestoque.idItemOrigemDevolucao` + tipo natureza 5).
+ * Esses itens não bloqueiam a conferência NF × PC como "sem pedido".
+ */
+const SQL_EXISTS_DEVOLUCAO_COMPRA_DO_ITEM = `
+EXISTS (
+  SELECT 1
+  FROM itemdocumentoestoque ideDev
+  INNER JOIN documentoestoque deDev ON deDev.id = ideDev.idDocumentoEstoque
+  INNER JOIN tipomovimentacao tmDev ON tmDev.id = deDev.idTipoMovimentacao
+  WHERE ideDev.idItemOrigemDevolucao = ide.id
+    AND tmDev.natureza = 5
+    AND (
+      tmDev.nome LIKE '%DEVOLUÇÃO DE COMPRA%'
+      OR tmDev.nome LIKE '%Devolução de compra%'
+      OR tmDev.nome LIKE '%DEVOLUCAO DE COMPRA%'
+      OR tmDev.id = 181
+    )
+)
+`.trim();
+
 const SQL_ITENS_SEM_PEDIDO = `
 SELECT
   de.id AS idDocumento,
@@ -1189,6 +1365,60 @@ WHERE de.id IN (__IDS__)
     FROM itemdocumentoestoque_itempedidocompra ideipc
     WHERE ideipc.idItemDocumentoEstoque = ide.id
   )
+  AND NOT ${SQL_EXISTS_DEVOLUCAO_COMPRA_DO_ITEM}
+ORDER BY de.id ASC, ide.id ASC
+`.trim();
+
+/** Itens sem PC com devolução de compra — informativos; não bloqueiam conferência. */
+const SQL_ITENS_DESCONSIDERADOS_DEVOLUCAO = `
+SELECT
+  de.id AS idDocumento,
+  ide.id AS idItemDocumentoEstoque,
+  ide.idProduto AS idProduto,
+  p.nome AS codigoProduto,
+  p.descricao AS descricaoProduto,
+  ide.qtde AS qtdeNF,
+  umide.nome AS umNF,
+  ide.valorUnitario AS valorUnitarioBrutoNF,
+  IFNULL(ide.valorDesconto, 0) AS descontoNF,
+  ide.valorTotalComDesconto AS valorTotalComDescontoNF,
+  IFNULL(tde.valorIPI, 0) AS valorIpiNF,
+  IFNULL(tde.vICMSST, 0) + IFNULL(tde.vFCPST, 0) AS valorStNF,
+  IFNULL(tde.aliquotaIPI, 0) AS aliquotaIpiNF,
+  DATE(de.dataEntrada) AS dataEntradaDocumento,
+  IFNULL(de.geraAgendamentoFinanceiro, 1) AS geraAgendamentoFinanceiro,
+  de.idTipoMovimentacao AS idTipoMovimentacao,
+  tp.nome AS tipoMovimentacao,
+  (
+    SELECT deDev.numeroDocumentoFiscal
+    FROM itemdocumentoestoque ideDev
+    INNER JOIN documentoestoque deDev ON deDev.id = ideDev.idDocumentoEstoque
+    INNER JOIN tipomovimentacao tmDev ON tmDev.id = deDev.idTipoMovimentacao
+    WHERE ideDev.idItemOrigemDevolucao = ide.id
+      AND tmDev.natureza = 5
+      AND (
+        tmDev.nome LIKE '%DEVOLUÇÃO DE COMPRA%'
+        OR tmDev.nome LIKE '%Devolução de compra%'
+        OR tmDev.nome LIKE '%DEVOLUCAO DE COMPRA%'
+        OR tmDev.id = 181
+      )
+    ORDER BY deDev.id DESC
+    LIMIT 1
+  ) AS numeroDocumentoDevolucao
+FROM itemdocumentoestoque ide
+INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
+LEFT JOIN tipomovimentacao tp ON tp.id = de.idTipoMovimentacao
+LEFT JOIN produto p ON p.id = ide.idProduto
+LEFT JOIN unidademedida umide ON umide.id = ide.idUnidadeMedida
+LEFT JOIN tributacao tde ON tde.idItemDocumentoEstoque = ide.id
+WHERE de.id IN (__IDS__)
+  AND ide.discriminador = 'ItemDocumentoEntrada'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM itemdocumentoestoque_itempedidocompra ideipc
+    WHERE ideipc.idItemDocumentoEstoque = ide.id
+  )
+  AND ${SQL_EXISTS_DEVOLUCAO_COMPRA_DO_ITEM}
 ORDER BY de.id ASC, ide.id ASC
 `.trim();
 
@@ -1200,6 +1430,11 @@ function sqlComparativoPorIds(qtde: number): string {
 function sqlItensSemPedidoPorIds(qtde: number): string {
   const ph = Array.from({ length: qtde }, () => '?').join(', ');
   return SQL_ITENS_SEM_PEDIDO.replace('__IDS__', ph);
+}
+
+function sqlItensDesconsideradosDevolucaoPorIds(qtde: number): string {
+  const ph = Array.from({ length: qtde }, () => '?').join(', ');
+  return SQL_ITENS_DESCONSIDERADOS_DEVOLUCAO.replace('__IDS__', ph);
 }
 
 async function carregarPrazosParcelasLote(params: {
@@ -1280,6 +1515,9 @@ function montarLinhaComparativo(
 ): DoubleCheckInComparativoLinha {
   const qtdeNF = toNum(r.qtdeNF);
   const qtdePC = toNum(r.qtdePC);
+  const qtdeAtendidaOutrasNfsPC = toNum(r.qtdeAtendidaOutrasNfsPC);
+  const qtdePcSaldoRestante =
+    qtdeAtendidaOutrasNfsPC > 0 ? Math.max(0, qtdePC - qtdeAtendidaOutrasNfsPC) : null;
   let valorUnitarioBrutoNF = toNum(r.valorUnitarioBrutoNF);
   const valorUnitarioBrutoPC = toNum(r.valorUnitarioBrutoPC);
   const descontoNF = toNum(r.descontoNF);
@@ -1366,7 +1604,11 @@ function montarLinhaComparativo(
   const divergValorUnitario = porPeso
     ? !unitariosExatosIguais(valorUnitarioNF, valorUnitarioPC)
     : !valoresIguaisComparativo(valorUnitarioNF, valorUnitarioPC, casasAltas ? 8 : 2);
-  const divergQtde = !valoresIguaisComparativo(qtdeNF, qtdePC, 4);
+  const divergQtde =
+    qtdePcSaldoRestante != null
+      ? !valoresIguaisComparativo(qtdeNF, qtdePC, 4) &&
+        !valoresIguaisComparativo(qtdeNF, qtdePcSaldoRestante, 4)
+      : !valoresIguaisComparativo(qtdeNF, qtdePC, 4);
   const divergIpi =
     conferenciaIpi === 'percentual'
       ? !aliquotasIpiIguais(aliquotaIpiNF, aliquotaIpiPC)
@@ -1415,6 +1657,10 @@ function montarLinhaComparativo(
     umNF,
     qtdePC: arredondarComparativo(qtdePC, 4),
     umPC,
+    qtdeAtendidaOutrasNfsPC:
+      qtdeAtendidaOutrasNfsPC > 0 ? arredondarComparativo(qtdeAtendidaOutrasNfsPC, 4) : null,
+    qtdePcSaldoRestante:
+      qtdePcSaldoRestante != null ? arredondarComparativo(qtdePcSaldoRestante, 4) : null,
     valorUnitarioBrutoNF: arredondarComparativo(valorUnitarioBrutoNF, casasAltas ? 8 : 2),
     valorUnitarioBrutoPC: arredondarComparativo(valorUnitarioBrutoPC, casasAltas ? 8 : 2),
     descontoNF: arredondarComparativo(descontoNF, 2),
@@ -1469,6 +1715,7 @@ function montarLinhaComparativo(
     formaPagamentoNF: preEntrada?.formaPagamento ?? null,
     temDivergencia: divergValorUnitario || divergQtde || divergIpi || divergCondicaoPagamento,
     semVinculoPedido: false,
+    desconsideradoPorDevolucao: false,
   };
 }
 
@@ -1550,6 +1797,17 @@ function montarLinhaSemVinculoPedido(r: Record<string, unknown>): DoubleCheckInC
     valorNfXml: null,
     temDivergencia: false,
     semVinculoPedido: true,
+    desconsideradoPorDevolucao: false,
+  };
+}
+
+/** Item sem PC já devolvido — informativo; a contagem de pendência ignora. */
+function montarLinhaDesconsideradoDevolucao(r: Record<string, unknown>): DoubleCheckInComparativoLinha {
+  return {
+    ...montarLinhaSemVinculoPedido(r),
+    semVinculoPedido: true,
+    desconsideradoPorDevolucao: true,
+    numeroDocumentoDevolucao: strOrNull(r.numeroDocumentoDevolucao),
   };
 }
 
@@ -1642,13 +1900,28 @@ async function carregarLinhasComparativoPorDocumentos(
         arr.push(montarLinhaSemVinculoPedido(r));
         linhasPorDocumento.set(idDoc, arr);
       }
+      const [devolvidosRows] = await nomusQueryWithRetry<Record<string, unknown>[]>(
+        pool,
+        sqlItensDesconsideradosDevolucaoPorIds(parte.length),
+        parte
+      );
+      for (const r of Array.isArray(devolvidosRows) ? devolvidosRows : []) {
+        const idDoc = toInt(r.idDocumento);
+        const arr = linhasPorDocumento.get(idDoc) ?? [];
+        arr.push(montarLinhaDesconsideradoDevolucao(r));
+        linhasPorDocumento.set(idDoc, arr);
+      }
     }
     for (const [idDoc, linhas] of linhasPorDocumento) {
       const vinculadas = linhas.filter((linha) => !linha.semVinculoPedido);
-      const semPedido = linhas.filter((linha) => linha.semVinculoPedido);
+      const semPedido = linhas.filter(
+        (linha) => linha.semVinculoPedido && !linha.desconsideradoPorDevolucao
+      );
+      const devolvidos = linhas.filter((linha) => linha.desconsideradoPorDevolucao);
       linhasPorDocumento.set(idDoc, [
         ...aplicarTotaisVinculosDocumento(aplicarSomaQtdeMesmoItem(vinculadas)),
         ...semPedido,
+        ...devolvidos,
       ]);
     }
     return { linhasPorDocumento };

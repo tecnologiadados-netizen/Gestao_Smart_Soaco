@@ -1205,10 +1205,9 @@ export interface RessupEmpenhoPedidoResultado {
 /**
  * Detalhe do empenho do Ressup POR PEDIDO de venda, com a MESMA regra/abatimento da grade.
  *
- * Empenho líquido = max(0, bruto BOM − estoque em PA) + venda direta.
- * O estoque de PA (Σ estoque×BOM / explosão) cobre as entregas mais próximas primeiro
- * (waterfall global). A soma do empenho líquido por pedido é IGUAL ao valor
- * exibido na coluna "Qtde Empenhada".
+ * Empenho líquido = Σ max(0, nec×open − nec×estoquePA) + venda direta (piso por PA).
+ * Dentro de cada PA, o estoque cobre as entregas mais próximas primeiro.
+ * A soma do empenho líquido por pedido é IGUAL ao valor da coluna "Qtde Empenhada".
  */
 export async function listarEmpenhoRessupPorPedido(
   idProduto: number,
@@ -1406,45 +1405,20 @@ export async function listarEmpenhoRessupPorPedido(
       }
     };
 
-    // Waterfall global: estoque em PA (Σ estoque×BOM / explosão) cobre entregas mais próximas.
-    // Empenho líquido = max(0, bruto BOM − estoque PA) + venda direta (igual à grade).
-    const pisoPorPa =
-      escopoPorPa != null || idPedidoFiltro != null || sintetico?.somenteSinteticos === true;
-    if (pisoPorPa) {
-      // Escopo restrito (item filtrado ou um PD): o piso é por PA — o estoque de um PA não abate a demanda de outro.
-      for (const [idPa, pedidos] of openPorPa) {
-        const meta = porPa.get(idPa);
-        if (!meta || meta.qtdeNecPa <= 0) continue;
-        let restantePa = meta.estoquePa * meta.qtdeNecPa;
-        const ordenados = [...pedidos].sort((a, b) =>
-          cmpPedidosEmpenho(chaveSort(a.idPedido), chaveSort(b.idPedido))
-        );
-        for (const ped of ordenados) {
-          const bruto = meta.qtdeNecPa * ped.open;
-          const coberto = Math.min(Math.max(0, restantePa), bruto);
-          restantePa -= coberto;
-          addAcc(ped.idPedido, bruto, bruto - coberto);
-        }
-      }
-    } else {
-      const brutoPorPedido = new Map<number, number>();
-      for (const [idPa, pedidos] of openPorPa) {
-        const meta = porPa.get(idPa);
-        if (!meta || meta.qtdeNecPa <= 0) continue;
-        for (const ped of pedidos) {
-          const bruto = meta.qtdeNecPa * ped.open;
-          brutoPorPedido.set(ped.idPedido, (brutoPorPedido.get(ped.idPedido) ?? 0) + bruto);
-        }
-      }
-      const pedidosOrdenados = [...brutoPorPedido.entries()].sort((a, b) =>
-        cmpPedidosEmpenho(chaveSort(a[0]), chaveSort(b[0]))
+    // Piso por PA: estoque de um produto acabado só cobre a demanda desse mesmo PA
+    // (entregas mais próximas primeiro). Igual à grade / Consulta de Estoque.
+    for (const [idPa, pedidos] of openPorPa) {
+      const meta = porPa.get(idPa);
+      if (!meta || meta.qtdeNecPa <= 0) continue;
+      let restantePa = meta.estoquePa * meta.qtdeNecPa;
+      const ordenados = [...pedidos].sort((a, b) =>
+        cmpPedidosEmpenho(chaveSort(a.idPedido), chaveSort(b.idPedido))
       );
-      let restante = estoquePaExplosao;
-      for (const [idPedido, bruto] of pedidosOrdenados) {
-        const coberto = Math.min(Math.max(0, restante), bruto);
-        const liquido = bruto - coberto;
-        restante -= coberto;
-        addAcc(idPedido, bruto, liquido);
+      for (const ped of ordenados) {
+        const bruto = meta.qtdeNecPa * ped.open;
+        const coberto = Math.min(Math.max(0, restantePa), bruto);
+        restantePa -= coberto;
+        addAcc(ped.idPedido, bruto, bruto - coberto);
       }
     }
     // Venda direta não sofre abatimento de PA: bruto == líquido (espelha +pac na grade).
@@ -1467,11 +1441,7 @@ export async function listarEmpenhoRessupPorPedido(
       else if (meta?.idTipoPedido === PCP_ID_TIPO_PEDIDO_PRODUCAO_ESTOQUE) empenhoPdEstoqueRaw += a.brutoRaw;
     }
     const totalBruto = arred2(totalBrutoRaw);
-    // Garante card = max(0, bruto − PA) + efeito da venda direta já embutido no waterfall.
-    const totalLiquidoAlvo = pisoPorPa
-      ? arred2(totalLiquidoRaw)
-      : arred2(Math.max(0, totalBrutoRaw - vendaDiretaRaw - estoquePaExplosao) + vendaDiretaRaw);
-    const totalLiquido = totalLiquidoAlvo;
+    const totalLiquido = arred2(totalLiquidoRaw);
 
     // Ordena por data/carrada/pedido e arredonda mantendo Σ linhas == total (= grade).
     const entradas = [...acc.values()]

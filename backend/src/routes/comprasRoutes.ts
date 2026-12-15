@@ -13,6 +13,8 @@ import {
   getConferenciaFisicaPainel,
   getGestaoEntradasComprador,
   getGestaoEntradasDestinadas,
+  getPedidosMencionadosDestinadas,
+  getSugestaoVinculoDestinadas,
   getGestaoEntradasDia,
   getGestaoEntradasPainel,
   getGestaoEntradasPreEntradas,
@@ -23,6 +25,8 @@ import {
   getDoubleCheckInComparativoPc,
   getDoubleCheckInDashboard,
   getDoubleCheckInDestinatariosCtrl,
+  getDoubleCheckInAvaliacaoDestinatarios,
+  putDoubleCheckInAvaliacaoDestinatarios,
   getDoubleCheckInHistorico,
   getDoubleCheckInHistoricoLeitura,
   getDoubleCheckInItens,
@@ -50,6 +54,12 @@ import {
   putDoubleCheckInDestinatarios,
   putDoubleCheckInParametros,
 } from '../controllers/doubleCheckInController.js';
+import {
+  getDoubleCheckInTarefas,
+  getDoubleCheckInTarefaSugestoes,
+  getDoubleCheckInTarefaUsuarios,
+  postDoubleCheckInTarefa,
+} from '../controllers/doubleCheckInTarefaController.js';
 import {
   getDatasEntregaAtualizar,
   getDatasEntregaForaJanelaBusca,
@@ -663,6 +673,16 @@ router.get(
   async503(getGestaoEntradasDestinadas)
 );
 router.get(
+  '/gestao-entradas/destinadas/pedidos-mencionados',
+  requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
+  async503(getPedidosMencionadosDestinadas)
+);
+router.get(
+  '/gestao-entradas/destinadas/sugestao-vinculo',
+  requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
+  async503(getSugestaoVinculoDestinadas)
+);
+router.get(
   '/gestao-entradas/pre-entradas/impressao',
   requirePermission(...PERMISSOES_ACESSO_PAINEL_GESTAO_ENTRADAS),
   async503(getGestaoEntradasPreEntradasImpressao)
@@ -745,10 +765,43 @@ router.put(
   requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
   async503(putDoubleCheckInDestinatarios)
 );
+router.get(
+  '/double-checkin/avaliacao-destinatarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
+  async503(getDoubleCheckInAvaliacaoDestinatarios)
+);
+router.put(
+  '/double-checkin/avaliacao-destinatarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES),
+  async503(putDoubleCheckInAvaliacaoDestinatarios)
+);
 router.post(
   '/double-checkin/sincronizar',
   requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN),
   async503(postDoubleCheckInSincronizar)
+);
+router.get(
+  '/double-checkin/tarefas',
+  requirePermission(
+    PERMISSOES.COMPRAS_DOUBLE_CHECKIN,
+    PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER
+  ),
+  async503(getDoubleCheckInTarefas)
+);
+router.get(
+  '/double-checkin/tarefas/usuarios',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(getDoubleCheckInTarefaUsuarios)
+);
+router.get(
+  '/double-checkin/tarefas/sugestoes',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(getDoubleCheckInTarefaSugestoes)
+);
+router.post(
+  '/double-checkin/tarefas',
+  requirePermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR),
+  async503(postDoubleCheckInTarefa)
 );
 
 export default router;

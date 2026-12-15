@@ -6,6 +6,7 @@ import {
   consultarSequenciamentoAoVivo,
   excluirSequenciamentoSnapshot,
   gravarSequenciamentoSnapshot,
+  buscarPedidosSnapshotsSequenciamento,
   listarSequenciamentoSnapshots,
   obterSequenciamentoSnapshot,
   type SequenciamentoCarradaAgregada,
@@ -31,10 +32,14 @@ import {
   garantirEspeciaisNoFim,
   isCarradaOrdemFinal,
   isInserirEmRomaneio,
+  listarLinhasSnapshotPorPd,
+  listarPedidosVendaDoSnapshot,
   ordenarCarradas,
   subtotalCarradas,
   SUBTOTAL_ROW_CLASS,
 } from '../../components/sequenciamento-carradas/sequenciamentoCarradasUtils';
+import SingleSelectWithSearch, { type OptionItem } from '../../components/SingleSelectWithSearch';
+import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
 import { isCarradaEmFormacao, LABEL_CARRADA_EM_FORMACAO } from '../../utils/rotaCarrada';
 import { useDragAutoScroll } from '../../hooks/useDragAutoScroll';
 import {
@@ -95,6 +100,58 @@ const BTN_PRIMARY =
   'inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed';
 const BTN_SECONDARY =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
+const FILTRO_PEDIDO_LABEL = 'block text-xs text-slate-500 dark:text-slate-400 mb-1';
+const FILTRO_PEDIDO_INPUT =
+  'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100';
+
+function formatEmissaoPedido(valor: string): string {
+  const s = valor.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return valor.trim() || '—';
+  const [y, m, d] = s.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function FiltroPedidoVenda({
+  value,
+  onChange,
+  onSearchAsync,
+}: {
+  value: OptionItem | null;
+  onChange: (value: OptionItem | null) => void;
+  onSearchAsync: (term: string) => Promise<OptionItem[]>;
+}) {
+  return (
+    <div className="relative z-30 w-[17rem] min-w-[14rem]">
+      <SingleSelectWithSearch
+        label="Pedido de venda"
+        placeholder="Todos"
+        options={value ? [value] : []}
+        value={value}
+        onChange={onChange}
+        labelClass={FILTRO_PEDIDO_LABEL}
+        inputClass={FILTRO_PEDIDO_INPUT}
+        minWidth="0"
+        fillContainer
+        onSearchAsync={onSearchAsync}
+        listMaxHeight="200px"
+        dropdownZIndex={40}
+      />
+    </div>
+  );
+}
+
+function pedidoSnapshotParaOpcao(
+  pedido: { nome: string; cliente: string; emissao: string },
+  index: number
+): OptionItem {
+  const digits = Number(pedido.nome.replace(/\D/g, ''));
+  return {
+    id: Number.isFinite(digits) && digits > 0 ? digits : index + 1,
+    nome: pedido.nome,
+    descricao: `Cliente: ${pedido.cliente || '—'} — Emissão: ${formatEmissaoPedido(pedido.emissao)}`,
+    uniqueKey: `pd-${pedido.nome}`,
+  };
+}
 
 const COL_IDS = [
   'cod',
@@ -272,6 +329,8 @@ export default function SequenciamentoCarradasPage() {
   // Simulação
   const [sim, setSim] = useState<Map<string, SimEntry>>(new Map());
   const [ordemManual, setOrdemManual] = useState<string[] | null>(null);
+  const [pedidoFiltro, setPedidoFiltro] = useState<OptionItem | null>(null);
+  const [pedidoFiltroHistorico, setPedidoFiltroHistorico] = useState<OptionItem | null>(null);
   const [prioridades, setPrioridades] = useState<Record<string, number>>({});
   const [seqFiltroAberto, setSeqFiltroAberto] = useState(false);
   const [seqFiltroRect, setSeqFiltroRect] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -576,6 +635,34 @@ export default function SequenciamentoCarradasPage() {
     () => carradasFinais.filter((c) => !isCarradaOrdemFinal(c.carrada)),
     [carradasFinais]
   );
+  const pedidosVendaOpcoes = useMemo(
+    () => listarPedidosVendaDoSnapshot(linhasSnapshot).map(pedidoSnapshotParaOpcao),
+    [linhasSnapshot]
+  );
+  const buscarPedidoHistorico = useCallback(async (term: string) => {
+    const q = term.trim();
+    if (q.length < 2) return [];
+    const r = await buscarPedidosSnapshotsSequenciamento(q);
+    return r.data.map(pedidoSnapshotParaOpcao);
+  }, []);
+  const buscarPedidoVenda = useCallback(
+    async (term: string) => {
+      const q = term.trim();
+      if (q.length < 2) return [];
+      const match = criarMatcherTextoLivre(q);
+      return pedidosVendaOpcoes.filter(
+        (opcao) => match(opcao.nome) || match(opcao.descricao ?? '')
+      );
+    },
+    [pedidosVendaOpcoes]
+  );
+  const carradasExibidas = useMemo(() => {
+    if (!pedidoFiltro) return carradasFinais;
+    const keys = new Set(
+      listarLinhasSnapshotPorPd(linhasSnapshot, pedidoFiltro.nome).map((row) => linhaCarradaKey(row))
+    );
+    return carradasFinais.filter((c) => keys.has(carradaKeyDe(c)));
+  }, [carradasFinais, linhasSnapshot, pedidoFiltro]);
 
   const linhasCorrigirDatasModal = useMemo(() => {
     if (!confirmacaoAberta || corrigirDatasSnapshot.length === 0) return [];
@@ -641,7 +728,7 @@ export default function SequenciamentoCarradasPage() {
     }
   }, [carradasFinais, sim, baseline, linhasSnapshot]);
 
-  const subtotal = useMemo(() => subtotalCarradas(carradasFinais), [carradasFinais]);
+  const subtotal = useMemo(() => subtotalCarradas(carradasExibidas), [carradasExibidas]);
 
   const dataProducaoEmFormacao = useMemo(
     () =>
@@ -704,7 +791,7 @@ export default function SequenciamentoCarradasPage() {
   const carregarHistorico = useCallback(async () => {
     setHistoricoCarregando(true);
     setHistoricoErro(null);
-    const r = await listarSequenciamentoSnapshots(100);
+    const r = await listarSequenciamentoSnapshots(100, pedidoFiltroHistorico?.nome);
     setHistoricoCarregando(false);
     if (r.error) {
       setHistoricoErro(r.error);
@@ -712,7 +799,7 @@ export default function SequenciamentoCarradasPage() {
       return;
     }
     setHistoricoLista(r.data);
-  }, []);
+  }, [pedidoFiltroHistorico]);
 
   useEffect(() => {
     void carregarHistorico();
@@ -728,6 +815,7 @@ export default function SequenciamentoCarradasPage() {
     setDragOverKey(null);
     setAutosaveStatus('idle');
     grade.limparFiltrosGrade();
+    setPedidoFiltro(null);
   }, [grade]);
 
   const flushRascunho = useCallback(async (id: number) => {
@@ -841,6 +929,7 @@ export default function SequenciamentoCarradasPage() {
       setGeradoEmSnapshot(typeof payload.geradoEm === 'string' ? payload.geradoEm : '');
       setMostrarHistorico(false);
       grade.limparFiltrosGrade();
+      setPedidoFiltro(null);
       // Restaura simulação salva (snapshots v2)
       const simu = payload.simulacao;
       if (simu) {
@@ -1783,15 +1872,21 @@ export default function SequenciamentoCarradasPage() {
             title="Como ler o Sequenciamento — modos, datas, calendário e materiais"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           {!mostrarHistorico && (
             <>
-              {(grade.temFiltrosOuOrdem || ordemManual) && (
+              <FiltroPedidoVenda
+                value={pedidoFiltro}
+                onChange={setPedidoFiltro}
+                onSearchAsync={buscarPedidoVenda}
+              />
+              {(grade.temFiltrosOuOrdem || ordemManual || pedidoFiltro) && (
                 <button
                   type="button"
                   onClick={() => {
                     grade.limparFiltrosGrade();
                     setOrdemManual(null);
+                    setPedidoFiltro(null);
                     setSeqFiltroAberto(false);
                     setSeqFiltroRect(null);
                   }}
@@ -1883,14 +1978,21 @@ export default function SequenciamentoCarradasPage() {
             </>
           )}
           {mostrarHistorico && (
-            <button
-              type="button"
-              onClick={() => void handleConsultar()}
-              disabled={consultando}
-              className={BTN_PRIMARY}
-            >
-              {consultando ? 'Consultando...' : 'Consultar'}
-            </button>
+            <>
+              <FiltroPedidoVenda
+                value={pedidoFiltroHistorico}
+                onChange={setPedidoFiltroHistorico}
+                onSearchAsync={buscarPedidoHistorico}
+              />
+              <button
+                type="button"
+                onClick={() => void handleConsultar()}
+                disabled={consultando}
+                className={BTN_PRIMARY}
+              >
+                {consultando ? 'Consultando...' : 'Consultar'}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -1924,9 +2026,15 @@ export default function SequenciamentoCarradasPage() {
           )}
           {!historicoCarregando && !historicoErro && historicoLista.length === 0 && (
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Nenhum snapshot gravado ainda. Use <span className="font-medium">Consultar</span> para
-              visualizar ao vivo; após simular, use <span className="font-medium">Gravar</span> na tela de
-              consulta para registrar.
+              {pedidoFiltroHistorico ? (
+                'Nenhum snapshot contém este pedido.'
+              ) : (
+                <>
+                  Nenhum snapshot gravado ainda. Use <span className="font-medium">Consultar</span> para
+                  visualizar ao vivo; após simular, use <span className="font-medium">Gravar</span> na tela de
+                  consulta para registrar.
+                </>
+              )}
             </p>
           )}
           {!historicoCarregando && historicoLista.length > 0 && (
@@ -2068,7 +2176,7 @@ export default function SequenciamentoCarradasPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {carradasFinais.length === 0 ? (
+                  {carradasExibidas.length === 0 ? (
                     <tr>
                       <td
                         colSpan={
@@ -2076,12 +2184,14 @@ export default function SequenciamentoCarradasPage() {
                         }
                         className="py-4 text-center text-slate-500 dark:text-slate-400"
                       >
-                        Nenhuma carrada.
+                        {pedidoFiltro
+                          ? 'Nenhuma carrada contém este pedido.'
+                          : 'Nenhuma carrada.'}
                       </td>
                     </tr>
                   ) : (
                     <>
-                      {carradasFinais.map((c) => {
+                      {carradasExibidas.map((c) => {
                         const key = carradaKeyDe(c);
                         const alterada = carradaAlterada(sim, baseline, key);
                         const carradaEspecial = isCarradaOrdemFinal(c.carrada);

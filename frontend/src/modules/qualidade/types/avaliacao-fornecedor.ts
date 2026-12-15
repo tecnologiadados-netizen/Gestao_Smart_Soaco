@@ -8,6 +8,8 @@ export interface Fornecedor {
 
 export interface AvaliacaoFornecedor {
   id: string;
+  /** Código numérico da avaliação, o mesmo exibido no Double Check. */
+  codigo?: number;
   fornecedorId: string;
   fornecedorNome: string;
   avaliadorId: string;

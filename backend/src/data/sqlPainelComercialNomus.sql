@@ -109,29 +109,29 @@ then 'Teresina' else
 	 (case when fp.nome like 'Cart%' then 0 else
 	cast(replace(left(cp.regra, 2),',','') AS UNSIGNED) end) <= 10) then 
 	((((round((ip.valorTotalComDesconto * ifnull(t.aliquotaIPI/100,0)),2))+ifnull(ip.valorTotalComDesconto,0))/ip.qtde) * 
-	(ip.qtde - ip.qtdeAtendida))
+	greatest(0, ip.qtde - ip.qtdeAtendida))
 	WHEN
 	(case when fp.nome like 'Cart%' then 0 else
 	cast(replace(left(cp.regra, 2),',','') AS UNSIGNED) end) <= 10 then 
 	((((round((ip.valorTotalComDesconto * ifnull(t.aliquotaIPI/100,0)),2))+ifnull(ip.valorTotalComDesconto,0))/ip.qtde) * 
-	 ifnull(prm.qtdeVinculada,0))
+	 greatest(0, ifnull(prm.qtdeVinculada,0)))
 	  else 
 	0 end as 'Valor a Vista Ate 10d',
 	case 
     when de.codigo is null
-         then ((ip.qtde - ip.qtdeAtendida)+coalesce(devol.qtdDevolvida,0))
-    else ifnull(prm.qtdeVinculada,0) -- Qtde Romaneada
+         then greatest(0, (ip.qtde - ip.qtdeAtendida)+coalesce(devol.qtdDevolvida,0))
+    else greatest(0, ifnull(prm.qtdeVinculada,0)) -- Qtde Romaneada
 end as 'Qtde Pendente Real',
 CASE when
     de.observacoes is null then
            (case 
     when de.codigo is null
-         then ((ip.qtde - ip.qtdeAtendida)+coalesce(devol.qtdDevolvida,0))
-    else ifnull(prm.qtdeVinculada,0)
+         then greatest(0, (ip.qtde - ip.qtdeAtendida)+coalesce(devol.qtdDevolvida,0))
+    else greatest(0, ifnull(prm.qtdeVinculada,0))
 end ) * (((round((ip.valorTotalComDesconto * ifnull(t.aliquotaIPI/100,0)),2))+ifnull(ip.valorTotalComDesconto,0))/ip.qtde)
 else
 ((((round((ip.valorTotalComDesconto * ifnull(t.aliquotaIPI/100,0)),2))+ifnull(ip.valorTotalComDesconto,0))/ip.qtde) * 
-	 ifnull(prm.qtdeVinculada,0))
+	 greatest(0, ifnull(prm.qtdeVinculada,0)))
 END AS 'Saldo a Faturar Real',
 CASE 
     WHEN (CASE 

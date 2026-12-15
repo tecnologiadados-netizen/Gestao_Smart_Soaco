@@ -7,6 +7,8 @@ export type DreReceitaDetalheEscopo =
   | 'faturamento_direto_moveis'
   | 'faturamento_indireto_bruto'
   | 'faturamento_indireto_liquido'
+  /** 1.4.2 = bruto − líquido (margem MKP alocada à Só Móveis). */
+  | 'faturamento_indireto_margem_moveis'
   | 'so_aco'
   | 'receita_vendas'
   | 'receita_bruta';
@@ -34,7 +36,7 @@ export function contextoDetalheReceitaVendas(node: DreEstruturaNo): DreReceitaDe
   if (node.codigo === '1.3') return { escopo: 'faturamento_indireto_liquido' };
   if (node.codigo === '1.1.1') return { escopo: 'so_aco' };
   if (node.codigo === '1.4.1') return { escopo: 'faturamento_direto_moveis' };
-  if (node.codigo === '1.4.2') return { escopo: 'faturamento_indireto_liquido' };
+  if (node.codigo === '1.4.2') return { escopo: 'faturamento_indireto_margem_moveis' };
   if (node.codigo === '1.4') return { escopo: 'receita_vendas' };
   if (node.codigo === '1.1') return { escopo: 'receita_vendas' };
   if (node.codigo === '1') return { escopo: 'receita_bruta' };

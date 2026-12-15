@@ -64,7 +64,7 @@ function LayoutInner() {
   const navigate = useNavigate();
   const location = useLocation();
   const { theme, toggleTheme } = useTheme();
-  const { hasPermission, isMaster, grupo, nome, login, mustChangePassword, refreshUser, logoutInatividadeMinutos } = useAuth();
+  const { hasPermission, isMaster, grupo, nome, login, mustChangePassword, refreshUser, logoutInatividadeMinutos, recebeEmailQualidade } = useAuth();
   const { modoFoco, sairModoFoco } = useLayoutFoco();
   const { open: sidebarOpen, pinned: sidebarPinned, toggle: toggleSidebar, expand: expandSidebar, collapse: collapseSidebar } = useSidebarOpen();
 
@@ -157,8 +157,8 @@ function LayoutInner() {
   );
 
   const recebimentoMenu = useMemo(
-    () => buildRecebimentoMenuForUser(hasPermission),
-    [hasPermission],
+    () => buildRecebimentoMenuForUser(hasPermission, { recebeEmailQualidade }),
+    [hasPermission, recebeEmailQualidade],
   );
   const comprasMenu = useMemo(
     () => buildComprasMenuForUser(hasPermission),

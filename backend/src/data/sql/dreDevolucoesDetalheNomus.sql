@@ -38,5 +38,13 @@ WHERE (ISNULL(nfe.status) = 1 OR nfe.status = 4)
   AND DATE(de.dataEmissao) >= ?
   AND DATE(de.dataEmissao) BETWEEN ? AND ?
   AND de.idEmpresaEntrada IN (?)
+  -- Mesma exclusão do agregado: devoluções de vendas /2 (44 e 150)
+  -- não reduzem uma receita que não entrou na DRE.
+  AND NOT EXISTS (
+    SELECT 1
+    FROM itemdocumentoestoque ide_origem
+    WHERE ide_origem.id = ide.idItemOrigemDevolucao
+      AND ide_origem.idTipoMovimentacao IN (44, 150)
+  )
 ORDER BY de.dataEmissao DESC, ide.id DESC
 LIMIT ?

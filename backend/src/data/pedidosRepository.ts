@@ -618,6 +618,7 @@ const SORT_COLUMN_KEYS: Record<string, string[]> = {
   data_original: ['Data de entrega', 'dataParametro'],
   data_producao: ['data_producao'],
   data_base_entrega_futura: ['Data base entrega futura'],
+  nf_vinculada: ['NF vinculada'],
   produto_padrao: ['Produto padrão'],
 };
 

@@ -28,6 +28,7 @@ export type DreReceitaMoveisDiretoAgregadoRow = {
 
 export type DreReceitaMoveisDiretoDetalheRow = {
   idItemDocumentoEstoque: number;
+  idDocumentoEstoque: number;
   idItemPedido: number | null;
   pedido: string | null;
   idItemPedidoSM: string;
@@ -46,6 +47,8 @@ export type DreReceitaMoveisDiretoDetalheRow = {
   mes: number;
   ano: number;
   numeroDocumentoFiscal: number | null;
+  numeroNfe: string | null;
+  cliente: string | null;
 };
 
 function toNum(v: unknown): number {
@@ -130,6 +133,7 @@ export async function queryDreReceitaMoveisDiretoDetalhe(params: {
     const slice = truncado ? list.slice(0, cap) : list;
     const detalhes = slice.map((r) => ({
       idItemDocumentoEstoque: toInt(r.idItemDocumentoEstoque),
+      idDocumentoEstoque: toInt(r.idDocumentoEstoque),
       idItemPedido: r.idItemPedido != null ? toInt(r.idItemPedido) : null,
       pedido: r.pedido != null ? String(r.pedido) : null,
       idItemPedidoSM: String(r.idItemPedidoSM ?? 'So Moveis'),
@@ -148,6 +152,8 @@ export async function queryDreReceitaMoveisDiretoDetalhe(params: {
       mes: toInt(r.mes),
       ano: toInt(r.ano),
       numeroDocumentoFiscal: r.numeroDocumentoFiscal != null ? toInt(r.numeroDocumentoFiscal) : null,
+      numeroNfe: r.numeroNfe != null ? String(r.numeroNfe).trim() || null : null,
+      cliente: r.cliente != null ? String(r.cliente).trim() || null : null,
     }));
     return { detalhes, truncado: truncado || undefined };
   } catch (e) {

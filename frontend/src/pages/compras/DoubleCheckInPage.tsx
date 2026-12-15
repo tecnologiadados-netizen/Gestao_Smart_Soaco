@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import DoubleCheckInComparativoPcTab, {
   contarPendentesComparativo,
 } from './DoubleCheckInComparativoPcTab';
-import { AlertTriangle, CalendarRange, ChevronDown, ClipboardCheck, Eye, History, Library, Link2, Maximize2, Minimize2, RefreshCw, RotateCcw, Settings2, SlidersHorizontal, Users } from 'lucide-react';
+import { AlertTriangle, CalendarRange, ChevronDown, ClipboardCheck, ClipboardList, Eye, History, Library, Link2, Maximize2, Minimize2, RefreshCw, RotateCcw, Settings2, SlidersHorizontal, Users } from 'lucide-react';
+import DoubleCheckInTarefasPanel from './DoubleCheckInTarefasPanel';
 import DoubleCheckInHistoricoModal from './DoubleCheckInHistoricoModal';
 import DoubleCheckInJustificativasModal from './DoubleCheckInJustificativasModal';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
@@ -18,14 +19,17 @@ import {
   CRITERIOS_DIVERGENCIA_PADRAO,
   fetchDoubleCheckInComparativoPc,
   fetchDoubleCheckInCriterios,
+  fetchDoubleCheckInAvaliacaoDestinatarios,
   fetchDoubleCheckInDestinatarios,
   fetchDoubleCheckInParametros,
   reabrirDoubleCheckIn,
+  saveDoubleCheckInAvaliacaoDestinatarios,
   saveDoubleCheckInCriterios,
   saveDoubleCheckInDestinatarios,
   saveDoubleCheckInParametros,
   syncDoubleCheckIn,
   type CriteriosDivergenciaDoubleCheck,
+  type DoubleCheckInAvaliacaoDestinatario,
   type DoubleCheckInCampoComparativo,
   type DoubleCheckInComparativoDecisao,
   type DoubleCheckInFormularioDivergencia,
@@ -41,7 +45,11 @@ import {
   MENSAGEM_DOUBLE_CHECK_SEM_VINCULO,
   MENSAGEM_ITEM_SEM_PEDIDO,
 } from './doubleCheckInSemVinculo';
-import { contarItensSemVinculoPedido } from '../../utils/doubleCheckInPendencias';
+import {
+  contarItensSemVinculoPedido,
+  listarPendenciasComparativo,
+  type CampoPendenciaComparativo,
+} from '../../utils/doubleCheckInPendencias';
 
 const POLL_MS = 120_000;
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -295,6 +303,27 @@ function valorOrdenacaoGrade(nota: DoubleCheckInNota, coluna: string): string | 
   return textoCelulaGrade(nota, coluna);
 }
 
+const ROTULO_CAMPO_PENDENCIA: Record<CampoPendenciaComparativo, string> = {
+  valor_unitario: 'Valor unitário',
+  qtde: 'Quantidade',
+  ipi: 'IPI',
+  condicao_pagamento: 'Parcelas',
+};
+
+function rotuloPendenciaAceite(
+  linha: DoubleCheckInComparativoLinha | undefined,
+  campo: CampoPendenciaComparativo
+): string {
+  const campoLabel = ROTULO_CAMPO_PENDENCIA[campo];
+  if (!linha) return campoLabel;
+  if (campo === 'condicao_pagamento') {
+    const pedido = linha.nomePedidoCompra?.trim() || (linha.idPedidoCompra != null ? `PC ${linha.idPedidoCompra}` : 'Pedido');
+    return `${campoLabel} · ${pedido}`;
+  }
+  const item = [linha.codigoProduto, linha.descricaoProduto].filter(Boolean).join(' · ') || 'Item da nota';
+  return `${campoLabel} · ${item}`;
+}
+
 function resumoFiltroNotas(lista: DoubleCheckInNota[]) {
   let conferido = 0;
   let comDivergencia = 0;
@@ -317,6 +346,9 @@ function resumoFiltroNotas(lista: DoubleCheckInNota[]) {
 
 export default function DoubleCheckInPage() {
   const { isMaster, hasPermission } = useAuth();
+  const podeConferencia = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN);
+  const podeVerTarefas = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER);
+  const podeCriarTarefas = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR);
   const podeConfiguracoes = hasPermission(PERMISSOES.COMPRAS_DOUBLE_CHECKIN_CONFIGURACOES);
   const podeReabrirConferencia =
     hasPermission(PERMISSOES.DIVERGENCIAS_REABRIR_CONFERENCIA) ||
@@ -355,11 +387,13 @@ export default function DoubleCheckInPage() {
   const [compCamposLancados, setCompCamposLancados] = useState<DoubleCheckInCampoComparativo[]>([]);
   const [compSemVinculo, setCompSemVinculo] = useState(false);
   const [compBloqueioMsg, setCompBloqueioMsg] = useState<string | null>(null);
+  const [pendenciasAceite, setPendenciasAceite] = useState<string[] | null>(null);
   const [reabrindoConferencia, setReabrindoConferencia] = useState(false);
 
   const [configAberto, setConfigAberto] = useState(false);
   const [paramAberto, setParamAberto] = useState(false);
   const [cadastrosAberto, setCadastrosAberto] = useState(false);
+  const [vistaTarefas, setVistaTarefas] = useState(false);
   const [divergAberto, setDivergAberto] = useState(false);
   const [criteriosDraft, setCriteriosDraft] = useState<CriteriosDivergenciaDoubleCheck>(
     CRITERIOS_DIVERGENCIA_PADRAO
@@ -377,8 +411,18 @@ export default function DoubleCheckInPage() {
   const [destSalvando, setDestSalvando] = useState(false);
   const [destErro, setDestErro] = useState<string | null>(null);
   const [destBusca, setDestBusca] = useState('');
+  const [avalAberto, setAvalAberto] = useState(false);
+  const [avalUsuarios, setAvalUsuarios] = useState<DoubleCheckInAvaliacaoDestinatario[]>([]);
+  const [avalIds, setAvalIds] = useState<number[]>([]);
+  const [avalLoading, setAvalLoading] = useState(false);
+  const [avalSalvando, setAvalSalvando] = useState(false);
+  const [avalErro, setAvalErro] = useState<string | null>(null);
+  const [avalBusca, setAvalBusca] = useState('');
 
   const [senhaAberto, setSenhaAberto] = useState(false);
+  const [avisoAvaliacao, setAvisoAvaliacao] = useState<{ idDocumento: number; texto: string } | null>(
+    null
+  );
   const [senhaDraft, setSenhaDraft] = useState('');
   const [senhaErro, setSenhaErro] = useState<string | null>(null);
   const [senhaSalvando, setSenhaSalvando] = useState(false);
@@ -452,6 +496,7 @@ export default function DoubleCheckInPage() {
   }, [dataInicio, dataFim, sincronizar, limparCachesGrade]);
 
   useEffect(() => {
+    if (!podeConferencia) return;
     void carregarParametros();
     void filtrar();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carga inicial
@@ -871,7 +916,8 @@ export default function DoubleCheckInPage() {
       temDivergenciaRealAtual = false,
       temDivergenciaBenignaAtual = false,
       temDivergenciaRealHistorica = false,
-      totalDivergenciasReaisHistorica = 0
+      totalDivergenciasReaisHistorica = 0,
+      avaliacaoFornecedorId: number | null = null
     ) => {
       setNotas((prev) =>
         prev.map((n) =>
@@ -887,6 +933,8 @@ export default function DoubleCheckInPage() {
                 temDivergenciaBenignaAtual,
                 temDivergenciaRealHistorica,
                 totalDivergenciasReaisHistorica,
+                avaliacaoFornecedorId: avaliacaoFornecedorId ?? n.avaliacaoFornecedorId ?? null,
+                tarefaFinanceiro: null,
               }
             : n
         )
@@ -904,6 +952,8 @@ export default function DoubleCheckInPage() {
               temDivergenciaBenignaAtual,
               temDivergenciaRealHistorica,
               totalDivergenciasReaisHistorica,
+              avaliacaoFornecedorId: avaliacaoFornecedorId ?? prev.avaliacaoFornecedorId ?? null,
+              tarefaFinanceiro: null,
             }
           : prev
       );
@@ -918,6 +968,10 @@ export default function DoubleCheckInPage() {
     const regimeConferencia = regimeDaNota(modalNota);
     if (regimeConferencia === 'nao_aplicada') {
       setCompBloqueioMsg('A conferência não se aplica a entradas até 18/09/2026.');
+      return;
+    }
+    if (modalNota.tarefaFinanceiro?.bloqueio) {
+      setCompBloqueioMsg(modalNota.tarefaFinanceiro.bloqueio);
       return;
     }
 
@@ -993,8 +1047,21 @@ export default function DoubleCheckInPage() {
         ? contarPendentesComparativo(linhas, decisoes)
         : 0;
     if (regimeConferencia === 'completa' && pendentes > 0) {
-      setCompBloqueioMsg(
-        `Há ${pendentes} divergência(s) NF × PC sem decisão. Na divergência real, a solicitação no Otimiza precisa estar concluída. Na benigna, o número é opcional.`
+      const abertas = listarPendenciasComparativo(
+        linhas,
+        decisoes.filter((decisao) => decisao.vigente !== false)
+      );
+      const porItem = new Map(
+        linhas.map((linha) => [`${linha.idItemDocumentoEstoque}:${linha.idItemPedidoCompra}`, linha])
+      );
+      setCompBloqueioMsg(null);
+      setPendenciasAceite(
+        abertas.map((item) =>
+          rotuloPendenciaAceite(
+            porItem.get(`${item.idItemDocumentoEstoque}:${item.idItemPedidoCompra}`),
+            item.campo
+          )
+        )
       );
       return;
     }
@@ -1029,7 +1096,8 @@ export default function DoubleCheckInPage() {
         setSenhaErro(r.erro);
         if (/divergência|pedido de compra/i.test(r.erro)) {
           setSenhaAberto(false);
-          setCompBloqueioMsg(r.erro);
+          setCompBloqueioMsg(null);
+          setPendenciasAceite([r.erro]);
         }
         return;
       }
@@ -1041,7 +1109,13 @@ export default function DoubleCheckInPage() {
         Boolean(r.temDivergenciaRealAtual),
         Boolean(r.temDivergenciaBenignaAtual),
         Boolean(r.temDivergenciaRealHistorica),
-        Number(r.totalDivergenciasReaisHistorica ?? 0)
+        Number(r.totalDivergenciasReaisHistorica ?? 0),
+        r.avaliacaoFornecedorId ?? null
+      );
+      setAvisoAvaliacao(
+        r.avaliacaoAviso
+          ? { idDocumento: modalNota.idDocumento, texto: r.avaliacaoAviso }
+          : null
       );
       setSenhaAberto(false);
       setSenhaDraft('');
@@ -1049,6 +1123,43 @@ export default function DoubleCheckInPage() {
       setSenhaSalvando(false);
     }
   };
+  const abrirAvaliacaoEmail = async () => {
+    setAvalAberto(true);
+    setAvalErro(null);
+    setAvalLoading(true);
+    try {
+      const r = await fetchDoubleCheckInAvaliacaoDestinatarios();
+      if (r.erro) {
+        setAvalErro(r.erro);
+        return;
+      }
+      setAvalUsuarios(r.usuarios);
+      setAvalIds(r.usuarioIds);
+    } finally {
+      setAvalLoading(false);
+    }
+  };
+
+  const salvarAvaliacaoEmail = async () => {
+    setAvalSalvando(true);
+    setAvalErro(null);
+    try {
+      const r = await saveDoubleCheckInAvaliacaoDestinatarios(avalIds);
+      if (r.erro) {
+        setAvalErro(r.erro);
+        return;
+      }
+      setAvalIds(r.usuarioIds);
+      setAvalAberto(false);
+    } finally {
+      setAvalSalvando(false);
+    }
+  };
+
+  const avalMatch = criarMatcherTextoLivre(avalBusca);
+  const avalFiltrados = avalUsuarios.filter(
+    (u) => !avalBusca.trim() || avalMatch(u.login) || avalMatch(u.nome ?? '') || avalMatch(u.email ?? '')
+  );
   const destMatch = criarMatcherTextoLivre(destBusca);
   const destFiltrados = destUsuarios.filter(
     (u) =>
@@ -1057,6 +1168,30 @@ export default function DoubleCheckInPage() {
       destMatch(u.nome ?? '') ||
       destMatch(u.telefone ?? '')
   );
+
+  if (!podeConferencia || vistaTarefas) {
+    return (
+      <div className="relative min-w-0 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-200">Tarefas da NF</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Orientação do financeiro para gerar ou não contas a pagar na pré-entrada.
+            </p>
+          </div>
+          {podeConferencia ? (
+            <button type="button" className={btnSecondary} onClick={() => setVistaTarefas(false)}>
+              Voltar à conferência
+            </button>
+          ) : null}
+        </div>
+        <DoubleCheckInTarefasPanel
+          podeListar={podeConferencia || podeVerTarefas}
+          podeCriar={podeCriarTarefas}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-w-0 space-y-4">
@@ -1170,6 +1305,10 @@ export default function DoubleCheckInPage() {
           >
             Filtrar
           </button>
+          <button type="button" className={btnSecondary} onClick={() => setVistaTarefas(true)}>
+            <ClipboardList className="h-4 w-4" />
+            Tarefas
+          </button>
           <button
             type="button"
             className={btnSecondary}
@@ -1218,6 +1357,18 @@ export default function DoubleCheckInPage() {
                   >
                     <Users className="h-4 w-4" />
                     Destinatários
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-700"
+                    onClick={() => {
+                      setConfigAberto(false);
+                      void abrirAvaliacaoEmail();
+                    }}
+                  >
+                    <Users className="h-4 w-4" />
+                    E-mail da avaliação
                   </button>
                   <button
                     type="button"
@@ -1370,6 +1521,18 @@ export default function DoubleCheckInPage() {
                         ) : null}
                       </div>
                       <div className="text-xs tabular-nums text-slate-400">NF-e {n.numeroNfe ?? '—'}</div>
+                      {n.tarefaFinanceiro ? (
+                        <div
+                          className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                            n.tarefaFinanceiro.bloqueio
+                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
+                              : 'bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
+                          }`}
+                          title={n.tarefaFinanceiro.observacao ?? undefined}
+                        >
+                          Financeiro: {n.tarefaFinanceiro.gerarContasPagar ? 'gerar contas' : 'não gerar contas'}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="overflow-hidden px-4 py-3.5" title={n.tipoMovimentacao ?? undefined}>
                       <div className="truncate text-slate-700 dark:text-slate-200">
@@ -1599,6 +1762,21 @@ export default function DoubleCheckInPage() {
                     <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-800 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-100">
                       {textoQuemConferiu(modalNota)}
                     </span>
+                    {modalNota.avaliacaoFornecedorId ? (
+                      <>
+                        <span className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                          Avaliação de fornecedor
+                        </span>
+                        <span className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+                          Nº {modalNota.avaliacaoFornecedorId} · vinculada a este documento
+                        </span>
+                      </>
+                    ) : null}
+                    {avisoAvaliacao?.idDocumento === modalNota.idDocumento ? (
+                      <span className="text-xs text-amber-700 dark:text-amber-300">
+                        {avisoAvaliacao.texto}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -1636,6 +1814,31 @@ export default function DoubleCheckInPage() {
                   </button>
                 </div>
               </div>
+              {modalNota.tarefaFinanceiro ? (
+                <div
+                  className={`border-b px-5 py-3 text-sm ${
+                    modalNota.tarefaFinanceiro.bloqueio
+                      ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100'
+                      : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100'
+                  }`}
+                  role="status"
+                >
+                  <p className="font-semibold">
+                    Financeiro: {modalNota.tarefaFinanceiro.gerarContasPagar ? 'gerar contas a pagar' : 'não gerar contas a pagar'}
+                  </p>
+                  <p className="mt-1">
+                    {modalNota.tarefaFinanceiro.observacao?.trim() || 'Sem observação.'}
+                  </p>
+                  <p className="mt-1 text-xs opacity-80">
+                    Orientação de {modalNota.tarefaFinanceiro.criadoPor}. A conferência só fecha se a flag do documento estiver de acordo.
+                  </p>
+                  {modalNota.tarefaFinanceiro.bloqueio ? (
+                    <p className="mt-2 font-medium">{modalNota.tarefaFinanceiro.bloqueio}</p>
+                  ) : (
+                    <p className="mt-2">A flag do documento já está de acordo com a orientação.</p>
+                  )}
+                </div>
+              ) : null}
               <div className="relative min-h-[12rem] flex-1 overflow-auto p-4">
                 <CarregandoInformacoesOverlay show={compLoading} mode="contained" />
                 {compBloqueioMsg && (
@@ -1757,7 +1960,9 @@ export default function DoubleCheckInPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-600 dark:bg-slate-900/40">
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {regimeDaNota(modalNota) === 'nao_aplicada' ? (
+                  {modalNota.tarefaFinanceiro?.bloqueio ? (
+                    <span>{modalNota.tarefaFinanceiro.bloqueio}</span>
+                  ) : regimeDaNota(modalNota) === 'nao_aplicada' ? (
                     <span>
                       Conferência não aplicada para entradas até 18/09/2026.
                     </span>
@@ -1794,7 +1999,7 @@ export default function DoubleCheckInPage() {
                     <span>
                       {regimeDaNota(modalNota) === 'simples'
                         ? 'Confira o comparativo e confirme com sua senha. Não há aceite ou recusa neste período.'
-                        : 'Confirme com sua senha. Divergências NF × PC precisam de decisão antes de conferir.'}
+                        : 'Confirme com sua senha. Divergências NF × PC precisam de decisão antes de conferir. Divergência real aceita gera a avaliação negativa do fornecedor neste documento.'}
                     </span>
                   )}
                 </div>
@@ -1819,6 +2024,7 @@ export default function DoubleCheckInPage() {
                     className={btnPrimary}
                     disabled={
                       Boolean(modalNota.conferido) ||
+                      Boolean(modalNota.tarefaFinanceiro?.bloqueio) ||
                       regimeDaNota(modalNota) === 'nao_aplicada' ||
                       compLoading ||
                       faturaXmlBloqueiaConferencia(compLinhas, compCriterios, compCamposLancados) ||
@@ -1840,6 +2046,44 @@ export default function DoubleCheckInPage() {
                           : 'Confirmar conferência'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {pendenciasAceite &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10120] flex items-center justify-center bg-slate-950/60 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pendencias-aceite-titulo"
+          >
+            <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-amber-300 bg-white shadow-2xl dark:border-amber-700 dark:bg-slate-800">
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 id="pendencias-aceite-titulo" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Ainda há pendência para aceitar
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  Aceite ou recuse estas divergências antes de confirmar a conferência.
+                </p>
+              </div>
+              <ul className="flex-1 space-y-2 overflow-auto px-5 py-4">
+                {pendenciasAceite.map((item, indice) => (
+                  <li
+                    key={`${indice}-${item}`}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                  >
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-end border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnPrimary} onClick={() => setPendenciasAceite(null)}>
+                  Entendi
+                </button>
               </div>
             </div>
           </div>,
@@ -2054,6 +2298,88 @@ export default function DoubleCheckInPage() {
                   className={btnPrimary}
                   disabled={paramSalvando}
                   onClick={() => void salvarParametros()}
+                >
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {avalAberto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10055] flex items-center justify-center bg-slate-900/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setAvalAberto(false)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-600 dark:bg-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-600">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  E-mail da avaliação negativa
+                </h3>
+                <p className="text-sm text-slate-500">
+                  Quem recebe o aviso quando um aceite no Double Check gera avaliação do fornecedor.
+                  O usuário precisa ter e-mail cadastrado.
+                </p>
+                <input
+                  className={`${inputClass} mt-3 w-full`}
+                  value={avalBusca}
+                  onChange={(e) => setAvalBusca(e.target.value)}
+                  placeholder={PLACEHOLDER_BUSCA_TEXTO_LIVRE}
+                />
+              </div>
+              <div className="relative min-h-[10rem] flex-1 overflow-auto px-5 py-3">
+                <CarregandoInformacoesOverlay show={avalLoading} mode="contained" />
+                {avalErro && <p className="mb-2 text-sm text-rose-600">{avalErro}</p>}
+                <ul className="space-y-1">
+                  {avalFiltrados.map((u) => {
+                    const checked = avalIds.includes(u.id);
+                    const semEmail = !u.email?.trim();
+                    return (
+                      <li key={u.id}>
+                        <label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={checked}
+                            disabled={semEmail}
+                            onChange={() => {
+                              setAvalIds((prev) =>
+                                checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                              );
+                            }}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">
+                              {u.nome || u.login}
+                            </span>
+                            <span className="block text-xs text-slate-500">
+                              {u.login}
+                              {semEmail ? ' · sem e-mail' : ` · ${u.email}`}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-600">
+                <button type="button" className={btnSecondary} onClick={() => setAvalAberto(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={avalSalvando || avalLoading}
+                  onClick={() => void salvarAvaliacaoEmail()}
                 >
                   Salvar
                 </button>

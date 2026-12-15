@@ -329,6 +329,16 @@ model DoubleCheckInSolicitacaoOtimiza {
   @@map("double_checkin_solicitacao_otimiza")
 }
 
+/// Contexto do chamado no Otimiza (etapas e formulário). Concluído fica em cache.
+model OtimizaChamadoContexto {
+  numero       Int      @id
+  status       String?
+  payloadJson  String
+  consultadoEm DateTime @default(now())
+
+  @@map("otimiza_chamado_contexto")
+}
+
 /// Formulário de divergência anexado no aceite. Opcional. O mesmo arquivo pode valer para várias divergências.
 model DoubleCheckInFormularioDivergencia {
   id                     Int      @id @default(autoincrement())
@@ -422,6 +432,62 @@ model DoubleCheckInComparativoObsHist {
   @@map("double_checkin_comparativo_obs_hist")
 }
 
+/// Lote enviado pelo financeiro: orientação de gerar ou não contas a pagar, com e-mail.
+model DoubleCheckInTarefa {
+  id             Int      @id @default(autoincrement())
+  criadoPorId    Int
+  criadoPorLogin String
+  criadoPorNome  String?
+  criadoEm       DateTime @default(now())
+  enviadoEm      DateTime @default(now())
+
+  itens         DoubleCheckInTarefaItem[]
+  destinatarios DoubleCheckInTarefaDestinatario[]
+
+  @@index([criadoEm])
+  @@map("double_checkin_tarefa")
+}
+
+/// Uma nota do lote. Pendente até a conferência da pré-entrada atender a orientação.
+model DoubleCheckInTarefaItem {
+  id                 Int       @id @default(autoincrement())
+  tarefaId           Int
+  numeroNf           String
+  numeroNfNorm       String
+  nomeFornecedor     String?
+  valorTotal         Float?
+  gerarContasPagar   Boolean
+  observacao         String?
+  /// pendente | concluida
+  status             String    @default("pendente")
+  idDocumentoEstoque Int?
+  concluidoEm        DateTime?
+  concluidoPorId     Int?
+  concluidoPorLogin  String?
+
+  tarefa DoubleCheckInTarefa @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
+
+  @@index([numeroNfNorm, status])
+  @@index([tarefaId])
+  @@map("double_checkin_tarefa_item")
+}
+
+/// Destinatário do e-mail da tarefa, gravado no momento do envio.
+model DoubleCheckInTarefaDestinatario {
+  id        Int     @id @default(autoincrement())
+  tarefaId  Int
+  usuarioId Int
+  nome      String?
+  email     String
+  /// para | copia
+  papel     String  @default("para")
+
+  tarefa DoubleCheckInTarefa @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
+
+  @@index([tarefaId])
+  @@map("double_checkin_tarefa_destinatario")
+}
+
 /// Resposta do conferente quando a pré-entrada não tem fatura no XML da NF.
 model DoubleCheckInPagamentoXml {
   id                 Int      @id @default(autoincrement())
@@ -464,10 +530,25 @@ model RecebimentoConferencia {
   numeroDocumentoDevolucao  String?
   numeroNfeDevolucao        String?
   devolucaoVinculadaEm      DateTime?
+  /// RNC anexada pela Qualidade na divergência de quantidade para menos.
+  rncNomeArquivo        String?
+  rncCaminhoArquivo     String?
+  rncMimeType           String?
+  rncAnexadoEm          DateTime?
+  rncAnexadoPorLogin    String?
+  /// Quando a quantidade de algum item não fechou e o e-mail da Qualidade já saiu nesta volta.
+  qualidadeAvisadaEm    DateTime?
+  /// RNC do SGQ vinculada à volta atual. Ao reenviar, o número fica no ciclo arquivado.
+  rncRegistroId         Int?
+  rncNumero             String?
+  rncVinculadoEm        DateTime?
+  rncVinculadoPorLogin  String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
   itens                 RecebimentoConferenciaItem[]
   ciclos                RecebimentoConferenciaCiclo[]
+  inspecoes             RecebimentoInspecaoResultado[]
+  avaliacoes            RecebimentoInspecaoAvaliacao[]
 
   @@index([status])
   @@index([conferenteUsuarioId])
@@ -507,11 +588,52 @@ model RecebimentoConferenciaCiclo {
   atribuidoEm           DateTime?
   finalizadoEm          DateTime?
   itensJson             String
+  rncRegistroId         Int?
+  rncNumero             String?
+  rncVinculadoEm        DateTime?
+  rncVinculadoPorLogin  String?
   arquivadoEm           DateTime @default(now())
   conferencia           RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
 
   @@index([conferenciaId, arquivadoEm])
   @@map("recebimento_conferencia_ciclo")
+}
+
+/// Resposta da inspeção de recebimento, por item conferido e característica do produto.
+model RecebimentoInspecaoResultado {
+  id                    Int       @id @default(autoincrement())
+  conferenciaId         Int
+  idItemDocumento       Int
+  idProduto             Int
+  idCaracteristicaNomus Int
+  nomeCaracteristica    String
+  valorEncontrado       String?
+  conforme              Boolean?
+  respondidoPorLogin    String?
+  respondidoEm          DateTime?
+  conferencia           RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  @@unique([conferenciaId, idItemDocumento, idCaracteristicaNomus])
+  @@index([conferenciaId])
+  @@map("recebimento_inspecao_resultado")
+}
+
+/// Avaliação final escolhida pelo conferente. A sugestão é recalculada a cada leitura.
+model RecebimentoInspecaoAvaliacao {
+  id                 Int      @id @default(autoincrement())
+  conferenciaId      Int
+  idItemDocumento    Int
+  idProduto          Int
+  avaliacao          String
+  /// Texto livre. Opcional em qualquer resultado.
+  observacao         String?
+  escolhidaPorLogin  String?
+  escolhidaEm        DateTime @default(now())
+  conferencia        RecebimentoConferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  @@unique([conferenciaId, idItemDocumento])
+  @@index([conferenciaId])
+  @@map("recebimento_inspecao_avaliacao")
 }
 
 /// Tipos de mensagem automática WhatsApp (Integração → SMS)
@@ -1137,21 +1259,25 @@ model SycroOrderOrderRead {
 }
 
 model SycroOrderHistory {
-  id             Int      @id @default(autoincrement())
-  order_id       Int
-  user_id        Int?     // Usuario.id (quem fez a ação)
-  user_name      String?  // para exibição quando user_id null (migração)
-  action_type    String   // CREATE | UPDATE
-  previous_date  String?
-  new_date       String?
-  observation    String?
-  created_at     DateTime @default(now())
+  id                  Int      @id @default(autoincrement())
+  order_id            Int
+  user_id             Int?     // Usuario.id (quem fez a ação)
+  user_name           String?  // para exibição quando user_id null (migração)
+  action_type         String   // CREATE | UPDATE
+  previous_date       String?
+  new_date            String?
+  observation         String?
+  reply_to_history_id Int?     // SycroOrderHistory.id do comentário respondido
+  created_at          DateTime @default(now())
 
-  order SycroOrderOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
-  usuario Usuario?      @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  order   SycroOrderOrder     @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  usuario Usuario?            @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  replyTo SycroOrderHistory?  @relation("SycroOrderHistoryReplies", fields: [reply_to_history_id], references: [id], onDelete: SetNull)
+  replies SycroOrderHistory[] @relation("SycroOrderHistoryReplies")
 
   @@index([order_id])
   @@index([user_id])
+  @@index([reply_to_history_id])
   @@map("sycro_order_history")
 }
 
@@ -1832,11 +1958,15 @@ model SgqAvaliacaoFornecedor {
   media            Float
   observacoes      String?
   origemImport     Boolean  @default(false)
+  /// Preenchido quando a avaliação nasce do aceite no Double Check.
+  idDocumentoEstoque Int?
+  origem           String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@index([fornecedorId])
   @@index([dataAvaliacao])
+  @@index([idDocumentoEstoque])
   @@map("sgq_avaliacao_fornecedor")
 }
 
@@ -3101,6 +3231,8 @@ model PdvEmpresaConfig {
   ignorarEstoque       Boolean @default(false) @map("ignorar_estoque")
   /// pedido | orcamento | ambos
   modoOperacao         String  @default("pedido") @map("modo_operacao")
+  /// nfce | nfe | ambas
+  tipoEmissaoFiscal    String  @default("ambas") @map("tipo_emissao_fiscal")
   /// Se true, pedido exige caixa aberto (tela de abertura). Se false, força de vendas sem caixa.
   exigeAberturaCaixa   Boolean @default(true) @map("exige_abertura_caixa")
 

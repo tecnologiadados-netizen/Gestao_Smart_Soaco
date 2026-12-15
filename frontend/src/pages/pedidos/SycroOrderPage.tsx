@@ -422,7 +422,8 @@ function alternarFiltroRapido(atual: FiltroRapidoMinhaFila | null, chave: Filtro
 }
 
 export default function SycroOrderPage() {
-  const { login, nome, grupo, hasPermission } = useAuth();
+  const { login, nome, grupo, hasPermission, isCommercialTeam } = useAuth();
+  const autorTimeComercial = isSycroOrderCommercialAuthor(login, isCommercialTeam);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalNovo, setModalNovo] = useState(false);
@@ -431,6 +432,12 @@ export default function SycroOrderPage() {
   const [modalEditarTagDisponivel, setModalEditarTagDisponivel] = useState<boolean | null>(null);
   const [tagLoadingOrderId, setTagLoadingOrderId] = useState<number | null>(null);
   const [modalHistorico, setModalHistorico] = useState<Order | null>(null);
+  const [replyingTo, setReplyingTo] = useState<SycroOrderHistoryItem | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyAguardaTri, setReplyAguardaTri] = useState<AguardaRespostaTri>('unset');
+  const [replyDestinoTime, setReplyDestinoTime] = useState<AguardaRespostaDestinoTime>('unset');
+  const [replySaving, setReplySaving] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
   /** Evita aplicar resposta de um fetch antigo se o usuário trocar de card antes de concluir. */
   const historicoSeqRef = useRef(0);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -637,7 +644,66 @@ export default function SycroOrderPage() {
     setHistoryLoading(false);
     setHistory([]);
     setHistoricoPrazoOriginal(null);
+    setReplyingTo(null);
+    setReplyText('');
+    setReplyAguardaTri('unset');
+    setReplyDestinoTime('unset');
+    setReplyError(null);
   }, []);
+
+  const iniciarRespostaComentario = (item: SycroOrderHistoryItem) => {
+    setReplyingTo(item);
+    setReplyText('');
+    setReplyAguardaTri('unset');
+    setReplyDestinoTime('unset');
+    setReplyError(null);
+  };
+
+  const enviarRespostaComentario = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalHistorico || !replyingTo) return;
+    const texto = replyText.trim();
+    if (!texto) {
+      setReplyError('Digite a sua resposta antes de enviar.');
+      return;
+    }
+    if (replyAguardaTri === 'unset') {
+      setReplyError('Informe se este comentário aguarda resposta (Sim ou Não).');
+      return;
+    }
+    if (!autorTimeComercial && replyAguardaTri === 'sim' && replyDestinoTime === 'unset') {
+      setReplyError('Selecione se aguarda resposta do time comercial ou do time não comercial.');
+      return;
+    }
+    setReplySaving(true);
+    setReplyError(null);
+    try {
+      await updateSycroOrderOrder(modalHistorico.id, {
+        comentario: texto,
+        ...(replyingTo.id > 0
+          ? { reply_to_history_id: replyingTo.id }
+          : { reply_to_ajuste_id: Math.abs(replyingTo.id) }),
+        aguarda_resposta: replyAguardaTri === 'sim',
+        ...(!autorTimeComercial && replyAguardaTri === 'sim' && replyDestinoTime !== 'unset'
+          ? { aguarda_resposta_destino_time: replyDestinoTime }
+          : {}),
+      });
+      setReplyingTo(null);
+      setReplyText('');
+      setReplyAguardaTri('unset');
+      setReplyDestinoTime('unset');
+      const resp = await getSycroOrderHistory(modalHistorico.id);
+      setHistory(resp.items);
+      setHistoricoPrazoOriginal(resp.prazo_original ?? modalHistorico.data_original ?? null);
+      void carregar();
+      setToast('Resposta registrada.');
+      setTimeout(() => setToast(null), 3000);
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : 'Erro ao enviar resposta.');
+    } finally {
+      setReplySaving(false);
+    }
+  };
 
   const abrirHistorico = async (order: Order) => {
     const seq = ++historicoSeqRef.current;
@@ -1172,6 +1238,21 @@ export default function SycroOrderPage() {
                       }
                       if (obsStr) linhasCorpoBoxed.push(obsStr);
                     }
+                    const podeResponderItem =
+                      modalHistorico.can_respond !== false &&
+                      (h.action_type === 'UPDATE' ||
+                        h.action_type === 'CREATE' ||
+                        h.action_type === 'AJUSTE_PREVISAO');
+                    const replyQuote = h.reply_to ? (
+                      <div className="mt-1.5 mb-1.5 rounded-md border-l-2 border-primary-500/80 bg-slate-100/80 dark:bg-slate-700/60 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          Respondendo a {h.reply_to.user_name || 'Usuário'}:
+                        </span>{' '}
+                        <span className="italic line-clamp-2">
+                          “{h.reply_to.observation?.trim() || 'Comentário'}”
+                        </span>
+                      </div>
+                    ) : null;
                     return (
                       <li
                         key={h.id}
@@ -1195,6 +1276,7 @@ export default function SycroOrderPage() {
                                 ) : null}
                               </span>
                             </span>
+                            {replyQuote}
                             {linhasCorpoBoxed.length > 0 ? (
                               <div className="mt-2 space-y-2">
                                 {linhasCorpoBoxed.map((linha, idx) => (
@@ -1208,17 +1290,114 @@ export default function SycroOrderPage() {
                         ) : (
                           <>
                             <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{linhaCabecalho}</p>
+                            {replyQuote}
                             {linhaConteudo ? (
                               <p className="text-sm text-slate-700 dark:text-slate-300 mt-1 leading-relaxed">{linhaConteudo}</p>
                             ) : null}
                           </>
                         )}
+                        {podeResponderItem ? (
+                          <div className="mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => iniciarRespostaComentario(h)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 dark:text-primary-400 hover:underline"
+                            >
+                              Responder
+                            </button>
+                          </div>
+                        ) : null}
                       </li>
                     );
                   })}
                 </ul>
               )}
             </div>
+            {replyingTo && modalHistorico.can_respond !== false ? (
+              <form
+                onSubmit={enviarRespostaComentario}
+                className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/90 px-6 py-4 space-y-3 shrink-0"
+              >
+                <div className="flex items-start justify-between gap-3 rounded-lg border border-indigo-200 dark:border-indigo-500/40 border-l-4 border-l-indigo-500 bg-indigo-50/90 dark:bg-slate-800 px-3 py-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-indigo-800 dark:text-indigo-300">
+                      Respondendo a {replyingTo.user_name || 'Usuário'}
+                    </p>
+                    <p className="text-slate-700 dark:text-slate-200 truncate mt-0.5">
+                      {replyingTo.observation?.trim() ||
+                        (replyingTo.motivo ? `Motivo: ${replyingTo.motivo}` : 'Registro do histórico')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyingTo(null);
+                      setReplyError(null);
+                    }}
+                    aria-label="Cancelar resposta"
+                    title="Cancelar resposta"
+                    className="rounded p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700 transition shrink-0"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder="Digite sua resposta ao comentário..."
+                  disabled={replySaving}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <AguardaRespostaCommentToggle
+                      value={replyAguardaTri}
+                      onChange={(v) => {
+                        setReplyAguardaTri(v);
+                        if (v !== 'sim') setReplyDestinoTime('unset');
+                      }}
+                      disabled={replySaving}
+                    />
+                  </div>
+                  {!autorTimeComercial && replyAguardaTri === 'sim' ? (
+                    <AguardaRespostaDestinoTimeToggle
+                      value={replyDestinoTime}
+                      onChange={setReplyDestinoTime}
+                      disabled={replySaving}
+                    />
+                  ) : null}
+                </div>
+                {replyError ? (
+                  <p className="text-xs text-red-600 dark:text-red-400">{replyError}</p>
+                ) : null}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    O autor do comentário respondido receberá um e-mail com a prévia.
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={replySaving}
+                      onClick={() => {
+                        setReplyingTo(null);
+                        setReplyError(null);
+                      }}
+                      className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={replySaving}
+                      className="rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white transition"
+                    >
+                      {replySaving ? 'Enviando...' : 'Enviar resposta'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            ) : null}
           </div>
         </div>
       )}

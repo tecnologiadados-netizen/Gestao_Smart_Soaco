@@ -41,6 +41,7 @@ import {
 import {
   postSequenciamentoCarradasSnapshot,
   getSequenciamentoCarradasSnapshots,
+  getSequenciamentoCarradasPedidosSnapshots,
   getSequenciamentoCarradasConsultaAoVivo,
   getSequenciamentoCarradasSnapshotById,
   patchSequenciamentoCarradasSnapshot,
@@ -146,6 +147,11 @@ const autosaveLimiter = rateLimit({
 
 router.get('/sequenciamento-carradas/consulta-ao-vivo', verSequenciamentoCarradas, getSequenciamentoCarradasConsultaAoVivo);
 router.get('/sequenciamento-carradas/snapshots', verSequenciamentoCarradas, getSequenciamentoCarradasSnapshots);
+router.get(
+  '/sequenciamento-carradas/snapshots/pedidos',
+  verSequenciamentoCarradas,
+  getSequenciamentoCarradasPedidosSnapshots
+);
 router.post('/sequenciamento-carradas/snapshots', editarSequenciamentoCarradas, writeLimiter, postSequenciamentoCarradasSnapshot);
 router.get('/sequenciamento-carradas/snapshots/:id', verSequenciamentoCarradas, getSequenciamentoCarradasSnapshotById);
 router.patch('/sequenciamento-carradas/snapshots/:id', editarSequenciamentoCarradas, autosaveLimiter, patchSequenciamentoCarradasSnapshot);

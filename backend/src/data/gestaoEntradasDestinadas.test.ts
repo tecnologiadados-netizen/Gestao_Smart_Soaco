@@ -252,6 +252,31 @@ describe('situação da nota destinada', () => {
       etapaNotaDestinada({
         idDocumento: 10,
         efetivado: false,
+        conferencia: 'conferida',
+        fisica: 'sem_registro',
+        manifestacao: null,
+        temPedido: true,
+        chamados: [chamado({ numero: 8877, etapa: 'Reconhecimento de PC', responsavel: 'Compras' })],
+      })
+    ).toBe('aguardando_material');
+    expect(
+      etapaNotaDestinada({
+        idDocumento: 10,
+        efetivado: false,
+        conferencia: 'conferida',
+        fisica: 'sem_registro',
+        manifestacao: null,
+        temPedido: true,
+        chamados: [
+          chamado({ numero: 8877, etapa: 'Reconhecimento de PC' }),
+          chamado({ numero: 9000, etapa: 'Análise de divergência' }),
+        ],
+      })
+    ).toBe('double_check_otimiza');
+    expect(
+      etapaNotaDestinada({
+        idDocumento: 10,
+        efetivado: false,
         conferencia: 'pendente',
         fisica: 'aguardando_movimentacao',
         manifestacao: null,

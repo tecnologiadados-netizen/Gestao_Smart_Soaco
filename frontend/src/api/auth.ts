@@ -127,6 +127,8 @@ export interface MeResponse {
   telaInicialPath?: string | null;
   /** Privilégios de master (login legado ou grupo Master). */
   isMaster?: boolean;
+  /** Está na lista que recebe o e-mail de contato com a qualidade. */
+  recebeEmailQualidade?: boolean;
   /** Minutos sem interação antes do logout automático (grupo do usuário). */
   logoutInatividadeMinutos?: number | null;
 }

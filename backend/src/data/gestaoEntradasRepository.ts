@@ -43,7 +43,6 @@ import {
   type MundoCompradorGestao,
   type RankingCompradorGestao,
 } from './gestaoEntradasComprador.js';
-
 const TIPOS_IN = DOUBLE_CHECKIN_TIPOS_MOV.join(', ');
 
 const SQL_DOCS = `

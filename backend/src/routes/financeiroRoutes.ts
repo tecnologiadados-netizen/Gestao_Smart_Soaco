@@ -15,7 +15,15 @@ import {
   PERMISSOES_ACESSO_FINANCEIRO_DIARIO,
   PERMISSOES_APROVAR_FINANCEIRO_DIARIO,
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
+  PERMISSOES_ACESSO_FINANCEIRO_NCG,
 } from '../utils/financeiroPermissoes.js';
+import {
+  getNcg,
+  getNcgParams,
+  getNcgPlanosContas,
+  getNcgDetalhe,
+  putNcgParams,
+} from '../controllers/ncgController.js';
 import { getRentabilidadePedidos } from '../controllers/rentabilidadePedidosController.js';
 import { getCarteiraFinanceira } from '../controllers/carteiraFinanceiraController.js';
 import {
@@ -67,6 +75,8 @@ import {
   getDreReceitaVendasDetalhe,
   getDreReceitaVendasProdutos,
   getDreCpvSoAco,
+  getDreCpvSoAcoDetalhe,
+  getDreCpvSoAcoFicha,
   getDreCpvMoveisDireto,
   getDreDevolucoes,
   getDreDevolucoesDetalhe,
@@ -168,6 +178,7 @@ const editarCrmPendenciasDestinatarios = requirePermission(
 );
 const verFinanceiroCarteira = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_CARTEIRA);
 const verFinanceiroDiario = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_DIARIO);
+const verFinanceiroNcg = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_NCG);
 const aprovarFinanceiroDiario = requirePermission(...PERMISSOES_APROVAR_FINANCEIRO_DIARIO);
 const verRentabilidadePedidos = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS);
 /** Classificação compartilhada: a mesma prioridade vale na DFC e no Diário. */
@@ -222,6 +233,8 @@ router.get('/dre/receita-indireta-produtos', verFinanceiroDre, getDreReceitaIndi
 router.get('/dre/receita-moveis-direto/detalhe', verFinanceiroDre, getDreReceitaMoveisDiretoDetalhe);
 router.get('/dre/receita-moveis-direto', verFinanceiroDre, getDreReceitaMoveisDireto);
 router.get('/dre/receita-refrigeracao-shop9', verFinanceiroDre, getDreReceitaRefrigeracaoShop9);
+router.get('/dre/cpv-so-aco/detalhe', verFinanceiroDre, getDreCpvSoAcoDetalhe);
+router.get('/dre/cpv-so-aco/ficha', verFinanceiroDre, getDreCpvSoAcoFicha);
 router.get('/dre/cpv-so-aco', verFinanceiroDre, getDreCpvSoAco);
 router.get('/dre/cpv-moveis-direto', verFinanceiroDre, getDreCpvMoveisDireto);
 router.get('/dre/devolucoes/detalhe', verFinanceiroDre, getDreDevolucoesDetalhe);
@@ -237,6 +250,11 @@ router.put('/dre/relacao-pc', verFinanceiroDre, putDreRelacaoPc);
 router.delete('/dre/relacao-pc', verFinanceiroDre, deleteDreRelacaoPcOverrides);
 router.get('/dre/rateio-config', verFinanceiroDre, getDreRateioConfig);
 router.put('/dre/rateio-config', verFinanceiroDre, putDreRateioConfig);
+router.get('/ncg', verFinanceiroNcg, getNcg);
+router.get('/ncg/params', verFinanceiroNcg, getNcgParams);
+router.put('/ncg/params', verFinanceiroNcg, putNcgParams);
+router.get('/ncg/planos-contas', verFinanceiroNcg, getNcgPlanosContas);
+router.get('/ncg/detalhe', verFinanceiroNcg, getNcgDetalhe);
 router.get('/dre/dashboard', verFinanceiroDashboard, getDreDashboard);
 router.get('/dre/export/detalhe', verFinanceiroDre, getDreExportDetalhe);
 

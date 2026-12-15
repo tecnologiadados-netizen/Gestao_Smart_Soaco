@@ -6,6 +6,7 @@
 
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
 import { palavraConsultavelNoOtimiza } from './otimizaLookupChamado.js';
+import type { ChamadoDivergenciaPeriodo } from './otimizaListRequests.js';
 import {
   ehTipoPreEntrada,
   materialPreEntradaDeTipo,
@@ -66,6 +67,18 @@ export type ChamadoDestinada = {
   etapa: string | null;
   /** Dias além do prazo da etapa atual no Otimiza. */
   atrasoDias: number | null;
+  /** Etapas percorridas e o texto da divergência desta nota, quando o contexto responde. */
+  trilha?: TrilhaChamadoOtimiza | null;
+};
+
+export type TrilhaChamadoOtimiza = {
+  tipo: string | null;
+  caminho: string[];
+  observacao: string | null;
+  tratativa: string | null;
+  resolvida: string | null;
+  campos: string[];
+  divergencia: boolean;
 };
 
 export type ConferenciaDoubleCheckDestinada = 'sem_documento' | 'pendente' | 'conferida' | 'nao_aplicada';
@@ -162,13 +175,48 @@ export function avisoConsultaOtimizaDestinadas(err: unknown): string {
   return AVISO_OTIMIZA_INDISPONIVEL;
 }
 
+/** Universo do Otimiza no período (list-requests), independente do vínculo com NF do Nomus. */
+export type ResumoOtimizaPeriodo = {
+  /** Solicitações ainda abertas desde o início do período, de qualquer tipo. */
+  abertos: number;
+  /** Dessas abertas, quantas seguem com atraso. */
+  atrasados: number;
+  /** Divergência PC × NF ainda em andamento. */
+  divergenciaAbertos: number;
+  reconhecimentoAbertos: number;
+  rankingAtrasados: Array<{ responsavel: string; qtde: number }>;
+  /** Números de divergência PC × NF ainda em andamento. */
+  numerosDivergenciaAbertos: number[];
+  /** Números de divergência PC × NF do período, em qualquer status. */
+  numerosDivergenciaPeriodo: number[];
+  /** Quantidade de chamados de divergência PC × NF no período, em qualquer status. */
+  divergenciaTotal: number;
+  /**
+   * False quando a lista completa do tipo não veio e o total ficou só com os abertos.
+   * Ausente em respostas antigas.
+   */
+  divergenciaListaCompleta?: boolean;
+  /** Um item por chamado de divergência PC × NF. A lista do card usa esta mesma relação. */
+  chamadosDivergencia: ChamadoDivergenciaPeriodo[];
+};
+
+export type { ChamadoDivergenciaPeriodo };
+
 export type GradeDestinadas = {
   dataInicio: string;
   dataFim: string;
   otimizaIndisponivel: boolean;
   /** Preenchido só quando a consulta ao vivo falha. */
   otimizaAviso: string | null;
+  /** Contagem oficial do Otimiza: abertos desde dataInicio (list-requests onlyOpen). */
+  otimizaPeriodo: ResumoOtimizaPeriodo | null;
+  /** Notas destinadas do Nomus no período de emissão. */
   linhas: LinhaDestinada[];
+  /**
+   * Divergências abertas no período no Otimiza sem NF destinada correspondente
+   * neste recorte — entram só na análise do Painel gestão.
+   */
+  linhasOrfasDivergencia: LinhaDestinada[];
 };
 
 export function erroPeriodoDestinadas(dataInicio: string, dataFim: string): string | null {
@@ -289,8 +337,10 @@ export function fisicaDeStatus(status: string | null | undefined): ConferenciaFi
     case 'EM_CONFERENCIA':
       return 'em_conferencia';
     case 'DIVERGENCIA':
+    case 'AGUARDANDO_QUALIDADE':
       return 'divergencia';
     case 'TRATAMENTO_COMPRAS':
+    case 'AGUARDANDO_COMPRAS':
       return 'tratamento_compras';
     case 'AGUARDANDO_DEVOLUCAO':
       return 'aguardando_devolucao';
@@ -320,11 +370,36 @@ export function chamadoEmAndamento(chamado: ChamadoDestinada): boolean {
   return chamado.status === 'in_progress' || chamado.status == null;
 }
 
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Reconhecimento é a etapa de achar a NF. Com o documento já ligado ao pedido,
+ * esse chamado deixa de segurar a nota em Pendente Double Check e Otimiza.
+ */
+export function reconhecimentoJaCumpridoDestinada(params: {
+  idDocumento: number | null;
+  temPedido: boolean;
+  chamado: ChamadoDestinada;
+}): boolean {
+  if (!params.temPedido || params.idDocumento == null || params.idDocumento <= 0) return false;
+  if (!chamadoEmAndamento(params.chamado)) return false;
+  return semAcento(params.chamado.etapa ?? '').toLocaleLowerCase('pt-BR').includes('reconhecimento');
+}
+
+function chamadoPendenteDeEntrada(
+  chamado: ChamadoDestinada,
+  ctx: { idDocumento: number | null; temPedido: boolean },
+): boolean {
+  return chamadoEmAndamento(chamado) && !reconhecimentoJaCumpridoDestinada({ ...ctx, chamado });
+}
+
 /**
  * Etapa da grade. Pré-entrada ainda sem a Mesa olha a conferência e o chamado em andamento.
- * Chamado aberto significa que o Double Check e o Otimiza seguem pendentes, mesmo com
- * conferência já gravada. Material a caminho só quando a conferência está vigente e
- * não há chamado em andamento. Sem chamado e sem conferência, falta só o Double Check.
+ * Chamado aberto de análise mantém Pendente Double Check e Otimiza, mesmo com a conferência
+ * já gravada. Reconhecimento já cumprido não conta. Com a conferência vigente e sem outro
+ * chamado, a nota aguarda o material. Sem chamado e sem conferência, falta só o Double Check.
  */
 export function etapaNotaDestinada(params: {
   idDocumento: number | null;
@@ -332,6 +407,7 @@ export function etapaNotaDestinada(params: {
   conferencia: ConferenciaDoubleCheckDestinada;
   fisica: ConferenciaFisicaDestinada;
   manifestacao: number | null;
+  temPedido?: boolean;
   chamados: ChamadoDestinada[];
 }): EtapaDestinada {
   if (params.efetivado) return 'efetivado';
@@ -340,7 +416,12 @@ export function etapaNotaDestinada(params: {
     if (params.fisica === 'aguardando_movimentacao' || params.fisica === 'finalizada') {
       return 'aguardando_mesa';
     }
-    const otimizaAberto = params.chamados.some(chamadoEmAndamento);
+    const otimizaAberto = params.chamados.some((chamado) =>
+      chamadoPendenteDeEntrada(chamado, {
+        idDocumento: params.idDocumento,
+        temPedido: params.temPedido === true,
+      }),
+    );
     if (
       otimizaAberto &&
       (params.conferencia === 'pendente' || params.conferencia === 'conferida')
@@ -445,6 +526,7 @@ export function montarLinhaDestinada(params: {
       conferencia,
       fisica: params.fisica,
       manifestacao: params.manifestacao,
+      temPedido: pedidos.length > 0,
       chamados,
     }),
     situacao: situacaoNotaDestinada({

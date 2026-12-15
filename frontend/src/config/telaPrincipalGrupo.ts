@@ -72,6 +72,14 @@ export const OPCOES_TELA_PRINCIPAL: { key: string; label: string; requiredAny: C
     requiredAny: [PERMISSOES.COMPRAS_DOUBLE_CHECKIN],
   },
   {
+    key: 'double_checkin_tarefas',
+    label: 'Tarefas da NF',
+    requiredAny: [
+      PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_VER,
+      PERMISSOES.COMPRAS_DOUBLE_CHECKIN_TAREFAS_CRIAR,
+    ],
+  },
+  {
     key: 'materiais_a_chegar',
     label: 'Materiais a chegar',
     requiredAny: [PERMISSOES.COMPRAS_MATERIAIS_CHEGAR_VER],

@@ -17,9 +17,22 @@ export function abrirPfx(pfx: Buffer, senha: string): CertificadoAberto {
   const asn1 = forge.asn1.fromDer(der);
   const p12 = forge.pkcs12.pkcs12FromAsn1(asn1, senha);
   const keyBag = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
-  const certBag = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag]?.[0];
-  if (!keyBag?.key || !certBag?.cert) {
+  const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] ?? [];
+  if (!keyBag?.key || certBags.length === 0) {
     throw new Error('Não foi possível ler a chave ou o certificado deste arquivo.');
+  }
+  const keyLocalId = keyBag.attributes?.localKeyId?.[0];
+  const certBag =
+    (keyLocalId
+      ? certBags.find((b) => b.attributes?.localKeyId?.[0] === keyLocalId && b.cert)
+      : undefined) ??
+    certBags.find((b) => {
+      const bc = b.cert?.getExtension('basicConstraints') as { cA?: boolean } | null | undefined;
+      return b.cert && !bc?.cA;
+    }) ??
+    certBags[0];
+  if (!certBag?.cert) {
+    throw new Error('Não foi possível identificar o certificado do emitente no arquivo.');
   }
   const cert = certBag.cert;
   const agora = new Date();
@@ -43,20 +56,25 @@ export function assinarInfNfe(xmlInf: string, id: string, certPem: string, keyPe
   const pki = forge.pki;
   const cert = pki.certificateFromPem(certPem);
   const key = pki.privateKeyFromPem(keyPem);
+  // C14N 1.0: <infNFe> herda xmlns="http://www.portalfiscal.inf.br/nfe" do elemento pai <NFe>.
+  const xmlInfC14n = xmlInf.replace(
+    /^<infNFe\s+/,
+    '<infNFe xmlns="http://www.portalfiscal.inf.br/nfe" ',
+  );
   const md = forge.md.sha1.create();
-  md.update(xmlInf, 'utf8');
+  md.update(xmlInfC14n, 'utf8');
   const digest = forge.util.encode64(md.digest().bytes());
 
   const signedInfo =
     `<SignedInfo xmlns="http://www.w3.org/2000/09/xmldsig#">` +
-    `<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>` +
-    `<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>` +
+    `<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"></CanonicalizationMethod>` +
+    `<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"></SignatureMethod>` +
     `<Reference URI="#${id}">` +
     `<Transforms>` +
-    `<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>` +
-    `<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>` +
+    `<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"></Transform>` +
+    `<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"></Transform>` +
     `</Transforms>` +
-    `<DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>` +
+    `<DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"></DigestMethod>` +
     `<DigestValue>${digest}</DigestValue>` +
     `</Reference>` +
     `</SignedInfo>`;

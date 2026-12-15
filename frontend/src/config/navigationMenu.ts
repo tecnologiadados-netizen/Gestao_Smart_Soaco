@@ -6,6 +6,7 @@ import {
 } from '../utils/recebimentoPermissoes';
 import {
   podeAcessarDoubleCheckIn,
+  podeAcessarTarefasDoubleCheck,
   podeVerMenuCompras,
 } from '../utils/doubleCheckInPermissoes';
 import {
@@ -192,6 +193,7 @@ export const FINANCEIRO_MENU: FinanceiroMenuEntry[] = [
       { to: '/financeiro/dashboard', label: 'Dashboard Financeiro' },
       { to: '/financeiro/dfc', label: 'DFC' },
       { to: '/financeiro/dre', label: 'DRE' },
+      { to: '/financeiro/ncg', label: 'NCG' },
     ],
   },
   {
@@ -305,6 +307,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/financeiro/dfc': 'DFC',
   '/financeiro/diario': 'Diário Financeiro',
   '/financeiro/dre': 'DRE',
+  '/financeiro/ncg': 'NCG',
   '/financeiro/dashboard': 'Dashboard Financeiro',
   '/financeiro/carteira-financeira': 'Carteira Financeira',
   '/financeiro/painel-financeiro-comercial': 'Financeiro-Comercial',
@@ -437,11 +440,17 @@ export function buildFinanceiroMenuForUser(hasPermission: HasPermission): Financ
   return filtered;
 }
 
-export function buildRecebimentoMenuForUser(hasPermission: HasPermission): NavMenuEntry[] {
+export function buildRecebimentoMenuForUser(
+  hasPermission: HasPermission,
+  opts?: { recebeEmailQualidade?: boolean }
+): NavMenuEntry[] {
   const filtered: NavMenuEntry[] = [];
   for (const entry of RECEBIMENTO_MENU) {
     if (entry.kind !== 'link') continue;
-    if (entry.to === '/recebimento/mesa' && podeAcessarGestaoMesa(hasPermission)) {
+    if (
+      entry.to === '/recebimento/mesa' &&
+      (podeAcessarGestaoMesa(hasPermission) || opts?.recebeEmailQualidade)
+    ) {
       filtered.push(entry);
     }
     if (entry.to === '/recebimento/digitacao' && podeAbrirTelaDigitacaoConferencia(hasPermission)) {
@@ -461,6 +470,9 @@ export function buildComprasMenuForUser(hasPermission: HasPermission): NavMenuEn
     if (entry.kind === 'link') {
       if (entry.to === '/compras/double-checkin') {
         if (podeAcessarDoubleCheckIn(hasPermission)) filtered.push(entry);
+        else if (podeAcessarTarefasDoubleCheck(hasPermission)) {
+          filtered.push({ ...entry, label: 'Tarefas da NF' });
+        }
         continue;
       }
       if (entry.to === '/compras/materiais-a-chegar') {

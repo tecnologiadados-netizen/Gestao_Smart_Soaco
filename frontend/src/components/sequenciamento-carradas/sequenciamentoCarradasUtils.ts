@@ -473,6 +473,39 @@ function pedidoMatch(a: string, b: string): boolean {
   return a.trim().toUpperCase() === b.trim().toUpperCase();
 }
 
+export type PedidoVendaSnapshot = {
+  nome: string;
+  cliente: string;
+  emissao: string;
+};
+
+/** Pedidos de venda distintos presentes nas linhas do sequenciamento aberto. */
+export function listarPedidosVendaDoSnapshot(
+  linhas: Record<string, unknown>[]
+): PedidoVendaSnapshot[] {
+  const map = new Map<string, PedidoVendaSnapshot>();
+  for (const row of linhas) {
+    const nome = getField(row, ['PD', 'pd']);
+    if (!nome || nome === '—') continue;
+    const cliente = getField(row, ['Cliente', 'cliente']);
+    const emissao = getField(row, [
+      'Emissao',
+      'emissao',
+      'Emissão',
+      'Data Emissao',
+      'Data Emissão',
+    ]);
+    const atual = map.get(nome);
+    if (!atual) {
+      map.set(nome, { nome, cliente, emissao });
+      continue;
+    }
+    if (!atual.cliente && cliente) atual.cliente = cliente;
+    if (!atual.emissao && emissao) atual.emissao = emissao;
+  }
+  return [...map.values()].sort((a, b) => comparePedidoAsc(a.nome, b.nome));
+}
+
 /** Todas as linhas do snapshot com o mesmo PD. */
 export function listarLinhasSnapshotPorPd(
   linhas: Record<string, unknown>[],

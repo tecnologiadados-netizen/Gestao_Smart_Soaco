@@ -196,6 +196,39 @@ describe('detectarExcessoQtdeRomaneadaCanon', () => {
     expect(conflitos[0]?.pendente).toBe(100);
   });
 
+  it('não bloqueia item sem quantidade romaneada mesmo com Pendente negativo', () => {
+    const linhas = [
+      linhaCarrada('0000000-42884-8807', COD, '5-Requisicao', '2026-11-27', {
+        PD: 'PD 42884',
+        Cod: 'PA 8807',
+        'Qtde Romaneada': 0,
+        Pendente: -1,
+      }),
+      linhaCarrada('0000000-42884-101265', COD, '5-Requisicao', '2026-11-27', {
+        PD: 'PD 42884',
+        Cod: 'PA 10126.5',
+        'Qtde Romaneada': 0,
+        Pendente: -20,
+      }),
+    ];
+    expect(detectarExcessoQtdeRomaneadaCanon(linhas)).toHaveLength(0);
+  });
+
+  it('bloqueia quantidade romaneada positiva contra Pendente negativo', () => {
+    const linhas = [
+      linhaCarrada('188240-42884-8807', COD, CARRADA, '2026-11-27', {
+        PD: 'PD 42884',
+        Cod: 'PA 8807',
+        'Qtde Romaneada': 4,
+        Pendente: -1,
+      }),
+    ];
+    const conflitos = detectarExcessoQtdeRomaneadaCanon(linhas);
+    expect(conflitos).toHaveLength(1);
+    expect(conflitos[0]?.somaRomaneada).toBe(4);
+    expect(conflitos[0]?.pendente).toBe(-1);
+  });
+
   it('não reporta conflito quando as datas efetivas diferem mas a quantidade está ok', () => {
     const idA = '188240-48121-26250';
     const idB = '186495-48121-26250';

@@ -45,6 +45,7 @@ export type BuildTelasBuscaRapidaCtx = {
   hasPermission: HasPermission;
   isMaster: boolean;
   grupo?: string | null;
+  recebeEmailQualidade?: boolean;
 };
 
 function flattenNavMenu(
@@ -151,8 +152,10 @@ export function buildTelasBuscaRapidaForUser(ctx: BuildTelasBuscaRapidaCtx): Tel
     telas.push(...flattenNavMenu(comprasMenu, hasPermission, 'Compras'));
   }
 
-  const recebimentoMenu = buildRecebimentoMenuForUser(hasPermission);
-  if (podeVerMenuRecebimento(hasPermission) && recebimentoMenu.length > 0) {
+  const recebimentoMenu = buildRecebimentoMenuForUser(hasPermission, {
+    recebeEmailQualidade: ctx.recebeEmailQualidade,
+  });
+  if ((podeVerMenuRecebimento(hasPermission) || ctx.recebeEmailQualidade) && recebimentoMenu.length > 0) {
     telas.push(...flattenNavMenu(recebimentoMenu, hasPermission, 'Recebimento'));
   }
 

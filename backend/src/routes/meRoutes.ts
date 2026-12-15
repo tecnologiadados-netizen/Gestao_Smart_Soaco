@@ -7,6 +7,7 @@ import { changePasswordSchema } from '../validators/auth.js';
 import { validateCsrf } from '../middleware/csrf.js';
 import { resolveTelaInicialPathParaUsuario } from '../config/telaPrincipalGrupo.js';
 import { isGrupoMasterNome, isSuperLogin, usuarioTemAcessoMaster } from '../config/grupoMaster.js';
+import { usuarioNaListaEmailQualidade } from '../services/recebimentoQualidadeEmail.js';
 
 const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
 
@@ -82,6 +83,12 @@ router.get('/', async (req: Request, res: Response) => {
     } catch {
       isMaster = acessoMaster;
     }
+    let recebeEmailQualidade = false;
+    try {
+      if (usuario?.id) recebeEmailQualidade = await usuarioNaListaEmailQualidade(usuario.id);
+    } catch {
+      recebeEmailQualidade = false;
+    }
 
     const logoutInatividadeMinutos = usuario?.grupo?.logoutInatividadeMinutos ?? null;
 
@@ -94,6 +101,7 @@ router.get('/', async (req: Request, res: Response) => {
       permissoes,
       telaInicialPath,
       isMaster,
+      recebeEmailQualidade,
       logoutInatividadeMinutos,
     });
   } catch (err) {
