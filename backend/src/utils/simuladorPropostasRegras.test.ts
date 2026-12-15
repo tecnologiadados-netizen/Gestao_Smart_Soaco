@@ -61,18 +61,18 @@ describe('Simulador de Propostas — grade igual ao modal', () => {
 describe('Simulador de Propostas — SQL do empenho', () => {
   const demandas = [{ idProduto: 99, qtde: 4.5 }];
 
-  it('soma a proposta ao pedido no piso global', () => {
+  it('soma a proposta ao pedido com piso por PA', () => {
     const { sql, params } = buildEmpenhoLiquidoSimuladorComponentes(true, [10, 11], {
       substituirPedidos: false,
       demandas,
     });
     expect(sql).toContain('(Coalesce(pab.saldo, 0) + Coalesce(sim_pab.qtde, 0))');
     expect(sql).toContain('Select 99 As idProduto, 4.5 As qtde');
-    expect(sql).not.toContain('Sum(Greatest(0,');
+    expect(sql).toContain('Sum(Greatest(0,');
     expect(params).toEqual([10, 11, 10, 11, 10, 11]);
   });
 
-  it('no escopo da proposta troca o pedido pelo piso por PA', () => {
+  it('no escopo da proposta troca o pedido e mantém piso por PA', () => {
     const { sql } = buildEmpenhoLiquidoSimuladorComponentes(false, [10], {
       substituirPedidos: true,
       demandas,

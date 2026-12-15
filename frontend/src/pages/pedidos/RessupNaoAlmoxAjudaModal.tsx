@@ -50,7 +50,7 @@ const SECOES: SecaoAjuda[] = [
     id: 'empenho',
     titulo: 'Empenho e PC Pend',
     oQueE:
-      'Cascata lazy com cache; empenho líquido = max(0, bruto − estoque em PA), mesma regra Almox/Consulta.',
+      'Cascata lazy com cache. No Almox/Consulta o líquido é por PA (estoque de um acabado só cobre a própria demanda). Aqui o abatimento usa a explosão de estoque no setor PA (escalar), depois soma a venda direta.',
     comoLe:
       'Novo Filtrar limpa o cache. Integridade inegociável: valor da grade = soma do detalhe.',
   },
