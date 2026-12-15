@@ -10,12 +10,12 @@ import {
 } from './ressupNaoAlmoxCatalogRepository.js';
 import {
   SQL_DOC_PRE_ENTRADA,
-  SQL_IPC_ATENDIDO,
+  SQL_IPC_ELEGIVEL_PRE_ENTRADA,
 } from './acompanhamentoSolicitacaoRepository.js';
 
 /**
- * Qtde em pré-entrada (doc tipo 46 + item de pedido atendido).
- * Mesma regra de SQL_GRADE_PRE_ENTRADA (integridade grade = modal).
+ * Qtde em pré-entrada (doc tipo 46/189 + item Liberado/Parcial com saldo).
+ * Atendido totalmente não entra. Mesma regra de SQL_GRADE_PRE_ENTRADA (grade = modal).
  */
 export const SQL_PRE_ENTRADA_QTDE_POR_PRODUTO = `
 Select
@@ -31,13 +31,12 @@ From (
   Inner Join itemdocumentoestoque_itempedidocompra ideipc On ideipc.idItemDocumentoEstoque = ide.id
   Inner Join itempedidocompra ipc On ipc.id = ideipc.idItemPedidoCompra
   Where ${SQL_DOC_PRE_ENTRADA}
-    And ${SQL_IPC_ATENDIDO}
+    And ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
     And Round(ide.qtde, 2) > 0
   Group By ide.id, ide.idProduto, ide.qtde
 ) pre
 Group By pre.idProduto
 `.trim();
-
 /**
  * SQL para registro da coleta de preços no Nomus.
  * Parâmetro: lista de idProduto. O caller acrescenta AND p.id IN (?, ?, ...) e passa os ids.
@@ -825,6 +824,30 @@ function applyFundiveisRemapToEmpBlock(block: string, pares: FundivelParNomus[])
 }
 
 /**
+ * Troca o piso global `Greatest(0, Σ(nec×open) − Σ(nec×estoquePA))` pelo piso por PA
+ * `Σ Greatest(0, nec×open − nec×estoquePA)`. Sem isso, estoque de um PA/PI sem demanda
+ * (ou com folga) abate indevidamente a necessidade de outro produto acabado — a grade
+ * de Ressup/Consulta zerava o empenho enquanto a planilha de pendente componente
+ * ainda mostrava centenas de unidades.
+ */
+const RE_EMPENHO_PISO_GLOBAL =
+  /\(Greatest\(0,\r?\n\s*Sum\(Coalesce\(pq\.qtdeNecessaria, 0\) \* Coalesce\(pab\.saldo, 0\)\) -\r?\n\s*Sum\(Coalesce\(pq\.qtdeNecessaria, 0\) \* Coalesce\(ec\.saldoestoque, 0\)\)\r?\n\s*\) \+ Coalesce\(pac\.saldo, 0\)\)/;
+
+const SQL_EMPENHO_PISO_POR_PA = `(Sum(Greatest(0,
+      (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(pab.saldo, 0)) -
+      (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(ec.saldoestoque, 0))
+    )) + Coalesce(pac.saldo, 0))`;
+
+function aplicarPisoPorPaNoBlocoEmp(block: string): string {
+  return replaceEmpenhoOuFalhar(
+    block,
+    RE_EMPENHO_PISO_GLOBAL,
+    SQL_EMPENHO_PISO_POR_PA,
+    'piso por produto acabado no abatimento de estoque em PA'
+  );
+}
+
+/**
  * Bloco LEFT JOIN de empenho (BOM + venda direta) extraído da SQL base.
  * @param considerarRequisicoes quando true, inclui pedidos com attr. Requisitado (313) = Sim
  * @param paresFundiveis pares pintado→sem; pintado não agrega, demanda vai ao sem pintura
@@ -845,6 +868,8 @@ export function buildEmpJoinSql(
   if (reqFilter) {
     block = block.replace(/Where ip\.status In \(2, 3\)/gi, `Where ip.status In (2, 3)${reqFilter}`);
   }
+  // Piso por PA antes do remap de fundíveis (que reescreve Coalesce(pq.qtdeNecessaria)).
+  block = aplicarPisoPorPaNoBlocoEmp(block);
   return applyFundiveisRemapToEmpBlock(block, paresFundiveis);
 }
 
@@ -859,10 +884,12 @@ export function buildEmpJoinSqlNaoAlmox(
     paresFundiveis.length > 0
       ? 'Coalesce(pq.qtdeNecessaria, 0) * Coalesce(fund_emp.fator_sem, 1)'
       : 'Coalesce(pq.qtdeNecessaria, 0)';
-  // Abatimento global: bruto BOM − explosão (substitui Sum(nec×estoque) do join Almox).
-  block = block.replace(
-    /\(Greatest\(0,\s*Sum\([\s\S]*?ec\.saldoestoque, 0\)\)\s*\) \+ Coalesce\(pac\.saldo, 0\)\)/i,
-    `(Greatest(0, Sum(${qtdeNec} * Coalesce(pab.saldo, 0)) - Coalesce((${saldoPaExplosaoScalarSql}), 0)) + Max(Coalesce(pac.saldo, 0)))`
+  // Abatimento por explosão (escalar único): bruto BOM − estoque equivalente no setor PA.
+  block = replaceEmpenhoOuFalhar(
+    block,
+    /\(Sum\(Greatest\(0,\s*\([\s\S]*?ec\.saldoestoque, 0\)\)\s*\)\) \+ Coalesce\(pac\.saldo, 0\)\)/i,
+    `(Greatest(0, Sum(${qtdeNec} * Coalesce(pab.saldo, 0)) - Coalesce((${saldoPaExplosaoScalarSql}), 0)) + Max(Coalesce(pac.saldo, 0)))`,
+    'abatimento por explosão PA (Ressup Não Almox)'
   );
   return block;
 }
@@ -896,7 +923,7 @@ export function buildEmpenhoRessupDetalheSql(
     paresFundiveis.length > 0
       ? 'Coalesce(pq.qtdeNecessaria, 0) * Coalesce(fund_emp.fator_sem, 1)'
       : 'Coalesce(pq.qtdeNecessaria, 0)';
-  // Contribuição líquida informativa por PA (não é o total da grade — o líquido é global bruto−PA).
+  // Contribuição líquida por PA — mesma regra da grade (piso por produto acabado).
   const netExpr =
     `(Case When ((${qtdeNecExpr} * Coalesce(pab.saldo, 0)) - ` +
     `(${qtdeNecExpr} * Coalesce(ec.saldoestoque, 0))) <= 0 Then 0 ` +
@@ -1095,27 +1122,13 @@ Where p.id In (${TOKEN_EMPENHO_IDS})`;
 
 /**
  * Bloco emp/empd da Consulta de Estoque com os filtros aplicados via marcadores.
- *
- * Nos dois escopos restritos (um PD ou os itens filtrados) o abatimento de estoque em PA
- * passa a ter piso POR produto acabado — `Sum(Greatest(0, nec×open − nec×estoquePA))` —
- * em vez do piso global. Sem isso, o estoque de um PA fora do escopo abateria a demanda
- * de outro PA, e a grade não fecharia com a soma do modal analítico.
+ * O piso por PA já vem de `buildEmpJoinSql`; aqui só restringe componentes / PAs do escopo.
  */
 function buildBlocoEmpenhoConsultaEstoque(
   considerarRequisicoes: boolean,
   escopo: { filtroPedido?: string; porProdutoPai?: boolean }
 ): string {
   let block = buildEmpJoinSqlConsultaEstoque(considerarRequisicoes);
-
-  block = replaceEmpenhoOuFalhar(
-    block,
-    /\(Greatest\(0,\r?\n\s*Sum\(Coalesce\(pq\.qtdeNecessaria, 0\) \* Coalesce\(pab\.saldo, 0\)\) -\r?\n\s*Sum\(Coalesce\(pq\.qtdeNecessaria, 0\) \* Coalesce\(ec\.saldoestoque, 0\)\)\r?\n\s*\) \+ Coalesce\(pac\.saldo, 0\)\)/,
-    `(Sum(Greatest(0,
-      (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(pab.saldo, 0)) -
-      (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(ec.saldoestoque, 0))
-    )) + Coalesce(pac.saldo, 0))`,
-    'piso por produto acabado no abatimento de estoque em PA'
-  );
 
   const filtroPai = escopo.porProdutoPai
     ? `\n    And pq.idprodutopai In (${TOKEN_EMPENHO_PAIS})`
@@ -1297,7 +1310,8 @@ function blocoEmpenhoGlobalFiltrado(considerarRequisicoes: boolean): string {
 
 /**
  * Empenho líquido dos componentes no Simulador de Propostas.
- * `substituirPedidos`: só a proposta, com piso por PA. Caso contrário, pedidos do sistema + proposta (piso global).
+ * `substituirPedidos`: só a proposta (sem pedidos do sistema). Em ambos os casos o abatimento
+ * de estoque em PA usa piso por produto acabado (mesma regra da Consulta / Ressup).
  */
 export function buildEmpenhoLiquidoSimuladorComponentes(
   considerarRequisicoes: boolean,

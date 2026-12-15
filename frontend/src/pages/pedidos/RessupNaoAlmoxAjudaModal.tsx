@@ -50,7 +50,7 @@ const SECOES: SecaoAjuda[] = [
     id: 'empenho',
     titulo: 'Empenho e PC Pend',
     oQueE:
-      'Cascata lazy com cache; empenho líquido = max(0, bruto − estoque em PA), mesma regra Almox/Consulta.',
+      'Cascata lazy com cache. No Almox/Consulta o líquido é por PA (estoque de um acabado só cobre a própria demanda). Aqui o abatimento usa a explosão de estoque no setor PA (escalar), depois soma a venda direta.',
     comoLe:
       'Novo Filtrar limpa o cache. Integridade inegociável: valor da grade = soma do detalhe.',
   },
@@ -58,7 +58,7 @@ const SECOES: SecaoAjuda[] = [
     id: 'pre-entrada',
     titulo: 'Pré-entrada no saldo projetado',
     oQueE:
-      'A quantidade em documento IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou tipo 189 MT.D), ligada a item de pedido já atendido, continua compondo o saldo projetado e a cobertura como material a caminho. Ela não é exibida em uma coluna própria na grade.',
+      'A quantidade em documento IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou tipo 189 MT.D), ligada a item Liberado ou Atendido parcialmente, continua compondo o saldo projetado e a cobertura como material a caminho (e deixa de contar no PC Pend). Item Atendido totalmente não entra nessa parcela. Ela não é exibida em uma coluna própria na grade.',
     comoLe:
       'Quando o documento deixa as movimentações de pré-entrada (46 MT.ND e 189 MT.D), ou já existe uma entrada efetivada com o mesmo número fiscal, a quantidade deixa de compor essa parcela do saldo projetado. Consulte Materiais a chegar para analisar os documentos de pré-entrada.',
   },

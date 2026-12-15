@@ -21,6 +21,7 @@ import {
   TIPOS_PRODUTO_CONSULTA_SQL,
   SQL_COND_SETOR2_NAO_EXCLUIDO_POR_COLETA,
 } from './sql/sqlComprasEstoqueFragments.js';
+import { SQL_EXISTS_PRE_ENTRADA_DO_IPC } from './acompanhamentoSolicitacaoRepository.js';
 
 export type EstoqueExibicaoPendencias = 'saldo' | 'verificar_pcp' | 'nao_controlado';
 
@@ -283,6 +284,7 @@ Left Join (
   From itempedidocompra ipc
   Where ipc.status In (2, 3, 4)
     And (ipc.qtde - IfNull(ipc.qtdeAtendida, 0)) > 0
+    And Not (${SQL_EXISTS_PRE_ENTRADA_DO_IPC})
   Group By ipc.idProduto
 ) pc_agg On pc_agg.idProduto = pf.id
 Left Join (
@@ -385,6 +387,7 @@ Left Join (
   ) scn On scn.idProduto = ipc.idProduto
   Where ipc.status In (2, 3, 4)
     And (ipc.qtde - IfNull(ipc.qtdeAtendida, 0)) > 0
+    And Not (${SQL_EXISTS_PRE_ENTRADA_DO_IPC})
   Group By ipc.idProduto
 ) pc_flags On pc_flags.idProduto = pf.id
 Where Coalesce(sc_liq.solicitacao, 0) > 0

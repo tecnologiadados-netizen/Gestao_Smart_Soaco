@@ -32,7 +32,7 @@ export const IPC_STATUS_ABERTO_SQL = '2, 4';
 
 /**
  * No item de pedido de compra, status 1 é Atendido totalmente.
- * Aguardando liberação (4), corte (5) e cancelado (6) não entram como pré-entrada.
+ * Corte (5) e cancelado (6) não entram como pré-entrada.
  */
 export const IPC_STATUS_EXCLUIDO_ENCERRADO_SQL = '5, 6';
 
@@ -63,13 +63,6 @@ EXISTS (
 )
 `.trim();
 
-/** Pedido em aberto com saldo, tenha a solicitação o status que tiver. */
-export const SQL_IPC_COMPRADO = `
-ipc.status IN (${IPC_STATUS_ABERTO_SQL})
-AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
-AND ${SQL_EXISTS_SC_DA_EMPRESA}
-`.trim();
-
 /** Pedido atendido totalmente (saldo zerado) e ainda não cancelado/cortado.
  * Não exige solicitação: no mesmo pedido, há item que chega só pela pré-entrada. */
 export const SQL_IPC_ATENDIDO = `
@@ -85,6 +78,40 @@ AND ide.discriminador = 'ItemDocumentoEntrada'
 AND ${SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO}
 `.trim();
 
+/** Item do pedido `ipc` com documento de pré-entrada (tipo 46/189) ainda válido. */
+export const SQL_EXISTS_PRE_ENTRADA_DO_IPC = `
+EXISTS (
+  SELECT 1
+  FROM itemdocumentoestoque_itempedidocompra ideipc
+  INNER JOIN itemdocumentoestoque ide ON ide.id = ideipc.idItemDocumentoEstoque
+  INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
+  WHERE ideipc.idItemPedidoCompra = ipc.id
+    AND ${SQL_DOC_PRE_ENTRADA}
+    AND ROUND(ide.qtde, 2) > 0
+)
+`.trim();
+
+/**
+ * Item elegível para Pré Entrada: só Liberado (2) ou Atendido parcialmente (4), com saldo.
+ * Atendido totalmente (1) NÃO entra — mesmo com documento de pré-entrada vinculado.
+ * Sempre combinado com vínculo ao documento de pré-entrada (JOIN/EXISTS).
+ */
+export const SQL_IPC_ELEGIVEL_PRE_ENTRADA = `
+ipc.status IN (${IPC_STATUS_ABERTO_SQL})
+AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
+`.trim();
+
+/**
+ * Pedido em aberto com saldo, sem pré-entrada vinculada.
+ * Com pré-entrada, a quantidade sai de Comprado/PC e vai para Pré Entrada
+ * (mesmo que o Nomus ainda mantenha o item Liberado/Parcial).
+ */
+export const SQL_IPC_COMPRADO = `
+ipc.status IN (${IPC_STATUS_ABERTO_SQL})
+AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
+AND ${SQL_EXISTS_SC_DA_EMPRESA}
+AND NOT (${SQL_EXISTS_PRE_ENTRADA_DO_IPC})
+`.trim();
 /**
  * Solicitação Liberada sem pedido, com a cotação aberta vinculada (se houver).
  * Cotação encerrada não entra: o status fica no JOIN para a SC continuar na lista.
@@ -163,7 +190,7 @@ FROM (
   INNER JOIN itemdocumentoestoque_itempedidocompra ideipc ON ideipc.idItemDocumentoEstoque = ide.id
   INNER JOIN itempedidocompra ipc ON ipc.id = ideipc.idItemPedidoCompra
   WHERE ${SQL_DOC_PRE_ENTRADA}
-    AND ${SQL_IPC_ATENDIDO}
+    AND ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
     AND ROUND(ide.qtde, 2) > 0
   GROUP BY ide.id, ide.idProduto, ide.qtde, CAST(de.dataEmissao AS DATE)
 ) pre
@@ -188,11 +215,10 @@ INNER JOIN itempedidocompra ipc ON ipc.id = ideipc.idItemPedidoCompra
 INNER JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
 ${SQL_JOIN_SC_VINCULO}
 WHERE ${SQL_DOC_PRE_ENTRADA}
-  AND ${SQL_IPC_ATENDIDO}
+  AND ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
   AND ROUND(ide.qtde, 2) > 0
 GROUP BY ide.idProduto
 `.trim();
-
 const SQL_DETALHE_COMPRADO = `
 SELECT
   ipc.id AS idItem,
@@ -239,12 +265,11 @@ LEFT JOIN pessoa forn ON forn.id = de.idParceiro
 LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
 WHERE ide.idProduto = ?
   AND ${SQL_DOC_PRE_ENTRADA}
-  AND ${SQL_IPC_ATENDIDO}
+  AND ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
   AND ROUND(ide.qtde, 2) > 0
 GROUP BY ide.id, de.numeroDocumentoFiscal, ide.qtde
 ORDER BY MAX(de.id) DESC, ide.id
 `.trim();
-
 /** Solicitações da empresa ligadas ao item do pedido `ipc`, para o modal do documento. */
 const SQL_SUB_SC_DO_IPC = `
 (
@@ -257,27 +282,14 @@ const SQL_SUB_SC_DO_IPC = `
 )
 `.trim();
 
-/** Item do pedido `ipc` com documento de pré-entrada (tipo 46) vinculado. */
-const SQL_EXISTS_PRE_ENTRADA_DO_IPC = `
-EXISTS (
-  SELECT 1
-  FROM itemdocumentoestoque_itempedidocompra ideipc
-  INNER JOIN itemdocumentoestoque ide ON ide.id = ideipc.idItemDocumentoEstoque
-  INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
-  WHERE ideipc.idItemPedidoCompra = ipc.id
-    AND ${SQL_DOC_PRE_ENTRADA}
-    AND ROUND(ide.qtde, 2) > 0
-)
-`.trim();
-
 /**
  * Status do item do pedido no caminho. Comprado e Pré-entrada usam os mesmos
  * recortes da grade; o resto explica por que o item não está na grade.
  */
 export const SQL_STATUS_ITEM_PEDIDO = `
 CASE
+  WHEN ${SQL_EXISTS_PRE_ENTRADA_DO_IPC} AND ${SQL_IPC_ELEGIVEL_PRE_ENTRADA} THEN 'pre_entrada'
   WHEN ${SQL_IPC_COMPRADO} THEN 'comprado'
-  WHEN ${SQL_IPC_ATENDIDO} AND ${SQL_EXISTS_PRE_ENTRADA_DO_IPC} THEN 'pre_entrada'
   WHEN ipc.status IN (${IPC_STATUS_EXCLUIDO_ENCERRADO_SQL}) THEN 'cancelado'
   WHEN ipc.status IN (${IPC_STATUS_ABERTO_SQL})
    AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0 THEN 'aberto_fora_grade'
@@ -285,7 +297,6 @@ CASE
   ELSE 'recebido'
 END
 `.trim();
-
 /** Itens de pedido Liberado (2) ou Atendido parcialmente (4), com saldo. */
 export const IPC_STATUS_DATA_ENTREGA_SQL = '2, 4';
 
@@ -543,7 +554,7 @@ WHERE de.id = ?
 
 /**
  * Item do documento: entra na grade como Pré-entrada só com o mesmo recorte de
- * SQL_GRADE_PRE_ENTRADA (documento tipo 46 + item de pedido atendido).
+ * SQL_GRADE_PRE_ENTRADA (documento tipo 46/189 + item elegível).
  */
 const SQL_DOC_PRE_ITENS = `
 SELECT
@@ -559,7 +570,7 @@ SELECT
       FROM itemdocumentoestoque_itempedidocompra ideipc
       INNER JOIN itempedidocompra ipc ON ipc.id = ideipc.idItemPedidoCompra
       WHERE ideipc.idItemDocumentoEstoque = ide.id
-        AND ${SQL_IPC_ATENDIDO}
+        AND ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
     ) THEN 'pre_entrada'
     WHEN de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL}) THEN 'pre_entrada_fora_grade'
     ELSE 'recebido'

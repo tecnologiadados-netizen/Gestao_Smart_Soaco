@@ -196,7 +196,11 @@ Left Join (
   ) cot_agg On cot_agg.idProduto = p2.id
 ) sc_liq On sc_liq.idProduto = p.id`;
 
-/** PC pendente agregado (status 2, 3, 4). */
+/**
+ * PC pendente agregado (status 2, 3, 4), excluindo item com pré-entrada vinculada.
+ * A qtde com pré-entrada (tipos 46/189, sem entrada efetivada) vai para a coluna
+ * Pré Entrada — espelha SQL_EXISTS_PRE_ENTRADA_DO_IPC (sem import circular).
+ */
 export const SQL_JOIN_PC_PEND_AGREGADA = `
 Left Join (
   Select
@@ -205,9 +209,30 @@ Left Join (
   From itempedidocompra ipc
   Where ipc.status In (2, 3, 4)
     And (ipc.qtde - IfNull(ipc.qtdeAtendida, 0)) > 0
+    And Not Exists (
+      Select 1
+      From itemdocumentoestoque_itempedidocompra ideipc_pe
+      Inner Join itemdocumentoestoque ide_pe On ide_pe.id = ideipc_pe.idItemDocumentoEstoque
+      Inner Join documentoestoque de On de.id = ide_pe.idDocumentoEstoque
+      Where ideipc_pe.idItemPedidoCompra = ipc.id
+        And de.idTipoMovimentacao In (46, 189)
+        And de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+        And ide_pe.discriminador = 'ItemDocumentoEntrada'
+        And Round(ide_pe.qtde, 2) > 0
+        And Not Exists (
+          Select 1
+          From documentoestoque deEfetivado
+          Where deEfetivado.id <> de.id
+            And deEfetivado.idEmpresaEntrada = de.idEmpresaEntrada
+            And Coalesce(deEfetivado.idParceiro, 0) = Coalesce(de.idParceiro, 0)
+            And NullIf(Trim(de.numeroDocumentoFiscal), '') Is Not Null
+            And Trim(Coalesce(deEfetivado.numeroDocumentoFiscal, '')) =
+                Trim(de.numeroDocumentoFiscal)
+            And deEfetivado.idTipoMovimentacao In (11, 35, 111, 112, 113, 114, 115, 116)
+        )
+    )
   Group By ipc.idProduto
 ) pc_agg On pc_agg.idProduto = p.id`;
-
 /**
  * Saldo disponível por produto (regras por tipo / vínculo setor 2).
  */
