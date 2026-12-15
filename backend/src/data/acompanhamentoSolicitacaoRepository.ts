@@ -92,17 +92,13 @@ EXISTS (
 `.trim();
 
 /**
- * Item elegível para Pré Entrada: atendido totalmente, ou Liberado/Parcial em aberto.
+ * Item elegível para Pré Entrada: só Liberado (2) ou Atendido parcialmente (4), com saldo.
+ * Atendido totalmente (1) NÃO entra — mesmo com documento de pré-entrada vinculado.
  * Sempre combinado com vínculo ao documento de pré-entrada (JOIN/EXISTS).
  */
 export const SQL_IPC_ELEGIVEL_PRE_ENTRADA = `
-(
-  (${SQL_IPC_ATENDIDO})
-  OR (
-    ipc.status IN (${IPC_STATUS_ABERTO_SQL})
-    AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
-  )
-)
+ipc.status IN (${IPC_STATUS_ABERTO_SQL})
+AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
 `.trim();
 
 /**

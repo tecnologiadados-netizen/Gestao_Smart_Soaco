@@ -226,9 +226,10 @@ describe('recorte SQL do pipeline', () => {
     expect(SQL_IPC_COMPRADO).toContain('NOT (');
   });
 
-  it('pré-entrada elegível inclui Liberado/Parcial além de Atendido totalmente', () => {
-    expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).toContain(SQL_IPC_ATENDIDO);
+  it('pré-entrada elegível é só Liberado/Parcial (não Atendido totalmente)', () => {
     expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).toContain(`ipc.status IN (${IPC_STATUS_ABERTO_SQL})`);
+    expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).not.toContain('ipc.status = 1');
+    expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).not.toContain(SQL_IPC_ATENDIDO);
     expect(SQL_EXISTS_PRE_ENTRADA_DO_IPC).toContain('EXISTS');
   });
 

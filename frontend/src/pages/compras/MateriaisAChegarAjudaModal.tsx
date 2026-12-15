@@ -32,7 +32,7 @@ const SECOES: SecaoAjuda[] = [
       {
         titulo: 'Pré-entrada',
         texto:
-          'Documento vinculado ainda é IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou 189 MT.D), ligado a item Atendido totalmente ou ainda Liberado/Atendido parcialmente. O status na tela é um só: Pré-entrada. O material pode estar a caminho ou já na conferência. Entra mesmo quando o item do pedido não tem solicitação vinculada. Com o vínculo, a quantidade sai de Comprado para não duplicar.',
+          'Documento vinculado ainda é IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou 189 MT.D), ligado a item Liberado ou Atendido parcialmente. O status na tela é um só: Pré-entrada. Item Atendido totalmente não entra nesta etapa. Entra mesmo quando o item do pedido não tem solicitação vinculada. Com o vínculo, a quantidade sai de Comprado para não duplicar.',
       },
     ],
   },

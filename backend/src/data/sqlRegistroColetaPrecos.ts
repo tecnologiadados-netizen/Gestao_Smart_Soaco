@@ -14,8 +14,8 @@ import {
 } from './acompanhamentoSolicitacaoRepository.js';
 
 /**
- * Qtde em pré-entrada (doc tipo 46/189 + item elegível: atendido ou liberado/parcial).
- * Mesma regra de SQL_GRADE_PRE_ENTRADA (integridade grade = modal).
+ * Qtde em pré-entrada (doc tipo 46/189 + item Liberado/Parcial com saldo).
+ * Atendido totalmente não entra. Mesma regra de SQL_GRADE_PRE_ENTRADA (grade = modal).
  */
 export const SQL_PRE_ENTRADA_QTDE_POR_PRODUTO = `
 Select
