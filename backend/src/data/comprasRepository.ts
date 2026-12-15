@@ -16,6 +16,7 @@ import { lookupMetaPedidoEmpenho, lookupPrevisaoPorPedidos } from './consultaEst
 import { obterSaldoPaExplosao } from './ressupNaoAlmoxRepository.js';
 import { resolverFundiveisParesNomus, type FundivelParNomus } from './ressupNaoAlmoxCatalogRepository.js';
 import { PCP_ID_TIPO_PEDIDO_PRODUCAO_ESTOQUE } from './sql/sqlComprasEstoqueFragments.js';
+import { SQL_EXISTS_PRE_ENTRADA_DO_IPC } from './acompanhamentoSolicitacaoRepository.js';
 import { cmpPedidosEmpenho } from '../utils/empenhoPrioridadePedido.js';
 
 const SQL_BASE = `
@@ -958,7 +959,7 @@ export async function listarFormasPagamentoNomus(): Promise<{ data: OpcaoNomusRo
   }
 }
 
-/** Linha de detalhe do PC pendente (Ressup Almox) — mesmo critério da coluna PC (`status` 2,3,4). */
+/** Linha de detalhe do PC pendente — mesmo critério da coluna PC (sem item com pré-entrada). */
 export interface PcPendDetalheRow {
   pedidoCompra: string;
   qtde: number;
@@ -978,6 +979,7 @@ INNER JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
 WHERE ipc.idProduto = ?
   AND ipc.status IN (2, 3, 4)
   AND (ipc.qtde - IFNULL(ipc.qtdeAtendida, 0)) > 0
+  AND NOT (${SQL_EXISTS_PRE_ENTRADA_DO_IPC})
 ORDER BY ipc.dataEntrega IS NULL, ipc.dataEntrega, pc.nome
 `;
 

@@ -26,9 +26,9 @@ const SECOES: SecaoAjuda[] = [
     id: 'pre-entrada',
     titulo: 'Pedido de compra × Pré Entrada',
     oQueE:
-      'Pedido compra mostra somente o saldo ainda aberto do PC. Quando o material passa para IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou tipo 189 MT.D) e está vinculado ao item do pedido já atendido, a quantidade deixa o PC e aparece somente em Pré Entrada. A cópia deixa de contar quando já existe uma entrada efetivada com o mesmo número fiscal.',
+      'Pedido compra mostra somente o saldo ainda aberto do PC sem pré-entrada vinculada. Quando o material passa para IMPORTAÇÃO DE XML - PRÉ ENTRADA (tipo 46 MT.ND ou tipo 189 MT.D) e está vinculado ao item do pedido — mesmo que o Nomus ainda mantenha o item Liberado ou Atendido parcialmente —, a quantidade deixa o PC e aparece somente em Pré Entrada. Também entra item já Atendido totalmente com pré-entrada. A cópia deixa de contar quando já existe uma entrada efetivada com o mesmo número fiscal.',
     comoLe:
-      'A célula violeta evidencia material a caminho que ainda não entrou no estoque. Clique no valor para conferir o documento e o pedido vinculado. A soma das linhas do modal deve ser exatamente igual ao valor da grade.',
+      'A célula violeta evidencia material a caminho que ainda não entrou no estoque. Clique no valor para conferir o documento e o pedido vinculado. A soma das linhas do modal deve ser exatamente igual ao valor da grade. Não some Pedido compra + Pré Entrada do mesmo vínculo: a quantidade migra de uma coluna para a outra.',
   },
   {
     id: 'empenho',

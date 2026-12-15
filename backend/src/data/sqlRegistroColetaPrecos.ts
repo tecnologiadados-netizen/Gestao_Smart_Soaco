@@ -10,11 +10,11 @@ import {
 } from './ressupNaoAlmoxCatalogRepository.js';
 import {
   SQL_DOC_PRE_ENTRADA,
-  SQL_IPC_ATENDIDO,
+  SQL_IPC_ELEGIVEL_PRE_ENTRADA,
 } from './acompanhamentoSolicitacaoRepository.js';
 
 /**
- * Qtde em pré-entrada (doc tipo 46 + item de pedido atendido).
+ * Qtde em pré-entrada (doc tipo 46/189 + item elegível: atendido ou liberado/parcial).
  * Mesma regra de SQL_GRADE_PRE_ENTRADA (integridade grade = modal).
  */
 export const SQL_PRE_ENTRADA_QTDE_POR_PRODUTO = `
@@ -31,13 +31,12 @@ From (
   Inner Join itemdocumentoestoque_itempedidocompra ideipc On ideipc.idItemDocumentoEstoque = ide.id
   Inner Join itempedidocompra ipc On ipc.id = ideipc.idItemPedidoCompra
   Where ${SQL_DOC_PRE_ENTRADA}
-    And ${SQL_IPC_ATENDIDO}
+    And ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
     And Round(ide.qtde, 2) > 0
   Group By ide.id, ide.idProduto, ide.qtde
 ) pre
 Group By pre.idProduto
 `.trim();
-
 /**
  * SQL para registro da coleta de preços no Nomus.
  * Parâmetro: lista de idProduto. O caller acrescenta AND p.id IN (?, ?, ...) e passa os ids.

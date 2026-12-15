@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   SC_STATUS_LIBERADA,
   SQL_EXISTS_SC_DA_EMPRESA,
+  SQL_EXISTS_PRE_ENTRADA_DO_IPC,
   SQL_IPC_COMPRADO,
   SQL_IPC_ATENDIDO,
+  SQL_IPC_ELEGIVEL_PRE_ENTRADA,
   SQL_SC_LIBERADA_SEM_PEDIDO,
   SQL_STATUS_ITEM_PEDIDO,
   SQL_IPC_DATA_ENTREGA_A_ATUALIZAR,
@@ -23,6 +25,7 @@ import {
   unirTokensBusca,
   type LinhaBrutaScPreCompra,
 } from './acompanhamentoSolicitacaoRepository.js';
+import { SQL_JOIN_PC_PEND_AGREGADA } from './sql/sqlComprasEstoqueFragments.js';
 
 describe('montarLinhasPipeline', () => {
   const produtos = [
@@ -220,6 +223,19 @@ describe('recorte SQL do pipeline', () => {
     expect(SQL_IPC_ATENDIDO).not.toContain('status = 3');
     expect(SQL_IPC_ATENDIDO).not.toContain('EXISTS');
     expect(SQL_IPC_COMPRADO).toContain('EXISTS');
+    expect(SQL_IPC_COMPRADO).toContain('NOT (');
+  });
+
+  it('pré-entrada elegível inclui Liberado/Parcial além de Atendido totalmente', () => {
+    expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).toContain(SQL_IPC_ATENDIDO);
+    expect(SQL_IPC_ELEGIVEL_PRE_ENTRADA).toContain(`ipc.status IN (${IPC_STATUS_ABERTO_SQL})`);
+    expect(SQL_EXISTS_PRE_ENTRADA_DO_IPC).toContain('EXISTS');
+  });
+
+  it('PC pendente da consulta exclui item com pré-entrada vinculada', () => {
+    expect(SQL_JOIN_PC_PEND_AGREGADA).toContain('Not Exists');
+    expect(SQL_JOIN_PC_PEND_AGREGADA).toContain('idTipoMovimentacao In (46, 189)');
+    expect(SQL_IPC_COMPRADO).toContain(SQL_EXISTS_PRE_ENTRADA_DO_IPC);
   });
 
   it('traduz os códigos de status do item conforme o Nomus', () => {
@@ -231,9 +247,11 @@ describe('recorte SQL do pipeline', () => {
     expect(rotuloStatusNomusItemPedidoCompra(6)).toBe('Cancelado');
   });
 
-  it('status do item do pedido reaproveita os recortes da grade', () => {
+  it('status do item do pedido prioriza pré-entrada sobre comprado', () => {
     expect(SQL_STATUS_ITEM_PEDIDO).toContain(SQL_IPC_COMPRADO);
-    expect(SQL_STATUS_ITEM_PEDIDO).toContain(SQL_IPC_ATENDIDO);
+    expect(SQL_STATUS_ITEM_PEDIDO.indexOf('pre_entrada')).toBeLessThan(
+      SQL_STATUS_ITEM_PEDIDO.indexOf(SQL_IPC_COMPRADO)
+    );
   });
 });
 
