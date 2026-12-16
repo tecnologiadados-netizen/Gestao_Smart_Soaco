@@ -25,6 +25,7 @@ import {
 import {
   COLETAS_EXCLUIR_SETOR2_ALMOX,
   NOMUS_ATRIBUTO_COLETA,
+  NOMUS_ATRIBUTO_TIPO_MATERIAL,
   OPCAO_FILTRO_VAZIO,
   SQL_JOIN_COTACAO_AGREGADA,
   SQL_JOIN_PC_PEND_AGREGADA,
@@ -54,6 +55,7 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export interface FiltrosConsultaEstoque {
   codigos?: string[];
   descricoes?: string[];
+  /** Valores do atributo Nomus “Tipo de material” (id 540). */
   tipos?: string[];
   grupos?: string[];
   coletas?: string[];
@@ -103,6 +105,7 @@ export interface ConsultaEstoqueRow {
 export interface OpcoesFiltroConsultaEstoque {
   codigos: string[];
   descricoes: string[];
+  /** Opções do atributo “Tipo de material” (não tipoproduto). */
   tipos: string[];
   grupos: string[];
   coletas: string[];
@@ -277,19 +280,8 @@ function buildFiltroConditions(
     conditions.push(envolverComponentes(`(${ors.join(' Or ')})`));
   }
 
-  const tipos = omitir === 'tipos' ? [] : dedupTermos(filtros.tipos);
-  if (tipos.length > 0) {
-    const ors: string[] = [];
-    for (const t of tipos) {
-      if (t === OPCAO_FILTRO_VAZIO) {
-        ors.push('(tp.descricao Is Null Or Trim(tp.descricao) = \'\')');
-      } else {
-        ors.push('tp.descricao Like ?');
-        params.push(`%${escapeLike(t)}%`);
-      }
-    }
-    conditions.push(`(${ors.join(' Or ')})`);
-  }
+  /** Filtro UI "Tipo de material" — atributo Nomus 540 (não tipoproduto). */
+  if (omitir !== 'tipos') addAttrExists(NOMUS_ATRIBUTO_TIPO_MATERIAL, dedupTermos(filtros.tipos));
 
   const grupos = omitir === 'grupos' ? [] : dedupTermos(filtros.grupos);
   if (grupos.length > 0) {
@@ -540,9 +532,10 @@ export async function listarOpcoesFiltroConsultaEstoque(): Promise<{
     const filtrosVazios: FiltrosConsultaEstoque = {};
     const tiposP = queryDistinct(
       pool,
-      `Coalesce(Nullif(Trim(tp.descricao), ''), '${OPCAO_FILTRO_VAZIO}')`,
+      attrExpr('attr_tipo_material'),
       filtrosVazios,
-      'tipos'
+      'tipos',
+      true
     );
     const gruposP = queryDistinct(
       pool,
@@ -592,12 +585,7 @@ export async function listarOpcoesFiltroCascata(
   }
   try {
     const [tipos, grupos, coletas, setores, sg1, sg2] = await Promise.all([
-      queryDistinct(
-        pool,
-        `Coalesce(Nullif(Trim(tp.descricao), ''), '${OPCAO_FILTRO_VAZIO}')`,
-        filtros,
-        'tipos'
-      ),
+      queryDistinct(pool, attrExpr('attr_tipo_material'), filtros, 'tipos', true),
       queryDistinct(
         pool,
         `Coalesce(Nullif(Trim(gp.nome), ''), '${OPCAO_FILTRO_VAZIO}')`,

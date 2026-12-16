@@ -80,6 +80,51 @@ function stopMapEvent(e: React.MouseEvent | React.TouchEvent) {
   e.stopPropagation();
 }
 
+/**
+ * O popup do Leaflet fica dentro do map-pane (com transform), então qualquer
+ * overlay irmão — botões Roteirizar / Exibir todas as rotas, z-index 1100 —
+ * pinta por cima. Sobe o pane para o card do mapa (irmão do overlay) e copia
+ * o transform do map-pane, para o modal ficar na frente desses botões sem sair do lugar.
+ */
+function PopupAcimaDoOverlay() {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const mapPane = map.getPane('mapPane');
+    const popupPane = map.getPane('popupPane');
+    if (!mapPane || !popupPane) return;
+
+    // Irmão do overlay dos botões (z-1100), dentro do card do mapa — não do
+    // map-pane, cujo transform cria um stacking context e prende o popup atrás.
+    const host = container.closest('.heatmap-mapa') ?? container;
+
+    const sync = () => {
+      popupPane.style.transform = mapPane.style.transform;
+      popupPane.style.transformOrigin = mapPane.style.transformOrigin;
+    };
+
+    host.appendChild(popupPane);
+    popupPane.classList.add('heatmap-popup-pane-acima');
+    sync();
+
+    const obs = new MutationObserver(sync);
+    obs.observe(mapPane, { attributes: true, attributeFilter: ['style'] });
+    map.on('move zoom moveend zoomend viewreset zoomanim', sync);
+
+    return () => {
+      obs.disconnect();
+      map.off('move zoom moveend zoomend viewreset zoomanim', sync);
+      popupPane.classList.remove('heatmap-popup-pane-acima');
+      popupPane.style.transform = '';
+      popupPane.style.transformOrigin = '';
+      if (popupPane.isConnected && popupPane.parentElement !== mapPane) {
+        mapPane.appendChild(popupPane);
+      }
+    };
+  }, [map]);
+  return null;
+}
+
 /** Conteúdo do popup: título + tabela ordenável (RM | ROTAS | DATA EMISSÃO | PD | MUNICIPIO | A VISTA | VENDA) + Total */
 function PopupConteudo({ item }: { item: MapaMunicipioItem }) {
   const map = useMap();
@@ -559,14 +604,15 @@ export default function MapaMunicipios({
           className="absolute right-2 top-2 z-[1200]"
         />
       )}
-      <div className={`flex-1 min-h-[280px] w-full relative z-0 overflow-hidden ${legendaAberta ? 'rounded-b-xl' : 'rounded-xl'}`}>
+      <div className={`heatmap-mapa flex-1 min-h-[280px] w-full relative z-0 overflow-hidden ${legendaAberta ? 'rounded-b-xl' : 'rounded-xl'}`}>
         <MapContainer
           center={CENTRO_BRASIL}
           zoom={ZOOM}
-          className="h-full w-full rounded-b-xl relative z-0"
+          className="h-full w-full rounded-b-xl relative"
           scrollWheelZoom={true}
           style={{ background: 'hsl(210 40% 96%)', height: '100%', minHeight: 280 }}
         >
+          <PopupAcimaDoOverlay />
           <TileLayer attribution={MAPA_TILE_ATTRIBUTION} url={MAPA_TILE_URL} />
           <RecalcularMapa token={tokenMapa} />
           {rotasCarradas && rotasCarradas.length > 0 ? (

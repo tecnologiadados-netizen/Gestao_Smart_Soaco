@@ -61,6 +61,8 @@ export function formatarSetoresVinculoCobertura(ids: Iterable<number>): string {
 }
 
 /** Atributos de produto no Nomus (atributoprodutovalor / atributolistaopcao). */
+/** Tipo de material (Matéria Prima, Embalagem, Material Secundário, …). */
+export const NOMUS_ATRIBUTO_TIPO_MATERIAL = 540;
 export const NOMUS_ATRIBUTO_COLETA = 650;
 
 /**
@@ -436,7 +438,13 @@ Left Join (
   Select apv.idProduto, alo.opcao
   From atributoprodutovalor apv
   Left Join atributolistaopcao alo On alo.id = apv.idListaOpcao
-  Where apv.idAtributo = 650
+  Where apv.idAtributo = ${NOMUS_ATRIBUTO_TIPO_MATERIAL}
+) attr_tipo_material On attr_tipo_material.idProduto = p.id
+Left Join (
+  Select apv.idProduto, alo.opcao
+  From atributoprodutovalor apv
+  Left Join atributolistaopcao alo On alo.id = apv.idListaOpcao
+  Where apv.idAtributo = ${NOMUS_ATRIBUTO_COLETA}
 ) attr_coleta On attr_coleta.idProduto = p.id
 Left Join (
   Select apv.idProduto, alo.opcao

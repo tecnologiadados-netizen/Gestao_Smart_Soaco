@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   colunaCalendarioId,
@@ -229,6 +229,60 @@ type SetorRow = { setor: string };
 
 const COL_SETOR = 'setor';
 const COL_TOTAL = '__total';
+const CHAVE_GERAL_SUBTOTAL = 'geral';
+
+function chaveCelulaSubtotal(setor: string, iso: string): string {
+  return `cel\0${setor}\0${iso}`;
+}
+function chaveLinhaSubtotal(setor: string): string {
+  return `lin\0${setor}`;
+}
+function chaveColunaSubtotal(iso: string): string {
+  return `col\0${iso}`;
+}
+function chaveAlocarSubtotal(item: {
+  idPedido: string;
+  pd: string;
+  codigoProduto: string;
+  indexLinha: number;
+}): string {
+  return `alocar\0${item.idPedido || item.pd}\0${item.codigoProduto}\0${item.indexLinha}`;
+}
+function chaveTipoFSubtotal(setor: string, data: string, tipoF: string): string {
+  return `tipof\0${setor}\0${data}\0${tipoF}`;
+}
+function chaveTipoFTotalSubtotal(setor: string, data: string): string {
+  return `tipof-total\0${setor}\0${data}`;
+}
+function chaveCarradaSubtotal(setor: string, data: string, tipoF: string, key: string): string {
+  return `carrada\0${setor}\0${data}\0${tipoF}\0${key}`;
+}
+function chaveCarradaTotalSubtotal(setor: string, data: string, tipoF: string): string {
+  return `carrada-total\0${setor}\0${data}\0${tipoF}`;
+}
+function chavePedidoSubtotal(
+  setor: string,
+  data: string,
+  tipoF: string,
+  carrada: string,
+  pd: string
+): string {
+  return `pedido\0${setor}\0${data}\0${tipoF}\0${carrada}\0${pd}`;
+}
+function chavePedidoTotalSubtotal(setor: string, data: string, tipoF: string, carrada: string): string {
+  return `pedido-total\0${setor}\0${data}\0${tipoF}\0${carrada}`;
+}
+
+/** Inteiro exibido na grade — o subtotal soma esses números, não o valor bruto. */
+function qtdeExibidaSubtotal(valor: number): number {
+  return Math.round(valor);
+}
+
+function dicaSubtotal(selecionada: boolean): string {
+  return selecionada
+    ? 'No subtotal — Ctrl ou ⌘ + clique para retirar'
+    : 'Ctrl ou ⌘ + clique para somar no subtotal';
+}
 type IconeCalendario = 'previsao' | StatusConfiavelCalendario | 'as' | 'pp';
 
 const ICONES_CALENDARIO_INICIAIS: Record<IconeCalendario, boolean> = {
@@ -250,6 +304,10 @@ function filtrarStatusConfiavelVisivel(
 const TH = 'px-2 py-2 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap';
 const TD = 'px-2 py-1.5 text-slate-700 dark:text-slate-200';
 const WEEKEND_TD = 'bg-slate-100/80 dark:bg-slate-900/40';
+const CLASSE_TD_SUBTOTAL =
+  '!bg-amber-100 ring-2 ring-inset ring-amber-400 dark:!bg-amber-900/55 dark:ring-amber-400';
+const CLASSE_BTN_SUBTOTAL =
+  '!border-amber-200 !bg-amber-500 hover:!bg-amber-400 focus:ring-amber-200 dark:!border-amber-300 dark:!bg-amber-500';
 const OCIOso_TD = 'bg-slate-50/60 dark:bg-slate-900/20';
 
 /** Hover da qtde: só estas quatro linhas, nesta ordem. */
@@ -725,6 +783,36 @@ export default function CalendarioProducaoModal({
   const [pedidoAjustePrevisao, setPedidoAjustePrevisao] = useState<PedidoAjusteState | null>(null);
   /** Painel A alocar expandido (default aberto). */
   const [painelAAlocarAberto, setPainelAAlocarAberto] = useState(true);
+  /** Células marcadas com Ctrl/⌘ para o subtotal do cabeçalho. */
+  const [chavesSubtotal, setChavesSubtotal] = useState<Set<string>>(() => new Set());
+  const [modificadorSubtotal, setModificadorSubtotal] = useState(false);
+
+  useEffect(() => {
+    const syncTecla = (e: KeyboardEvent) => {
+      setModificadorSubtotal(e.ctrlKey || e.metaKey);
+    };
+    const syncMouse = (e: MouseEvent) => {
+      setModificadorSubtotal(e.ctrlKey || e.metaKey);
+    };
+    const limpar = () => setModificadorSubtotal(false);
+    const aoOcultar = () => {
+      if (document.visibilityState !== 'visible') limpar();
+    };
+    window.addEventListener('keydown', syncTecla);
+    window.addEventListener('keyup', syncTecla);
+    window.addEventListener('mousemove', syncMouse);
+    window.addEventListener('mouseup', syncMouse);
+    window.addEventListener('blur', limpar);
+    document.addEventListener('visibilitychange', aoOcultar);
+    return () => {
+      window.removeEventListener('keydown', syncTecla);
+      window.removeEventListener('keyup', syncTecla);
+      window.removeEventListener('mousemove', syncMouse);
+      window.removeEventListener('mouseup', syncMouse);
+      window.removeEventListener('blur', limpar);
+      document.removeEventListener('visibilitychange', aoOcultar);
+    };
+  }, []);
   const [confirmReplicacaoRm, setConfirmReplicacaoRm] = useState<{
     pd: string;
     setorDestaque: string;
@@ -1249,6 +1337,110 @@ export default function CalendarioProducaoModal({
   const tipoFTotal = tipoFRows.reduce((s, r) => s + r.qtde, 0);
   const carradaTotal = carradaRows.reduce((s, r) => s + r.qtde, 0);
   const pedidoTotal = pedidoRows.reduce((s, r) => s + r.qtde, 0);
+
+  const valorTotalColuna = useCallback(
+    (iso: string, colId: string) => {
+      const desd = totaisDesdobrados.porData.get(iso) ?? { carradas: 0, romaneio: 0 };
+      if (totaisDesdobrados.geralRomaneio > 0 || desd.romaneio > 0) return desd.carradas + desd.romaneio;
+      return totais.porColId.get(colId) ?? 0;
+    },
+    [totais, totaisDesdobrados]
+  );
+  const valorTotalGeral =
+    totaisDesdobrados.geralRomaneio > 0 ? totaisDesdobrados.geral : totais.geral;
+
+  const alternarSubtotal = useCallback((chave: string, valor: number) => {
+    if (!(valor > 0)) return;
+    setChavesSubtotal((prev) => {
+      const next = new Set(prev);
+      if (next.has(chave)) next.delete(chave);
+      else next.add(chave);
+      return next;
+    });
+  }, []);
+
+  const consumirCliqueSubtotal = useCallback(
+    (e: ReactMouseEvent, chave: string, valor: number) => {
+      if (!(e.ctrlKey || e.metaKey) || !(valor > 0)) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      alternarSubtotal(chave, valor);
+      return true;
+    },
+    [alternarSubtotal]
+  );
+
+  const subtotalSelecao = useMemo(() => {
+    const valores = new Map<string, number>();
+    const por = (chave: string, valor: number) => {
+      if (valor > 0) valores.set(chave, qtdeExibidaSubtotal(valor));
+    };
+
+    if (drill.nivel === 'pivot' && vistaCalendario === 'producao') {
+      for (const { setor } of grade.rowsExibidas) {
+        for (const col of colunas) {
+          if (col.tipo !== 'data') continue;
+          por(chaveCelulaSubtotal(setor, col.iso), valorCelula(setor, col.iso));
+        }
+        por(chaveLinhaSubtotal(setor), dados.totalPorSetor.get(setor) ?? 0);
+      }
+      for (const col of colunas) {
+        if (col.tipo !== 'data') continue;
+        por(chaveColunaSubtotal(col.iso), valorTotalColuna(col.iso, colunaCalendarioId(col)));
+      }
+      por(CHAVE_GERAL_SUBTOTAL, valorTotalGeral);
+      for (const item of aAlocarResumo.itens) por(chaveAlocarSubtotal(item), item.qtde);
+    } else if (drill.nivel === 'tipof') {
+      for (const r of tipoFRows) por(chaveTipoFSubtotal(drill.setor, drill.data, r.tipoF), r.qtde);
+      por(chaveTipoFTotalSubtotal(drill.setor, drill.data), tipoFTotal);
+    } else if (drill.nivel === 'carradas') {
+      for (const r of carradaRows) {
+        por(chaveCarradaSubtotal(drill.setor, drill.data, drill.tipoF, r.key), r.qtde);
+      }
+      por(chaveCarradaTotalSubtotal(drill.setor, drill.data, drill.tipoF), carradaTotal);
+    } else if (drill.nivel === 'pedidos') {
+      for (const r of pedidoRows) {
+        por(
+          chavePedidoSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey, r.pd),
+          r.qtde
+        );
+      }
+      por(
+        chavePedidoTotalSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey),
+        pedidoTotal
+      );
+    }
+
+    let soma = 0;
+    let n = 0;
+    for (const chave of chavesSubtotal) {
+      const v = valores.get(chave);
+      if (v == null) continue;
+      soma += v;
+      n += 1;
+    }
+    return { soma, n };
+  }, [
+    aAlocarResumo.itens,
+    carradaRows,
+    carradaTotal,
+    chavesSubtotal,
+    colunas,
+    dados.totalPorSetor,
+    drill,
+    grade.rowsExibidas,
+    pedidoRows,
+    pedidoTotal,
+    tipoFRows,
+    tipoFTotal,
+    valorCelula,
+    valorTotalColuna,
+    valorTotalGeral,
+    vistaCalendario,
+  ]);
+
+  const classeTdSubtotal = (selecionada: boolean, valor: number) =>
+    `${selecionada ? CLASSE_TD_SUBTOTAL : ''} ${modificadorSubtotal && valor > 0 ? 'cursor-cell' : ''}`;
 
   const voltarNivel = useCallback(() => {
     const detalhes = dados.detalhes;
@@ -1865,8 +2057,16 @@ export default function CalendarioProducaoModal({
     const tituloHover =
       tipoFPorCelula.get(`${setor}\0${col.iso}`) ??
       HOVER_TIPOF_LINHAS.map((linha) => `${linha.label}: 0`).join('\n');
+    const chave = chaveCelulaSubtotal(setor, col.iso);
+    const selecionada = v > 0 && chavesSubtotal.has(chave);
+    const tituloBase = interacaoCalendarioBloqueada
+      ? 'Feche o painel do pedido para navegar no calendário'
+      : tituloHover;
     return (
-      <td key={colId} className={`${TD} text-right ${weekend ? 'px-1' : ''} ${weekend ? WEEKEND_TD : ''}`}>
+      <td
+        key={colId}
+        className={`${TD} text-right ${weekend ? 'px-1' : ''} ${weekend ? WEEKEND_TD : ''} ${classeTdSubtotal(selecionada, v)}`}
+      >
         {v > 0 ? (
           <span className="inline-flex items-center justify-end gap-1">
             <span className="inline-flex items-center gap-0.5">
@@ -1904,13 +2104,15 @@ export default function CalendarioProducaoModal({
               ) : null}
             </span>
             <GradeCelulaModalBtn
-              onClick={() =>
-                runSeInterativo(() => setDrill(drillAposCliqueQtde(dados.detalhes, setor, col.iso)))
-              }
-              title={
-                interacaoCalendarioBloqueada
-                  ? 'Feche o painel do pedido para navegar no calendário'
-                  : tituloHover
+              onClick={(e) => {
+                if (consumirCliqueSubtotal(e, chave, v)) return;
+                runSeInterativo(() => setDrill(drillAposCliqueQtde(dados.detalhes, setor, col.iso)));
+              }}
+              title={v > 0 ? `${tituloBase}\n${dicaSubtotal(selecionada)}` : tituloBase}
+              className={
+                [selecionada ? CLASSE_BTN_SUBTOTAL : '', modificadorSubtotal ? 'cursor-cell' : '']
+                  .filter(Boolean)
+                  .join(' ') || undefined
               }
               align="right"
             >
@@ -1958,10 +2160,42 @@ export default function CalendarioProducaoModal({
           onPointerUp={janelaCalendario.onDragPointerEnd}
           onPointerCancel={janelaCalendario.onDragPointerEnd}
         >
-          <h2 id="calendario-producao-titulo" className="text-lg font-semibold text-slate-800 dark:text-slate-100">
-            Calendário de produção
-          </h2>
-          <div className="flex items-center gap-2" data-no-drag>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 id="calendario-producao-titulo" className="text-lg font-semibold text-slate-800 dark:text-slate-100">
+              Calendário de produção
+            </h2>
+            {(subtotalSelecao.n > 0 ||
+              (modificadorSubtotal && (vistaCalendario === 'producao' || drill.nivel !== 'pivot'))) && (
+              <div
+                data-no-drag
+                className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-sm dark:border-amber-600 dark:bg-amber-950/50"
+                title="Soma das quantidades marcadas com Ctrl (Windows) ou ⌘ (Mac). Clique de novo na mesma célula para retirar. Totais marcados junto com as células que os compõem entram os dois na conta."
+              >
+                {subtotalSelecao.n > 0 ? (
+                  <>
+                    <span className="font-semibold tabular-nums text-amber-950 dark:text-amber-100">
+                      Subtotal {formatQtdeInt(subtotalSelecao.soma)}
+                    </span>
+                    <span className="text-xs text-amber-800 dark:text-amber-200">
+                      {subtotalSelecao.n === 1 ? '1 célula' : `${subtotalSelecao.n} células`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setChavesSubtotal(new Set())}
+                      className="rounded px-1.5 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-200 dark:text-amber-100 dark:hover:bg-amber-800"
+                    >
+                      Limpar
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs font-medium text-amber-900 dark:text-amber-100">
+                    Clique nas quantidades para somar
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2" data-no-drag>
             {emDrill && (
               <button
                 type="button"
@@ -2382,7 +2616,11 @@ export default function CalendarioProducaoModal({
                             {item.descricaoProduto || '—'}
                           </td>
                           <td className="px-2.5 py-1.5 text-slate-700 dark:text-slate-200">{item.setor}</td>
-                          <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                          <td
+                            className={`px-2.5 py-1.5 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100 ${classeTdSubtotal(item.qtde > 0 && chavesSubtotal.has(chaveAlocarSubtotal(item)), item.qtde)}`}
+                            title={item.qtde > 0 ? dicaSubtotal(chavesSubtotal.has(chaveAlocarSubtotal(item))) : undefined}
+                            onClick={(e) => consumirCliqueSubtotal(e, chaveAlocarSubtotal(item), item.qtde)}
+                          >
                             {formatQtdeInt(item.qtde)}
                           </td>
                           <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-300">
@@ -2601,7 +2839,17 @@ export default function CalendarioProducaoModal({
                         </GradeCelulaModalBtn>
                       </td>
                       {colunas.map((col) => renderCelulaData(setor, col))}
-                      <td className={`${TD} text-right font-semibold tabular-nums`}>
+                      <td
+                        className={`${TD} text-right font-semibold tabular-nums ${classeTdSubtotal((dados.totalPorSetor.get(setor) ?? 0) > 0 && chavesSubtotal.has(chaveLinhaSubtotal(setor)), dados.totalPorSetor.get(setor) ?? 0)}`}
+                        title={
+                          (dados.totalPorSetor.get(setor) ?? 0) > 0
+                            ? dicaSubtotal(chavesSubtotal.has(chaveLinhaSubtotal(setor)))
+                            : undefined
+                        }
+                        onClick={(e) =>
+                          consumirCliqueSubtotal(e, chaveLinhaSubtotal(setor), dados.totalPorSetor.get(setor) ?? 0)
+                        }
+                      >
                         {formatQtdeInt(dados.totalPorSetor.get(setor) ?? 0)}
                       </td>
                     </tr>
@@ -2621,11 +2869,15 @@ export default function CalendarioProducaoModal({
                         carradas: 0,
                         romaneio: 0,
                       };
-                      const total = desd.carradas + desd.romaneio;
+                      const total = valorTotalColuna(col.iso, colId);
+                      const chaveCol = chaveColunaSubtotal(col.iso);
+                      const colSelecionada = total > 0 && chavesSubtotal.has(chaveCol);
                       return (
                         <td
                           key={colId}
-                          className={`${TD} text-right tabular-nums ${isFimDeSemana(col.iso) ? `px-1 ${WEEKEND_TD}` : ''}`}
+                          className={`${TD} text-right tabular-nums ${isFimDeSemana(col.iso) ? `px-1 ${WEEKEND_TD}` : ''} ${classeTdSubtotal(colSelecionada, total)}`}
+                          title={total > 0 ? dicaSubtotal(colSelecionada) : undefined}
+                          onClick={(e) => consumirCliqueSubtotal(e, chaveCol, total)}
                         >
                           {totaisDesdobrados.geralRomaneio > 0 || desd.romaneio > 0 ? (
                             <div className="flex flex-col items-end gap-0.5 text-[11px] leading-tight">
@@ -2645,7 +2897,11 @@ export default function CalendarioProducaoModal({
                         </td>
                       );
                     })}
-                    <td className={`${TD} text-right tabular-nums`}>
+                    <td
+                      className={`${TD} text-right tabular-nums ${classeTdSubtotal(valorTotalGeral > 0 && chavesSubtotal.has(CHAVE_GERAL_SUBTOTAL), valorTotalGeral)}`}
+                      title={valorTotalGeral > 0 ? dicaSubtotal(chavesSubtotal.has(CHAVE_GERAL_SUBTOTAL)) : undefined}
+                      onClick={(e) => consumirCliqueSubtotal(e, CHAVE_GERAL_SUBTOTAL, valorTotalGeral)}
+                    >
                       {totaisDesdobrados.geralRomaneio > 0 ? (
                         <div className="flex flex-col items-end gap-0.5 text-[11px] leading-tight">
                           <span className="font-semibold text-slate-600 dark:text-slate-300">
@@ -2702,7 +2958,17 @@ export default function CalendarioProducaoModal({
                         {r.tipoF}
                       </GradeCelulaModalBtn>
                     </td>
-                    <td className={`${TD} text-right tabular-nums`}>
+                    <td
+                      className={`${TD} text-right tabular-nums ${classeTdSubtotal(r.qtde > 0 && chavesSubtotal.has(chaveTipoFSubtotal(drill.setor, drill.data, r.tipoF)), r.qtde)}`}
+                      title={
+                        r.qtde > 0
+                          ? dicaSubtotal(chavesSubtotal.has(chaveTipoFSubtotal(drill.setor, drill.data, r.tipoF)))
+                          : undefined
+                      }
+                      onClick={(e) =>
+                        consumirCliqueSubtotal(e, chaveTipoFSubtotal(drill.setor, drill.data, r.tipoF), r.qtde)
+                      }
+                    >
                       <span className="inline-flex items-center justify-end gap-0.5">
                         {formatQtdeInt(r.qtde)}
                         {r.producaoPorPrevisao && iconesVisiveis.previsao ? (
@@ -2722,7 +2988,19 @@ export default function CalendarioProducaoModal({
                 ))}
                 <tr className={SUBTOTAL_ROW_CLASS}>
                   <td className={TD}>Total</td>
-                  <td className={`${TD} text-right tabular-nums`}>{formatQtdeInt(tipoFTotal)}</td>
+                  <td
+                    className={`${TD} text-right tabular-nums ${classeTdSubtotal(tipoFTotal > 0 && chavesSubtotal.has(chaveTipoFTotalSubtotal(drill.setor, drill.data)), tipoFTotal)}`}
+                    title={
+                      tipoFTotal > 0
+                        ? dicaSubtotal(chavesSubtotal.has(chaveTipoFTotalSubtotal(drill.setor, drill.data)))
+                        : undefined
+                    }
+                    onClick={(e) =>
+                      consumirCliqueSubtotal(e, chaveTipoFTotalSubtotal(drill.setor, drill.data), tipoFTotal)
+                    }
+                  >
+                    {formatQtdeInt(tipoFTotal)}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -2771,14 +3049,48 @@ export default function CalendarioProducaoModal({
                         {r.semCarrada && <BadgeSemCarrada />}
                       </div>
                     </td>
-                    <td className={`${TD} text-right tabular-nums`}>{formatQtdeInt(r.qtde)}</td>
+                    <td
+                      className={`${TD} text-right tabular-nums ${classeTdSubtotal(r.qtde > 0 && chavesSubtotal.has(chaveCarradaSubtotal(drill.setor, drill.data, drill.tipoF, r.key)), r.qtde)}`}
+                      title={
+                        r.qtde > 0
+                          ? dicaSubtotal(
+                              chavesSubtotal.has(chaveCarradaSubtotal(drill.setor, drill.data, drill.tipoF, r.key))
+                            )
+                          : undefined
+                      }
+                      onClick={(e) =>
+                        consumirCliqueSubtotal(
+                          e,
+                          chaveCarradaSubtotal(drill.setor, drill.data, drill.tipoF, r.key),
+                          r.qtde
+                        )
+                      }
+                    >
+                      {formatQtdeInt(r.qtde)}
+                    </td>
                   </tr>
                 ))}
                 <tr className={SUBTOTAL_ROW_CLASS}>
                   <td className={TD} colSpan={2}>
                     Total
                   </td>
-                  <td className={`${TD} text-right tabular-nums`}>{formatQtdeInt(carradaTotal)}</td>
+                  <td
+                    className={`${TD} text-right tabular-nums ${classeTdSubtotal(carradaTotal > 0 && chavesSubtotal.has(chaveCarradaTotalSubtotal(drill.setor, drill.data, drill.tipoF)), carradaTotal)}`}
+                    title={
+                      carradaTotal > 0
+                        ? dicaSubtotal(chavesSubtotal.has(chaveCarradaTotalSubtotal(drill.setor, drill.data, drill.tipoF)))
+                        : undefined
+                    }
+                    onClick={(e) =>
+                      consumirCliqueSubtotal(
+                        e,
+                        chaveCarradaTotalSubtotal(drill.setor, drill.data, drill.tipoF),
+                        carradaTotal
+                      )
+                    }
+                  >
+                    {formatQtdeInt(carradaTotal)}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -2823,14 +3135,54 @@ export default function CalendarioProducaoModal({
                     <td className={`${TD} max-w-[280px] truncate`} title={r.cliente || undefined}>
                       {r.cliente || '—'}
                     </td>
-                    <td className={`${TD} text-right tabular-nums`}>{formatQtdeInt(r.qtde)}</td>
+                    <td
+                      className={`${TD} text-right tabular-nums ${classeTdSubtotal(r.qtde > 0 && chavesSubtotal.has(chavePedidoSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey, r.pd)), r.qtde)}`}
+                      title={
+                        r.qtde > 0
+                          ? dicaSubtotal(
+                              chavesSubtotal.has(
+                                chavePedidoSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey, r.pd)
+                              )
+                            )
+                          : undefined
+                      }
+                      onClick={(e) =>
+                        consumirCliqueSubtotal(
+                          e,
+                          chavePedidoSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey, r.pd),
+                          r.qtde
+                        )
+                      }
+                    >
+                      {formatQtdeInt(r.qtde)}
+                    </td>
                   </tr>
                 ))}
                 <tr className={SUBTOTAL_ROW_CLASS}>
                   <td className={TD} colSpan={2}>
                     Total
                   </td>
-                  <td className={`${TD} text-right tabular-nums`}>{formatQtdeInt(pedidoTotal)}</td>
+                  <td
+                    className={`${TD} text-right tabular-nums ${classeTdSubtotal(pedidoTotal > 0 && chavesSubtotal.has(chavePedidoTotalSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey)), pedidoTotal)}`}
+                    title={
+                      pedidoTotal > 0
+                        ? dicaSubtotal(
+                            chavesSubtotal.has(
+                              chavePedidoTotalSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey)
+                            )
+                          )
+                        : undefined
+                    }
+                    onClick={(e) =>
+                      consumirCliqueSubtotal(
+                        e,
+                        chavePedidoTotalSubtotal(drill.setor, drill.data, drill.tipoF, drill.carradaKey),
+                        pedidoTotal
+                      )
+                    }
+                  >
+                    {formatQtdeInt(pedidoTotal)}
+                  </td>
                 </tr>
               </tbody>
             </table>
