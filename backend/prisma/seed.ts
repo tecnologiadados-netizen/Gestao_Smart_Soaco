@@ -91,33 +91,33 @@ async function main() {
   });
   console.log('Seed: grupos Administrador, Operador, Visualizador e Master criados.');
 
-  // Usuário master (acesso principal) - grupo Master
-  const senhaMaster = await bcrypt.hash('123', 10);
+  // Acesso master — login admin, grupo Master
+  const senhaMaster = await bcrypt.hash('admin123456', 10);
   await prisma.usuario.upsert({
-    where: { login: 'master' },
+    where: { login: 'admin' },
     update: { senhaHash: senhaMaster, grupoId: grupoMaster.id },
     create: {
-      login: 'master',
+      login: 'admin',
       senhaHash: senhaMaster,
       nome: 'Master',
       grupoId: grupoMaster.id,
     },
   });
-  console.log('Seed: usuário master criado (login: master, senha: 123)');
+  console.log('Seed: acesso master criado (login: admin).');
 
-  // Usuário admin (opcional) - grupo Administrador
-  const senhaAdmin = await bcrypt.hash('admin123', 10);
+  // Conta antiga do grupo Administrador. O login admin ficou com o acesso master.
+  const senhaAdministrador = await bcrypt.hash('admin123', 10);
   await prisma.usuario.upsert({
-    where: { login: 'admin' },
+    where: { login: 'administrador' },
     update: { grupoId: admin.id },
     create: {
-      login: 'admin',
-      senhaHash: senhaAdmin,
+      login: 'administrador',
+      senhaHash: senhaAdministrador,
       nome: 'Administrador',
       grupoId: admin.id,
     },
   });
-  console.log('Seed: usuário admin criado (login: admin, senha: admin123)');
+  console.log('Seed: usuário administrador criado (login: administrador).');
 
   // Motivos de alteração sugeridos (popup de ajuste)
   const motivosPadrao = [

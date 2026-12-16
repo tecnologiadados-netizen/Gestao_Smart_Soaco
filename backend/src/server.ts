@@ -102,7 +102,7 @@ async function ensureDbReady(): Promise<void> {
         `[startup] 0 usuários mas o arquivo SQLite tem ${sqliteBytes} bytes (${sqlitePath}). Seed automático abortado — confira DB_URL.`
       );
     } else {
-      console.log('[startup] Nenhum usuário na base; executando seed (master/123, admin/admin123)...');
+      console.log('[startup] Nenhum usuário na base; executando seed (acesso master: admin)...');
       try {
         await execAsync('npx tsx prisma/seed.ts', { cwd: backendRoot });
       } catch (e) {

@@ -4,7 +4,7 @@ import { PERMISSOES, TODAS_PERMISSOES, type CodigoPermissao } from './permissoes
 /** Nome fixo do grupo com acesso total ao sistema (equivalente ao usuário master legado). */
 export const GRUPO_MASTER_NOME = 'Master';
 
-const SUPER_LOGINS = new Set(['master', 'marquesfilho']);
+const SUPER_LOGINS = new Set(['admin', 'master', 'marquesfilho']);
 
 export function isSuperLogin(login: string | null | undefined): boolean {
   return SUPER_LOGINS.has(String(login ?? '').trim().toLowerCase());

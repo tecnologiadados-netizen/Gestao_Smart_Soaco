@@ -379,6 +379,15 @@ export async function getPainelFaturamentoLinhas(req: Request, res: Response) {
   }
 }
 
+import {
+  atualizarApresentacaoCanva,
+  concluirOAuthCanva,
+  gerarUrlAutorizacaoCanva,
+  getCanvaConfig,
+  getCanvaStatus,
+  removerTokenCanva,
+} from '../services/painelProducao/canvaApresentacaoService.js';
+
 export async function getPainelFaturamentoDia(req: Request, res: Response) {
   const dia = String(req.query.dia ?? '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) {
@@ -392,4 +401,80 @@ export async function getPainelFaturamentoDia(req: Request, res: Response) {
     const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: msg });
   }
+}
+
+export async function getPainelProducaoCanvaStatus(_req: Request, res: Response) {
+  res.json(getCanvaStatus());
+}
+
+export async function getPainelProducaoCanvaAuthUrl(_req: Request, res: Response) {
+  try {
+    const url = gerarUrlAutorizacaoCanva();
+    res.json({ url });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+export async function getPainelProducaoCanvaCallback(req: Request, res: Response) {
+  const cfg = getCanvaConfig();
+  const code = String(req.query.code ?? '').trim();
+  const state = String(req.query.state ?? '').trim();
+  const errorParam = String(req.query.error ?? '').trim();
+
+  if (errorParam) {
+    const destino = `${cfg.frontendReturnUrl}?canva=error&msg=${encodeURIComponent(errorParam)}`;
+    res.redirect(destino);
+    return;
+  }
+
+  if (!code || !state) {
+    const destino = `${cfg.frontendReturnUrl}?canva=error&msg=${encodeURIComponent('Parâmetros OAuth ausentes.')}`;
+    res.redirect(destino);
+    return;
+  }
+
+  try {
+    await concluirOAuthCanva(code, state);
+    res.redirect(`${cfg.frontendReturnUrl}?canva=connected`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.redirect(`${cfg.frontendReturnUrl}?canva=error&msg=${encodeURIComponent(msg)}`);
+  }
+}
+
+export async function postPainelProducaoCanvaAtualizar(req: Request, res: Response) {
+  const body = (req.body ?? {}) as {
+    mes?: unknown;
+    metaFaturamentoMes?: unknown;
+    metaFaturamentoProximoMes?: unknown;
+  };
+  const mes = String(body.mes ?? '').trim();
+  if (!/^\d{4}-\d{2}$/.test(mes)) {
+    res.status(400).json({ error: 'Parâmetro mes (AAAA-MM) é obrigatório.' });
+    return;
+  }
+  const metaFaturamentoMes = Number(body.metaFaturamentoMes);
+  const metaFaturamentoProximoMes = Number(body.metaFaturamentoProximoMes);
+  try {
+    const resultado = await atualizarApresentacaoCanva({
+      mes,
+      metaFaturamentoMes:
+        Number.isFinite(metaFaturamentoMes) && metaFaturamentoMes > 0 ? metaFaturamentoMes : undefined,
+      metaFaturamentoProximoMes:
+        Number.isFinite(metaFaturamentoProximoMes) && metaFaturamentoProximoMes > 0
+          ? metaFaturamentoProximoMes
+          : undefined,
+    });
+    res.json(resultado);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+export async function postPainelProducaoCanvaDesconectar(_req: Request, res: Response) {
+  removerTokenCanva();
+  res.json({ ok: true });
 }

@@ -1,6 +1,6 @@
 /**
- * Verifica se o usuário master existe e se a senha "123" confere.
- * Se não conferir, redefine a senha para "123".
+ * Verifica se o acesso master (login admin) existe e se a senha confere.
+ * Se não conferir, redefine a senha.
  * Execute na pasta backend: npx tsx scripts/verificar-e-corrigir-master.ts
  */
 import dotenv from 'dotenv';
@@ -16,24 +16,24 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  const usuario = await prisma.usuario.findUnique({ where: { login: 'master' } });
+  const usuario = await prisma.usuario.findUnique({ where: { login: 'admin' } });
   if (!usuario) {
-    console.log('Usuário master NÃO existe no banco. Execute: npx prisma db seed');
+    console.log('Usuário admin NÃO existe no banco. Execute: npx prisma db seed');
     process.exit(1);
   }
-  console.log('Usuário master encontrado (id=%s)', usuario.id);
-  const senhaOk = await bcrypt.compare('123', usuario.senhaHash);
+  console.log('Acesso master encontrado (id=%s, login=admin)', usuario.id);
+  const senhaOk = await bcrypt.compare('admin123456', usuario.senhaHash);
   if (senhaOk) {
-    console.log('Senha "123" está CORRETA. O login deveria funcionar.');
+    console.log('Senha do acesso master está correta.');
     return;
   }
-  console.log('Senha no banco NÃO confere com "123". Redefinindo senha...');
-  const novoHash = await bcrypt.hash('123', 10);
+  console.log('Senha no banco não confere. Redefinindo...');
+  const novoHash = await bcrypt.hash('admin123456', 10);
   await prisma.usuario.update({
-    where: { login: 'master' },
-    data: { senhaHash: novoHash },
+    where: { login: 'admin' },
+    data: { senhaHash: novoHash, grupoId: usuario.grupoId },
   });
-  console.log('Senha do master redefinida para "123". Tente fazer login novamente.');
+  console.log('Senha do acesso master redefinida. Tente fazer login novamente.');
 }
 
 main()

@@ -22,9 +22,17 @@ import {
   getPainelFaturamento,
   getPainelFaturamentoDia,
   getPainelFaturamentoLinhas,
+  getPainelProducaoCanvaStatus,
+  getPainelProducaoCanvaAuthUrl,
+  getPainelProducaoCanvaCallback,
+  postPainelProducaoCanvaAtualizar,
+  postPainelProducaoCanvaDesconectar,
 } from '../controllers/painelProducaoController.js';
 
 const router = Router();
+// Callback OAuth do Canva (validado via state criptográfico PKCE)
+router.get('/canva/callback', getPainelProducaoCanvaCallback);
+
 router.use(requireAuth);
 
 const podeEditarMetas = requirePermission(
@@ -84,5 +92,10 @@ router.get('/responsaveis', podeVerFiltros, getPainelProducaoResponsaveis);
 router.put('/responsaveis', validateCsrf, podeEditarMetas, putPainelProducaoResponsaveis);
 router.get('/organico-colaboradores', podeEditarMetas, getPainelProducaoOrganicoColaboradores);
 router.get('/organico-foto/:organicoId', podeVerFiltros, getPainelProducaoOrganicoFoto);
+
+router.get('/canva/status', podeEditarMetas, getPainelProducaoCanvaStatus);
+router.get('/canva/auth-url', podeEditarMetas, getPainelProducaoCanvaAuthUrl);
+router.post('/canva/atualizar', validateCsrf, podeEditarMetas, postPainelProducaoCanvaAtualizar);
+router.post('/canva/desconectar', validateCsrf, podeEditarMetas, postPainelProducaoCanvaDesconectar);
 
 export default router;

@@ -3,7 +3,10 @@ import { MonthFilter } from '../../../components/painel-producao/MonthFilter';
 import { PainelProducaoShell } from '../../../components/painel-producao/PainelProducaoShell';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
+  atualizarApresentacaoCanva,
   fetchPainelProducaoAlcancado,
+  fetchPainelProducaoCanvaAuthUrl,
+  fetchPainelProducaoCanvaStatus,
   fetchPainelProducaoFaixasDesconto,
   fetchPainelProducaoFilters,
   fetchPainelProducaoResponsaveis,
@@ -182,6 +185,8 @@ export default function PainelProducaoMetasPage() {
   const [editandoFaixas, setEditandoFaixas] = useState(false);
   const [savingFaixas, setSavingFaixas] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [atualizandoCanva, setAtualizandoCanva] = useState(false);
+  const [canvaEditUrl, setCanvaEditUrl] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [setoresExpandidos, setSetoresExpandidos] = useState<Set<string>>(() => new Set());
   const [alcancadoPorSetor, setAlcancadoPorSetor] = useState<
@@ -190,6 +195,64 @@ export default function PainelProducaoMetasPage() {
   const [responsaveisPorSetor, setResponsaveisPorSetor] = useState<
     Record<string, PainelProducaoResponsaveisSetor>
   >({});
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const canvaStatus = params.get('canva');
+    if (!canvaStatus) return;
+    if (canvaStatus === 'connected') {
+      setSuccess(
+        'Conta Canva conectada com sucesso! Clique em "Atualizar Canva" para preencher a apresentação.',
+      );
+      setError(null);
+    } else if (canvaStatus === 'error') {
+      const msg = params.get('msg') || 'Não foi possível conectar ao Canva.';
+      setError(`Erro na conexão com o Canva: ${msg}`);
+    }
+    params.delete('canva');
+    params.delete('msg');
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, []);
+
+  async function handleAtualizarCanva() {
+    if (atualizandoCanva || !mes) return;
+    setAtualizandoCanva(true);
+    setError(null);
+    setSuccess(null);
+    setCanvaEditUrl(null);
+    try {
+      const status = await fetchPainelProducaoCanvaStatus();
+      if (!status.configured) {
+        setError(
+          `Integração com Canva ainda não configurada no servidor. Defina CANVA_CLIENT_ID e CANVA_CLIENT_SECRET no backend/.env e cadastre a URL de redirect: ${status.redirectUri}`,
+        );
+        return;
+      }
+      if (!status.connected) {
+        const { url } = await fetchPainelProducaoCanvaAuthUrl();
+        window.location.href = url;
+        return;
+      }
+      const res = await atualizarApresentacaoCanva({ mes });
+      setCanvaEditUrl(res.editUrl);
+      const fatResumo = res.resumoFaturamento
+        ? ` — Faturamento Líquido: ${formatarMoeda(res.resumoFaturamento.liquido)} / Meta: ${formatarMoeda(res.resumoFaturamento.meta)} (${res.resumoFaturamento.percentual}%)`
+        : '';
+      const resumoNaoMapeados =
+        res.camposNaoMapeados.length > 0
+          ? ` (${res.camposNaoMapeados.length} campo(s) sem correspondência: ${res.camposNaoMapeados.slice(0, 4).join(', ')})`
+          : '';
+      setSuccess(
+        `Apresentação do Canva atualizada (${res.camposAtualizados.length} campo(s) para ${formatMesLabel(mes)})${fatResumo}${resumoNaoMapeados}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao atualizar a apresentação no Canva.');
+    } finally {
+      setAtualizandoCanva(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -651,14 +714,25 @@ export default function PainelProducaoMetasPage() {
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      className="targets-edit-all"
-                      onClick={startEditAll}
-                      disabled={!!saving || setores.length === 0}
-                    >
-                      Editar todas
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="targets-edit-all"
+                        onClick={() => void handleAtualizarCanva()}
+                        disabled={atualizandoCanva || !!saving || !mes}
+                        title="Atualiza a apresentação de metas no Canva com os dados do mês selecionado"
+                      >
+                        {atualizandoCanva ? 'Atualizando Canva…' : 'Atualizar Canva'}
+                      </button>
+                      <button
+                        type="button"
+                        className="targets-edit-all"
+                        onClick={startEditAll}
+                        disabled={!!saving || setores.length === 0}
+                      >
+                        Editar todas
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -697,7 +771,24 @@ export default function PainelProducaoMetasPage() {
             </div>
 
             {error && <p className="targets-feedback error">{error}</p>}
-            {success && <p className="targets-feedback success">{success}</p>}
+            {success && (
+              <p className="targets-feedback success">
+                {success}
+                {canvaEditUrl && (
+                  <>
+                    {' '}
+                    <a
+                      href={canvaEditUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ textDecoration: 'underline', fontWeight: 600 }}
+                    >
+                      Abrir apresentação no Canva
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
 
             {guia === 'metas' ? (
               <>

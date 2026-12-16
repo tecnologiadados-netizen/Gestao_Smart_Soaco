@@ -438,3 +438,52 @@ export async function insertPainelProducaoMes(): Promise<{ mes: string; meses: s
   const res = await apiFetch('/api/painel-producao/meses', { method: 'POST' });
   return parseJson(res);
 }
+
+export interface PainelProducaoCanvaStatus {
+  configured: boolean;
+  connected: boolean;
+  designId: string;
+  designUrl: string;
+  redirectUri: string;
+  updatedAt: string | null;
+}
+
+export interface PainelProducaoCanvaAtualizarResult {
+  mes: string;
+  designId: string;
+  editUrl: string;
+  camposAtualizados: string[];
+  camposNaoMapeados: string[];
+  totalCamposDataset: number;
+  resumoFaturamento?: {
+    liquido: number;
+    meta: number;
+    percentual: number;
+  };
+}
+
+export async function fetchPainelProducaoCanvaStatus(): Promise<PainelProducaoCanvaStatus> {
+  const res = await apiFetch('/api/painel-producao/canva/status');
+  return parseJson(res);
+}
+
+export async function fetchPainelProducaoCanvaAuthUrl(): Promise<{ url: string }> {
+  const res = await apiFetch('/api/painel-producao/canva/auth-url');
+  return parseJson(res);
+}
+
+export interface AtualizarApresentacaoCanvaPayload {
+  mes: string;
+  metaFaturamentoMes?: number;
+  metaFaturamentoProximoMes?: number;
+}
+
+export async function atualizarApresentacaoCanva(
+  payload: AtualizarApresentacaoCanvaPayload
+): Promise<PainelProducaoCanvaAtualizarResult> {
+  const res = await apiFetch('/api/painel-producao/canva/atualizar', {
+    method: 'POST',
+    body: payload,
+  });
+  return parseJson(res);
+}
