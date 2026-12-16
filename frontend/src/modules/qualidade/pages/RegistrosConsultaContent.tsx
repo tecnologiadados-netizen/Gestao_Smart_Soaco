@@ -4,7 +4,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import { tiposRegistroPermitidos, temExcluirRegistroQualidade } from "@/utils/qualidadePermissoes";
 import { Badge } from "@qualidade/components/ui/badge";
 import { Button } from "@qualidade/components/ui/button";
+import { AvaliacaoPainelDashboard } from "@qualidade/components/registros/avaliacao-painel-dashboard";
 import { AvaliacaoFornecedorConsultaPanel } from "@qualidade/components/registros/avaliacao-fornecedor-consulta-panel";
+import { RccPainelDashboard } from "@qualidade/components/registros/rcc-painel-dashboard";
+import { RncPainelDashboard } from "@qualidade/components/registros/rnc-painel-dashboard";
 import { CodigoDocumentoCell } from "@qualidade/components/registros/codigo-documento-cell";
 import {
   Table,
@@ -138,6 +141,7 @@ export function RegistrosConsultaContent() {
 
   const tipoSelecionado = tipoFiltro;
   const isAvaliacaoView = tipoSelecionado === "avaliacao-fornecedor";
+  const visaoPainel = searchParams.get("visao") === "painel";
 
   useEffect(() => {
     const tipoParam = searchParams.get("tipo");
@@ -210,7 +214,18 @@ export function RegistrosConsultaContent() {
   function atualizarTipoFiltro(value: ModuloRegistroTipo) {
     grade.limparFiltrosGrade();
     setTipoFiltro(value);
-    navigate(`/qualidade/registros/consulta?tipo=${value}`, { replace: true });
+    const params = new URLSearchParams();
+    params.set("tipo", value);
+    if (searchParams.get("visao") === "painel") params.set("visao", "painel");
+    navigate(`/qualidade/registros/consulta?${params.toString()}`, { replace: true });
+  }
+
+  function atualizarVisao(painel: boolean) {
+    const params = new URLSearchParams(searchParams);
+    params.set("tipo", tipoSelecionado);
+    if (painel) params.set("visao", "painel");
+    else params.delete("visao");
+    navigate(`/qualidade/registros/consulta?${params.toString()}`, { replace: true });
   }
 
   const contagensPorTipo = useMemo(() => {
@@ -411,7 +426,9 @@ export function RegistrosConsultaContent() {
             Consulta de registros
           </h1>
           <p className="text-sm text-muted-foreground">
-            {contagemExibida} {rotuloContagem}
+            {visaoPainel
+              ? `Painel de ${moduloRegistroTipoLabelsCurto[tipoSelecionado]}`
+              : `${contagemExibida} ${rotuloContagem}`}
           </p>
         </div>
         <Link to={novoRegistroHref(tipoFiltro)}>
@@ -470,6 +487,59 @@ export function RegistrosConsultaContent() {
         })}
       </div>
 
+      <div
+        role="tablist"
+        aria-label={`Visão de ${moduloRegistroTipoLabelsCurto[tipoSelecionado]}`}
+        className="inline-flex rounded-lg bg-muted p-1"
+      >
+        {(
+          [
+            ["consulta", "Consulta"],
+            ["painel", "Painel"],
+          ] as const
+        ).map(([id, rotulo]) => {
+          const ativa = id === "painel" ? visaoPainel : !visaoPainel;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={ativa}
+              onClick={() => atualizarVisao(id === "painel")}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                ativa
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {rotulo}
+            </button>
+          );
+        })}
+      </div>
+
+      {visaoPainel ? (
+        tipoSelecionado === "rnc" ? (
+          <RncPainelDashboard
+            registros={registros}
+            onAbrirRegistro={(id) => {
+              setAbrirEmEdicao(false);
+              setRegistroSelecionadoId(id);
+            }}
+          />
+        ) : tipoSelecionado === "rcc" ? (
+          <RccPainelDashboard
+            registros={registros}
+            onAbrirRegistro={(id) => {
+              setAbrirEmEdicao(false);
+              setRegistroSelecionadoId(id);
+            }}
+          />
+        ) : (
+          <AvaliacaoPainelDashboard avaliacoes={avaliacoes} />
+        )
+      ) : (
       <div className="sgq-table-surface overflow-hidden rounded-xl border border-border bg-card shadow-sm ring-1 ring-foreground/6">
         {isAvaliacaoView ? (
           <AvaliacaoFornecedorConsultaPanel
@@ -621,6 +691,7 @@ export function RegistrosConsultaContent() {
           </>
         )}
       </div>
+      )}
 
       {!isAvaliacaoView ? (
         <RegistroDetalheDialog
