@@ -11,18 +11,29 @@ import { createDemoRoot } from './defaults';
 import { bezierPath, computeLayout, measureObservation, measureText } from './layout';
 import {
   addChildToNode,
+  addObservation,
   branchSelected,
+  copySelectionForest,
+  countNodesInForest,
   deleteNodes,
   findNode,
   findParent,
+  isNodeSelKey,
   isRoot,
+  listObservations,
   moveObservation,
   moveSelection,
+  normalizeMindMapRoot,
+  obsSelKey,
+  parseObsSelKey,
+  pasteForestUnder,
+  removeObservationsAt,
   resetOffsets,
   resizeNode,
+  selectionForestRoots,
   setCollapsed,
-  setObservation,
   updateNodeInTree,
+  updateObservationAt,
 } from './treeUtils';
 import { useMindMapHistory } from './useMindMapHistory';
 import type { MindMapNode } from './types';
@@ -30,8 +41,11 @@ import {
   DEFAULT_OBS_OFFSET_Y,
   EDGE_COLOR,
   FONT_FAMILIES,
+  MAX_NODE_OBSERVATIONS,
   MIN_NODE_H,
   MIN_NODE_W,
+  MIN_OBS_H,
+  MIN_OBS_W,
   OBS_EDGE_COLOR,
   PALETTE_COLORS,
 } from './types';
@@ -50,12 +64,15 @@ const BTN_SECONDARY =
 const BTN_PRIMARY =
   'px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-medium text-sm transition';
 
-const MAX_NODE_EDIT_H = 200;
+/** Teto alto só para o textarea; a caixinha cresce com o texto (sem cortar). */
+const MAX_NODE_EDIT_H = 1200;
 const MAX_OBS_EDIT_H = 160;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2;
 const ZOOM_WHEEL_SENSITIVITY = 0.002;
 const ZOOM_BTN_STEP = 0.12;
+/** Debounce do salvamento automático após alterações. */
+const AUTOSAVE_MS = 1200;
 
 function BotaoTelaCheia({ ativo, onClick }: { ativo: boolean; onClick: () => void }) {
   return (
@@ -95,13 +112,23 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
   const [logoBase64, setLogoBase64] = useState<string | null>(null);
   const [confirmSairAberto, setConfirmSairAberto] = useState(false);
   const [telaCheia, setTelaCheia] = useState(false);
+  const [sideAberto, setSideAberto] = useState(true);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const { root, setRoot, undo, redo, resetHistory } = useMindMapHistory(createDemoRoot());
+  const {
+    root,
+    setRoot,
+    undo,
+    redo,
+    checkpoint,
+    resetHistory,
+    canUndo,
+    canRedo,
+  } = useMindMapHistory(createDemoRoot());
   const [selection, setSelection] = useState<Set<string>>(() => new Set([root.id]));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
-  const [editingObsId, setEditingObsId] = useState<string | null>(null);
+  const [editingObs, setEditingObs] = useState<{ nodeId: string; index: number } | null>(null);
   const [editObsText, setEditObsText] = useState('');
 
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -113,8 +140,29 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
   const [isPanning, setIsPanning] = useState(false);
   const marqueeRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const resizeRef = useRef<{ id: string; startW: number; startH: number; startX: number; startY: number } | null>(null);
-  const obsDragRef = useRef<{ id: string; startX: number; startY: number } | null>(null);
+  const obsDragRef = useRef<{
+    nodeId: string;
+    index: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  /** Floresta copiada (Ctrl/⌘+C) para colar sob outro pai. */
+  const clipboardRef = useRef<MindMapNode[]>([]);
+  const [clipboardCount, setClipboardCount] = useState(0);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const dirtyGenRef = useRef(0);
+  const savingRef = useRef(false);
+  const mapUidRef = useRef(mapUid);
+  const savePayloadRef = useRef({
+    mapName,
+    mapDescription,
+    root,
+    pan,
+    zoom,
+  });
+  mapUidRef.current = mapUid;
+  savePayloadRef.current = { mapName, mapDescription, root, pan, zoom };
 
   const layout = useMemo(() => computeLayout(root), [root]);
 
@@ -135,8 +183,9 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         setMapDescription(m.mapDescription ?? '');
         setPan(m.pan);
         setZoom(m.zoom);
-        resetHistory(m.root as MindMapNode);
-        setSelection(new Set([m.root.id]));
+        const normalized = normalizeMindMapRoot(m.root as MindMapNode);
+        resetHistory(normalized);
+        setSelection(new Set([normalized.id]));
         setDirty(false);
       })
       .catch((e) => setStatusMsg(e instanceof Error ? e.message : 'Erro ao carregar.'))
@@ -144,7 +193,9 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
   }, [mapId, resetHistory]);
 
   const markDirty = useCallback(() => {
-    if (canEdit) setDirty(true);
+    if (!canEdit) return;
+    dirtyGenRef.current += 1;
+    setDirty(true);
   }, [canEdit]);
 
   const startPanDrag = useCallback(
@@ -178,42 +229,61 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
     [pan, zoom]
   );
 
-  const handleSave = useCallback(async (): Promise<boolean> => {
-    if (!canEdit) return false;
-    setSaving(true);
-    setStatusMsg('');
-    try {
-      const payload = {
-        name: mapName.trim() || 'Novo mapa',
-        mapDescription: mapDescription.trim() || undefined,
-        root,
-        pan,
-        zoom,
-      };
-      if (mapUid) {
-        const saved = await updateMindMap(mapUid, payload);
+  const handleSave = useCallback(
+    async (opts?: { silent?: boolean }): Promise<boolean> => {
+      if (!canEdit) return false;
+      if (savingRef.current) return false;
+      const silent = opts?.silent === true;
+      const genAtStart = dirtyGenRef.current;
+      savingRef.current = true;
+      setSaving(true);
+      if (!silent) setStatusMsg('');
+      else setStatusMsg('Salvando…');
+      try {
+        const snap = savePayloadRef.current;
+        const payload = {
+          name: snap.mapName.trim() || 'Novo mapa',
+          mapDescription: snap.mapDescription.trim() || undefined,
+          root: normalizeMindMapRoot(snap.root),
+          pan: snap.pan,
+          zoom: snap.zoom,
+        };
+        const uid = mapUidRef.current;
+        const saved = uid
+          ? await updateMindMap(uid, payload)
+          : await createMindMap(payload);
         setMapUid(saved.id);
-        setDirty(false);
-        setStatusMsg('Salvo.');
+        mapUidRef.current = saved.id;
+        if (dirtyGenRef.current === genAtStart) setDirty(false);
+        setStatusMsg(silent ? 'Salvo automaticamente.' : 'Salvo.');
         onSaved?.();
         return true;
+      } catch (e) {
+        setStatusMsg(e instanceof Error ? e.message : 'Erro ao salvar.');
+        return false;
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
       }
-      const saved = await createMindMap(payload);
-      setMapUid(saved.id);
-      setDirty(false);
-      setStatusMsg('Salvo.');
-      onSaved?.();
-      return true;
-    } catch (e) {
-      setStatusMsg(e instanceof Error ? e.message : 'Erro ao salvar.');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, [canEdit, mapName, mapDescription, root, pan, zoom, mapUid, onSaved]);
+    },
+    [canEdit, onSaved]
+  );
+
+  /** Autosave com debounce após alterações. */
+  useEffect(() => {
+    if (!canEdit || loading || !dirty) return;
+    const t = window.setTimeout(() => {
+      void handleSave({ silent: true });
+    }, AUTOSAVE_MS);
+    return () => window.clearTimeout(t);
+  }, [canEdit, loading, dirty, root, mapName, mapDescription, pan, zoom, handleSave]);
+
+  const selectedNodeIds = useCallback(() => {
+    return [...selection].filter(isNodeSelKey);
+  }, [selection]);
 
   const addChild = useCallback(() => {
-    const ids = [...selection];
+    const ids = selectedNodeIds();
     if (ids.length === 0) return;
     let newId = '';
     setRoot((r) => {
@@ -229,44 +299,176 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
     });
     markDirty();
     if (newId) setSelection(new Set([newId]));
-  }, [selection, setRoot, markDirty]);
+  }, [selectedNodeIds, setRoot, markDirty]);
 
   const deleteSelected = useCallback(() => {
-    const ids = new Set([...selection].filter((id) => !isRoot(root, id)));
-    if (ids.size === 0) return;
-    setRoot((r) => deleteNodes(r, ids));
+    const nodeIds = new Set<string>();
+    const obsByNode = new Map<string, number[]>();
+    for (const key of selection) {
+      const obs = parseObsSelKey(key);
+      if (obs) {
+        const arr = obsByNode.get(obs.nodeId) ?? [];
+        arr.push(obs.index);
+        obsByNode.set(obs.nodeId, arr);
+        continue;
+      }
+      if (!isRoot(root, key)) nodeIds.add(key);
+    }
+    if (nodeIds.size === 0 && obsByNode.size === 0) return;
+    setRoot((r) => {
+      let next = r;
+      for (const [nodeId, indices] of obsByNode) {
+        if (nodeIds.has(nodeId)) continue; // nó apagado leva as observações junto
+        next = removeObservationsAt(next, nodeId, indices);
+      }
+      if (nodeIds.size > 0) next = deleteNodes(next, nodeIds);
+      return next;
+    });
     setSelection(new Set([root.id]));
+    setEditingObs(null);
     markDirty();
   }, [selection, root, setRoot, markDirty]);
 
+  const copySelected = useCallback(() => {
+    if (!canEdit) return;
+    const ids = new Set(selectedNodeIds());
+    const forest = copySelectionForest(root, ids);
+    if (forest.length === 0) {
+      setStatusMsg('Selecione caixinhas (exceto a raiz) para copiar.');
+      return;
+    }
+    clipboardRef.current = forest;
+    const total = countNodesInForest(forest);
+    setClipboardCount(total);
+    setStatusMsg(
+      total === 1
+        ? '1 caixinha copiada. Selecione o pai e cole (Ctrl/⌘+V).'
+        : `${total} caixinhas copiadas. Selecione o pai e cole (Ctrl/⌘+V).`
+    );
+  }, [canEdit, selectedNodeIds, root]);
+
+  /** Copia para a área de transferência e remove as caixinhas (e subárvores) de origem. */
+  const cutSelected = useCallback(() => {
+    if (!canEdit) return;
+    const ids = new Set(selectedNodeIds());
+    const roots = selectionForestRoots(root, ids);
+    if (roots.length === 0) {
+      setStatusMsg('Selecione caixinhas (exceto a raiz) para recortar.');
+      return;
+    }
+    const forest = copySelectionForest(root, ids);
+    clipboardRef.current = forest;
+    const total = countNodesInForest(forest);
+    setClipboardCount(total);
+    const rootIds = new Set(roots.map((n) => n.id));
+    setRoot((r) => deleteNodes(r, rootIds));
+    setSelection(new Set([root.id]));
+    setEditingObs(null);
+    markDirty();
+    setStatusMsg(
+      total === 1
+        ? '1 caixinha recortada. Selecione o pai e cole (Ctrl/⌘+V).'
+        : `${total} caixinhas recortadas. Selecione o pai e cole (Ctrl/⌘+V).`
+    );
+  }, [canEdit, selectedNodeIds, root, setRoot, markDirty]);
+
+  const pasteUnderSelected = useCallback(() => {
+    if (!canEdit) return;
+    const forest = clipboardRef.current;
+    if (forest.length === 0) {
+      setStatusMsg('Área de transferência vazia. Copie ou recorte caixinhas antes (Ctrl/⌘+C ou Ctrl/⌘+X).');
+      return;
+    }
+    const parents = selectedNodeIds();
+    if (parents.length !== 1) {
+      setStatusMsg('Selecione exatamente uma caixinha pai para colar.');
+      return;
+    }
+    const parentId = parents[0]!;
+    if (!findNode(root, parentId)) {
+      setStatusMsg('Caixinha pai não encontrada.');
+      return;
+    }
+    let pastedIds: string[] = [];
+    setRoot((r) => {
+      const result = pasteForestUnder(r, parentId, forest);
+      pastedIds = result.pastedIds;
+      return result.root;
+    });
+    if (pastedIds.length > 0) {
+      setSelection(new Set(pastedIds));
+      markDirty();
+      const total = countNodesInForest(forest);
+      setStatusMsg(
+        total === 1 ? '1 caixinha colada.' : `${total} caixinhas coladas como filhas.`
+      );
+    }
+  }, [canEdit, selectedNodeIds, root, setRoot, markDirty]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editingId || editingObsId) return;
+      if (editingId || editingObs) return;
+      const target = e.target;
+      const inField =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      // Ctrl (Windows/Linux) ou ⌘ Cmd (Mac)
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key === 's') {
+      const code = e.code;
+
+      if (mod && code === 'KeyS') {
         e.preventDefault();
         void handleSave();
+        return;
       }
-      if (canEdit && mod && e.key === 'z') {
+      if (canEdit && !inField && mod && code === 'KeyZ' && e.shiftKey) {
+        // Mac: ⌘+Shift+Z = refazer
         e.preventDefault();
-        undo();
-        markDirty();
+        if (redo()) markDirty();
+        return;
       }
-      if (canEdit && mod && e.key === 'y') {
+      if (canEdit && !inField && mod && code === 'KeyZ' && !e.shiftKey) {
         e.preventDefault();
-        redo();
-        markDirty();
+        if (undo()) markDirty();
+        return;
+      }
+      if (canEdit && !inField && mod && code === 'KeyY') {
+        e.preventDefault();
+        if (redo()) markDirty();
+        return;
+      }
+      if (canEdit && !inField && mod && code === 'KeyC') {
+        e.preventDefault();
+        copySelected();
+        return;
+      }
+      if (canEdit && !inField && mod && code === 'KeyX') {
+        e.preventDefault();
+        cutSelected();
+        return;
+      }
+      if (canEdit && !inField && mod && code === 'KeyV') {
+        e.preventDefault();
+        pasteUnderSelected();
+        return;
       }
       if (
         canEdit &&
-        ((mod && (e.key === 'd' || e.key === '+')) || (mod && e.shiftKey && e.key === '='))
+        !inField &&
+        mod &&
+        (code === 'KeyD' || code === 'Equal' || code === 'NumpadAdd')
       ) {
         e.preventDefault();
         addChild();
+        return;
       }
-      if (canEdit && e.key === 'Delete') {
+      if (canEdit && !inField && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault();
         deleteSelected();
+        return;
       }
       if (e.key === 'Escape') {
         setSelection(new Set([root.id]));
@@ -274,14 +476,29 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingId, editingObsId, handleSave, undo, redo, markDirty, addChild, deleteSelected, root.id, canEdit]);
+  }, [
+    editingId,
+    editingObs,
+    handleSave,
+    undo,
+    redo,
+    markDirty,
+    addChild,
+    deleteSelected,
+    copySelected,
+    cutSelected,
+    pasteUnderSelected,
+    root.id,
+    canEdit,
+  ]);
 
   const realign = useCallback(() => {
     if (!canEdit) return;
-    const ids = selection.size >= 2 ? selection : undefined;
+    const nodeIds = selectedNodeIds();
+    const ids = nodeIds.length >= 2 ? new Set(nodeIds) : undefined;
     setRoot((r) => resetOffsets(r, ids), false);
     markDirty();
-  }, [canEdit, selection, setRoot, markDirty]);
+  }, [canEdit, selectedNodeIds, setRoot, markDirty]);
 
   const fitView = useCallback(() => {
     const el = canvasRef.current;
@@ -367,90 +584,96 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
     return () => el.removeEventListener('wheel', onWheel);
   }, [loading, zoomAtScreen]);
 
+  /** Atualiza o texto ao vivo para o layout redimensionar a caixinha (nodeSize mede node.text). */
   useEffect(() => {
     if (!editingId) return;
     setRoot((r) => {
       const node = findNode(r, editingId);
       if (!node) return r;
-      const m = measureText(editText, node.fontSize, node.fontFamily, 280);
-      return updateNodeInTree(r, editingId, (n) => ({
-        ...n,
-        width: m.width,
-        height: Math.min(m.height, MAX_NODE_EDIT_H),
-      }));
+      if (node.text === editText && !node.userSized) return r;
+      return updateNodeInTree(r, editingId, (n) => {
+        if (!n.userSized) return { ...n, text: editText };
+        const m = measureText(editText, n.fontSize, n.fontFamily, n.width ?? 280);
+        return {
+          ...n,
+          text: editText,
+          height: Math.max(n.height ?? MIN_NODE_H, Math.min(m.height, MAX_NODE_EDIT_H)),
+        };
+      });
     }, false);
   }, [editText, editingId, setRoot]);
 
   useEffect(() => {
-    if (!editingObsId) return;
+    if (!editingObs) return;
     const m = measureObservation(editObsText);
-    setRoot(
-      (r) =>
-        setObservation(r, editingObsId, {
-          text: editObsText,
-          ...(findNode(r, editingObsId)?.observation ?? {}),
-          width: m.width,
-          height: Math.min(m.height, MAX_OBS_EDIT_H),
-        }),
-      false
-    );
-  }, [editObsText, editingObsId, setRoot]);
-
-  useEffect(() => {
-    const ta = nodeTextareaRef.current;
-    if (ta && editingId) fitTextareaHeight(ta, MAX_NODE_EDIT_H - 16);
-  }, [editText, editingId, layout]);
+    setRoot((r) => {
+      const node = findNode(r, editingObs.nodeId);
+      const prev = node ? listObservations(node)[editingObs.index] : undefined;
+      // Mantém o balão durante a digitação mesmo se o texto ficar momentaneamente vazio.
+      return updateObservationAt(r, editingObs.nodeId, editingObs.index, {
+        text: editObsText || '…',
+        ...(prev ?? {}),
+        width: m.width,
+        height: Math.min(m.height, MAX_OBS_EDIT_H),
+      });
+    }, false);
+  }, [editObsText, editingObs, setRoot]);
 
   useEffect(() => {
     const ta = obsTextareaRef.current;
-    if (ta && editingObsId) fitTextareaHeight(ta, MAX_OBS_EDIT_H - 12);
-  }, [editObsText, editingObsId, layout]);
+    if (ta && editingObs) fitTextareaHeight(ta, MAX_OBS_EDIT_H - 12);
+  }, [editObsText, editingObs, layout]);
 
   const startEdit = (id: string, text: string) => {
+    checkpoint();
     setEditingId(id);
     setEditText(text);
   };
 
   const commitEdit = () => {
     if (!editingId) return;
-    setRoot((r) =>
-      updateNodeInTree(r, editingId, (n) => ({ ...n, text: editText.trim() || '…' }))
+    setRoot(
+      (r) => updateNodeInTree(r, editingId, (n) => ({ ...n, text: editText.trim() || '…' })),
+      false
     );
     setEditingId(null);
     markDirty();
   };
 
   const commitObsEdit = () => {
-    if (!editingObsId) return;
+    if (!editingObs) return;
     const texto = editObsText.trim();
-    setRoot((r) =>
-      setObservation(
+    const { nodeId, index } = editingObs;
+    setRoot((r) => {
+      const node = findNode(r, nodeId);
+      const prev = node ? listObservations(node)[index] : undefined;
+      return updateObservationAt(
         r,
-        editingObsId,
-        texto ? { text: texto, ...(findNode(r, editingObsId)?.observation ?? {}) } : undefined
-      )
-    );
-    setEditingObsId(null);
+        nodeId,
+        index,
+        texto ? { text: texto, ...(prev ?? {}) } : undefined
+      );
+    }, false);
+    setEditingObs(null);
     markDirty();
   };
 
-  const toggleObservation = (id: string) => {
+  /** Adiciona balão de observação (máx. 2); não remove — remoção é via Excluir/Delete. */
+  const addObservationBalloon = (id: string) => {
     const node = findNode(root, id);
     if (!node) return;
-    if (node.observation?.text?.trim()) {
-      setRoot((r) => setObservation(r, id, undefined));
-      if (editingObsId === id) setEditingObsId(null);
-    } else {
-      setRoot((r) =>
-        setObservation(r, id, {
-          text: 'Observação…',
-          offsetX: 4,
-          offsetY: (node.height ?? MIN_NODE_H) + DEFAULT_OBS_OFFSET_Y,
-        })
-      );
-      setEditingObsId(id);
-      setEditObsText('Observação…');
-    }
+    const existing = listObservations(node);
+    if (existing.length >= MAX_NODE_OBSERVATIONS) return;
+    const index = existing.length;
+    const draft = {
+      text: 'Observação…',
+      offsetX: 4 + index * (MIN_OBS_W + 12),
+      offsetY: (node.height ?? MIN_NODE_H) + DEFAULT_OBS_OFFSET_Y + index * (MIN_OBS_H + 10),
+    };
+    setRoot((r) => addObservation(r, id, draft));
+    setEditingObs({ nodeId: id, index });
+    setEditObsText(draft.text);
+    setSelection(new Set([obsSelKey(id, index)]));
     markDirty();
   };
 
@@ -519,7 +742,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         const dx = (e.clientX - d.startX) / zoom;
         const dy = (e.clientY - d.startY) / zoom;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-          setRoot((r) => moveObservation(r, d.id, dx, dy), false);
+          setRoot((r) => moveObservation(r, d.nodeId, d.index, dx, dy), false);
           obsDragRef.current = { ...d, startX: e.clientX, startY: e.clientY };
           markDirty();
         }
@@ -530,7 +753,10 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         const dx = (e.clientX - d.startX) / zoom;
         const dy = (e.clientY - d.startY) / zoom;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-          setRoot((r) => moveSelection(r, new Set(d.ids), dx, dy), false);
+          const nodeIds = d.ids.filter(isNodeSelKey);
+          if (nodeIds.length > 0) {
+            setRoot((r) => moveSelection(r, new Set(nodeIds), dx, dy), false);
+          }
           dragRef.current = { ...d, startX: e.clientX, startY: e.clientY };
           markDirty();
         }
@@ -564,6 +790,16 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
             hit.add(ln.id);
           }
         }
+        for (const obs of layout.observations) {
+          if (
+            obs.x + obs.width >= x0 &&
+            obs.x <= x1 &&
+            obs.y + obs.height >= y0 &&
+            obs.y <= y1
+          ) {
+            hit.add(obsSelKey(obs.nodeId, obs.index));
+          }
+        }
         if (hit.size) setSelection(hit);
         marqueeRef.current = null;
         setMarquee(null);
@@ -593,12 +829,19 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
   }, []);
 
   const handleSairClick = () => {
-    void sairTelaCheiaSeAtivo().then(() => {
+    void sairTelaCheiaSeAtivo().then(async () => {
       if (readOnly || !canEdit) {
         onSair();
         return;
       }
-      setConfirmSairAberto(true);
+      if (dirty) {
+        const ok = await handleSave({ silent: true });
+        if (!ok) {
+          setConfirmSairAberto(true);
+          return;
+        }
+      }
+      onSair();
     });
   };
 
@@ -641,8 +884,14 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
           Centralizar
         </button>
         {canEdit && (
-          <button type="button" className="mind-map-editor__menu-btn" onClick={() => void handleSave()} disabled={saving}>
-            Salvar
+          <button
+            type="button"
+            className="mind-map-editor__menu-btn"
+            onClick={() => void handleSave()}
+            disabled={saving || !dirty}
+            title={dirty ? 'Salvar agora (também há salvamento automático)' : 'Tudo salvo'}
+          >
+            {saving ? 'Salvando…' : dirty ? 'Salvar' : 'Salvo'}
           </button>
         )}
       </header>
@@ -665,13 +914,13 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         </span>
         {canEdit && (
           <>
-            <button type="button" onClick={addChild} title="Filho (Ctrl+D)">
+            <button type="button" onClick={addChild} title="Filho (Ctrl/⌘+D)">
               + Filho
             </button>
             <button
               type="button"
               onClick={() => {
-                setRoot((r) => branchSelected(r, selection));
+                setRoot((r) => branchSelected(r, new Set(selectedNodeIds())));
                 markDirty();
               }}
             >
@@ -679,6 +928,28 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
             </button>
             <button type="button" onClick={deleteSelected}>
               Excluir
+            </button>
+            <button
+              type="button"
+              onClick={copySelected}
+              title="Copiar caixinhas selecionadas (Ctrl/⌘+C)"
+            >
+              Copiar
+            </button>
+            <button
+              type="button"
+              onClick={cutSelected}
+              title="Recortar caixinhas selecionadas (Ctrl/⌘+X)"
+            >
+              Recortar
+            </button>
+            <button
+              type="button"
+              onClick={pasteUnderSelected}
+              title="Colar como filhas da caixinha selecionada (Ctrl/⌘+V)"
+              disabled={clipboardCount === 0}
+            >
+              Colar
             </button>
           </>
         )}
@@ -688,7 +959,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         <button
           type="button"
           onClick={() => {
-            setRoot((r) => setCollapsed(r, selection, false));
+            setRoot((r) => setCollapsed(r, new Set(selectedNodeIds()), false));
             if (canEdit) markDirty();
           }}
         >
@@ -697,7 +968,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
         <button
           type="button"
           onClick={() => {
-            setRoot((r) => setCollapsed(r, selection, true));
+            setRoot((r) => setCollapsed(r, new Set(selectedNodeIds()), true));
             if (canEdit) markDirty();
           }}
         >
@@ -715,7 +986,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                   onClick={() => {
                     setRoot((r) => {
                       let next = r;
-                      for (const id of selection) {
+                      for (const id of selectedNodeIds()) {
                         next = updateNodeInTree(next, id, (n) => ({ ...n, color: c }));
                       }
                       return next;
@@ -730,7 +1001,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                 const font = e.target.value;
                 setRoot((r) => {
                   let next = r;
-                  for (const id of selection) {
+                  for (const id of selectedNodeIds()) {
                     next = updateNodeInTree(next, id, (n) => ({ ...n, fontFamily: font }));
                   }
                   return next;
@@ -750,7 +1021,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
               onClick={() => {
                 setRoot((r) => {
                   let next = r;
-                  for (const id of selection) {
+                  for (const id of selectedNodeIds()) {
                     next = updateNodeInTree(next, id, (n) => ({
                       ...n,
                       fontSize: Math.min(28, n.fontSize + 1),
@@ -768,7 +1039,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
               onClick={() => {
                 setRoot((r) => {
                   let next = r;
-                  for (const id of selection) {
+                  for (const id of selectedNodeIds()) {
                     next = updateNodeInTree(next, id, (n) => ({
                       ...n,
                       fontSize: Math.max(10, n.fontSize - 1),
@@ -781,10 +1052,24 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
             >
               A−
             </button>
-            <button type="button" onClick={undo}>
+            <button
+              type="button"
+              onClick={() => {
+                if (undo()) markDirty();
+              }}
+              disabled={!canUndo}
+              title="Desfazer (Ctrl/⌘+Z)"
+            >
               Desfazer
             </button>
-            <button type="button" onClick={redo}>
+            <button
+              type="button"
+              onClick={() => {
+                if (redo()) markDirty();
+              }}
+              disabled={!canRedo}
+              title="Refazer (Ctrl/⌘+Y ou ⌘+Shift+Z)"
+            >
               Refazer
             </button>
           </>
@@ -805,6 +1090,61 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
       {statusMsg && <div className="mind-map-editor__status">{statusMsg}</div>}
 
       <div className="mind-map-editor__body">
+        <aside
+          className={`mind-map-editor__side${sideAberto ? '' : ' mind-map-editor__side--collapsed'}`}
+          aria-label="Título e descrição do mapa"
+        >
+          {sideAberto ? (
+            <>
+              <div className="mind-map-editor__side-head">
+                <span className="mind-map-editor__side-head-title">Mapa</span>
+                <button
+                  type="button"
+                  className="mind-map-editor__side-toggle"
+                  title="Recolher painel"
+                  aria-label="Recolher painel lateral"
+                  aria-expanded={true}
+                  onClick={() => setSideAberto(false)}
+                >
+                  ‹
+                </button>
+              </div>
+              <label htmlFor="mm-map-title">Título do mapa</label>
+              <input
+                id="mm-map-title"
+                value={mapName}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  setMapName(e.target.value);
+                  markDirty();
+                }}
+              />
+              <label htmlFor="mm-map-desc">Descrição do mapa</label>
+              <textarea
+                id="mm-map-desc"
+                value={mapDescription}
+                disabled={!canEdit}
+                placeholder="Descrição exibida no painel e no PDF (não é o texto do nó raiz)"
+                onChange={(e) => {
+                  setMapDescription(e.target.value);
+                  markDirty();
+                }}
+              />
+            </>
+          ) : (
+            <button
+              type="button"
+              className="mind-map-editor__side-expand"
+              title="Expandir painel (título e descrição)"
+              aria-label="Expandir painel lateral"
+              aria-expanded={false}
+              onClick={() => setSideAberto(true)}
+            >
+              ›
+            </button>
+          )}
+        </aside>
+
         <div className="mind-map-editor__canvas-wrap">
           <div
             ref={canvasRef}
@@ -839,7 +1179,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                 ))}
                 {layout.noteEdges.map((e) => (
                   <path
-                    key={`obs-${e.nodeId}`}
+                    key={`obs-${e.nodeId}-${e.index}`}
                     d={bezierPath(e.x1, e.y1, e.x2, e.y2)}
                     fill="none"
                     stroke={OBS_EDGE_COLOR}
@@ -851,6 +1191,8 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
               {layout.nodes.map((ln) => {
                 const sel = selection.has(ln.id);
                 const isEdit = editingId === ln.id;
+                const obsCount = listObservations(ln.node).length;
+                const podeAddObs = obsCount < MAX_NODE_OBSERVATIONS;
                 return (
                   <div
                     key={ln.id}
@@ -876,6 +1218,8 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                       }
                       e.stopPropagation();
                       if (e.button !== 0) return;
+                      // Em edição: deixa o textarea selecionar texto (não arrasta a caixinha).
+                      if (isEdit) return;
                       toggleSelect(ln.id, e);
                       dragRef.current = {
                         startX: e.clientX,
@@ -893,11 +1237,9 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                         ref={nodeTextareaRef}
                         autoFocus
                         value={editText}
-                        onChange={(ev) => {
-                          setEditText(ev.target.value);
-                          fitTextareaHeight(ev.target, MAX_NODE_EDIT_H - 16);
-                        }}
+                        onChange={(ev) => setEditText(ev.target.value)}
                         onBlur={commitEdit}
+                        onMouseDown={(e) => e.stopPropagation()}
                         onKeyDown={(ev) => {
                           if (ev.key === 'Enter' && !ev.shiftKey) {
                             ev.preventDefault();
@@ -905,7 +1247,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                           }
                         }}
                         className="mind-map-editor__inline-textarea"
-                        style={{ width: '100%', border: 'none', font: 'inherit' }}
+                        style={{ border: 'none', font: 'inherit' }}
                       />
                     ) : (
                       ln.node.text
@@ -958,22 +1300,20 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                           <button
                             type="button"
                             title={
-                              ln.node.observation?.text
-                                ? canEdit
-                                  ? 'Editar observação (não é ramificação)'
-                                  : 'Observação sobre este passo'
-                                : canEdit
-                                  ? 'Adicionar observação com linha tracejada'
+                              canEdit
+                                ? podeAddObs
+                                  ? `Adicionar observação (${obsCount}/${MAX_NODE_OBSERVATIONS})`
+                                  : `Máximo de ${MAX_NODE_OBSERVATIONS} observações`
+                                : obsCount > 0
+                                  ? 'Observação sobre este passo'
                                   : 'Sem observação'
                             }
-                            className={
-                              ln.node.observation?.text ? 'mind-map-editor__obs-btn--on' : undefined
-                            }
-                            disabled={!canEdit && !ln.node.observation?.text}
+                            className={obsCount > 0 ? 'mind-map-editor__obs-btn--on' : undefined}
+                            disabled={!canEdit || !podeAddObs}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (!canEdit) return;
-                              toggleObservation(ln.id);
+                              if (!canEdit || !podeAddObs) return;
+                              addObservationBalloon(ln.id);
                             }}
                           >
                             💬
@@ -1000,11 +1340,14 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                 );
               })}
               {layout.observations.map((obs) => {
-                const isObsEdit = editingObsId === obs.nodeId;
+                const obsKey = obsSelKey(obs.nodeId, obs.index);
+                const isObsEdit =
+                  editingObs?.nodeId === obs.nodeId && editingObs.index === obs.index;
+                const obsSelected = selection.has(obsKey);
                 return (
                   <div
-                    key={`obs-bubble-${obs.nodeId}`}
-                    className={`mind-map-editor__observation${selection.has(obs.nodeId) ? ' selected' : ''}`}
+                    key={`obs-bubble-${obs.nodeId}-${obs.index}`}
+                    className={`mind-map-editor__observation${obsSelected ? ' selected' : ''}`}
                     style={{
                       left: obs.x,
                       top: obs.y,
@@ -1023,9 +1366,11 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                       }
                       e.stopPropagation();
                       if (e.button !== 0) return;
-                      setSelection(new Set([obs.nodeId]));
+                      if (isObsEdit) return;
+                      toggleSelect(obsKey, e);
                       obsDragRef.current = {
-                        id: obs.nodeId,
+                        nodeId: obs.nodeId,
+                        index: obs.index,
                         startX: e.clientX,
                         startY: e.clientY,
                       };
@@ -1033,7 +1378,8 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                       if (canEdit) {
-                        setEditingObsId(obs.nodeId);
+                        checkpoint();
+                        setEditingObs({ nodeId: obs.nodeId, index: obs.index });
                         setEditObsText(obs.text);
                       }
                     }}
@@ -1048,6 +1394,7 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
                           fitTextareaHeight(ev.target, MAX_OBS_EDIT_H - 12);
                         }}
                         onBlur={commitObsEdit}
+                        onMouseDown={(e) => e.stopPropagation()}
                         onKeyDown={(ev) => {
                           if (ev.key === 'Enter' && !ev.shiftKey) {
                             ev.preventDefault();
@@ -1072,30 +1419,6 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
             )}
           </div>
         </div>
-
-        <aside className="mind-map-editor__side">
-          <label htmlFor="mm-map-title">Título do mapa</label>
-          <input
-            id="mm-map-title"
-            value={mapName}
-            disabled={!canEdit}
-            onChange={(e) => {
-              setMapName(e.target.value);
-              markDirty();
-            }}
-          />
-          <label htmlFor="mm-map-desc">Descrição do mapa</label>
-          <textarea
-            id="mm-map-desc"
-            value={mapDescription}
-            disabled={!canEdit}
-            placeholder="Descrição exibida no painel e no PDF (não é o texto do nó raiz)"
-            onChange={(e) => {
-              setMapDescription(e.target.value);
-              markDirty();
-            }}
-          />
-        </aside>
       </div>
 
       {confirmSairAberto && (

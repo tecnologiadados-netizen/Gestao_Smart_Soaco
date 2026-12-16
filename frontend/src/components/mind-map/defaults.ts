@@ -45,6 +45,22 @@ export function cloneNode(node: MindMapNode): MindMapNode {
   };
 }
 
+/** Cópia profunda com novos ids (para colar sem colidir com a árvore original). */
+export function cloneNodeWithNewIds(node: MindMapNode): MindMapNode {
+  const { observation: _legacy, ...rest } = node;
+  return {
+    ...rest,
+    id: newNodeId(),
+    observation: undefined,
+    observations: node.observations
+      ? node.observations.map((o) => ({ ...o }))
+      : node.observation
+        ? [{ ...node.observation }]
+        : undefined,
+    children: node.children.map(cloneNodeWithNewIds),
+  };
+}
+
 export function cloneRoot(root: MindMapNode): MindMapNode {
   return cloneNode(root);
 }
