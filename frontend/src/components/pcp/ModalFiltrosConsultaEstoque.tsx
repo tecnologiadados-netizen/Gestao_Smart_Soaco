@@ -28,6 +28,7 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export type FiltrosConsultaEstoqueState = {
   codigos: string;
   descricoes: string;
+  /** Atributo Nomus “Tipo de material” (pipe-separated). */
   tipos: string;
   grupos: string;
   coletas: string;
@@ -81,7 +82,7 @@ type Props = {
    */
   avisoEscolhaProdutoPendente?: boolean;
   opcoes: OpcoesFiltroConsultaEstoque;
-  /** `cobertura` oculta pedido, tipo, grupo, setor, subgrupos e sim/não de empenho/saldo. */
+  /** `cobertura` oculta pedido, tipo de material, grupo, setor, subgrupos e sim/não de empenho/saldo. */
   modo?: 'consulta' | 'cobertura';
   origensEmpenho?: string;
   onOrigensEmpenhoChange?: (v: string) => void;
@@ -488,14 +489,14 @@ export default function ModalFiltrosConsultaEstoque({
                 {!isCobertura && (
                   <div className="min-w-0">
                     <MultiSelectWithSearch
-                      label="Tipo de produto"
+                      label="Tipo de material"
                       placeholder="Todos"
                       options={opcoes.tipos}
                       value={filtros.tipos}
                       onChange={(v) => onChange({ tipos: v })}
                       labelClass={labelClass}
                       inputClass={inputClass}
-                      optionLabel="tipos"
+                      optionLabel="tipos de material"
                       valueSeparator="|"
                       fillContainer
                     dropdownPortal
