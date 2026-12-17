@@ -29,6 +29,7 @@ import {
   type DfcTipoRefLancamento,
 } from '../../api/dfcPrioridade';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
+import { randomUUID } from '../../utils/randomUUID';
 import { FILTRO_COR_QUALQUER } from '../../components/grade/GradeFiltroExcelPortal';
 import { compareRowsBySortLevels, useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 import {
@@ -1912,7 +1913,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
           ordemId: niveisCor.length === 1 ? niveisCor[0].corId : null,
           onClassificar: (id) => {
             const desligar = niveisCor.length === 1 && niveisCor[0].corId === id && niveisCor[0].posicao === 'superior';
-            setNiveisCor(desligar ? [] : [{ id: crypto.randomUUID(), corId: id, posicao: 'superior' }]);
+            setNiveisCor(desligar ? [] : [{ id: randomUUID(), corId: id, posicao: 'superior' }]);
             grade.setSortState(desligar ? null : { key: 'anotacao', direction: 'asc' });
             grade.setSortLevels([]);
             grade.fecharFiltroExcel();

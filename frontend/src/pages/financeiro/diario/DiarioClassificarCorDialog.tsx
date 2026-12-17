@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CorCabecalhoGrade } from '../../../components/grade/GradeFiltroExcelPortal';
+import { randomUUID } from '../../../utils/randomUUID';
 
 export type PosicaoClassificacaoCor = 'superior' | 'inferior';
 
@@ -79,7 +80,7 @@ function SeletorCorClassificacao({
 function novoNivel(cores: CorCabecalhoGrade[], usados: Set<string>): NivelClassificacaoCor {
   const livre = cores.find((cor) => !usados.has(cor.id)) ?? cores[0];
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     corId: livre?.id ?? '',
     posicao: 'superior',
   };
