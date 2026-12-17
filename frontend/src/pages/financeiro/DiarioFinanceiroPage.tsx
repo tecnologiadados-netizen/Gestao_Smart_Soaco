@@ -42,6 +42,7 @@ import {
   exportarDiarioContasPagarPdf,
 } from './diario/exportDiarioContasPagar';
 import { DescricaoReprogramadaGrade } from './diario/descricaoReprogramada';
+import { atualizarBancoAprovacaoSalvo, lerBancosAprovacaoSalvos } from './diario/bancosAprovacaoStorage';
 import { DiarioAnotacaoCelula } from './diario/DiarioAnotacaoCelula';
 import { DiarioClassificarCorDialog, type NivelClassificacaoCor } from './diario/DiarioClassificarCorDialog';
 import { DiarioPaletaCorExcel } from './diario/DiarioPaletaCorExcel';
@@ -360,7 +361,9 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
   const [classificarCorAberto, setClassificarCorAberto] = useState(false);
   const [linhas, setLinhas] = useState<DiarioContaPagarLinha[]>([]);
   const [selecionadas, setSelecionadas] = useState<Set<string>>(() => new Set());
-  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>({});
+  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>(() =>
+    modo?.aprovacao ? lerBancosAprovacaoSalvos() : {},
+  );
   const [aprovacaoVencidos, setAprovacaoVencidos] = useState<DiarioVencidosAprovacaoSelecao[]>([]);
   const [modalAberto, setModalAberto] = useState(false);
   const [modalLinhas, setModalLinhas] = useState<DiarioContaPagarLinha[]>([]);
@@ -504,7 +507,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
         }),
       );
       setSelecionadas(new Set());
-      setBancosAprovacao({});
+      setBancosAprovacao(modo?.aprovacao ? lerBancosAprovacaoSalvos() : {});
       setCargaTick((n) => n + 1);
       const partes = [res.erroShop9, res.erroNomus].filter(Boolean);
       setAviso(partes.length > 0 ? partes.join(' · ') : null);
@@ -516,7 +519,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
     } finally {
       setLoading(false);
     }
-  }, [carregarPrioridades, modo?.processoId, modo?.resultadoAprovacao]);
+  }, [carregarPrioridades, modo?.aprovacao, modo?.processoId, modo?.resultadoAprovacao]);
 
   useEffect(() => {
     void carregar(inicial.inicio, inicial.fim);
@@ -1315,10 +1318,11 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
               value={bancosAprovacao[chave] ?? ''}
               maxLength={100}
               disabled={!podeAprovarConta(l)}
-              onChange={(evento) => setBancosAprovacao((atual) => ({
-                ...atual,
-                [chave]: evento.target.value.toLocaleUpperCase('pt-BR'),
-              }))}
+              onChange={(evento) => {
+                const banco = evento.target.value.toLocaleUpperCase('pt-BR');
+                atualizarBancoAprovacaoSalvo(chave, banco);
+                setBancosAprovacao((atual) => ({ ...atual, [chave]: banco }));
+              }}
               placeholder="Digite o banco"
               aria-label={`Banco da conta ${l.codigo}`}
               className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-xs uppercase text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-700"

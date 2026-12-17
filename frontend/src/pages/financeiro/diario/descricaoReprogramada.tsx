@@ -5,11 +5,20 @@ export type TrechoDescricao = { texto: string; destaque: boolean };
 export const MARCADOR_REPROGRAMADO =
   /(?:(?:REPROGRAMAD[OA]|REPROGRAMA[CÇ][AÃ]O|REPR\.?)\s*[-–—:]\s*VENC(?:IMENTO)?\.?\s*ORIGINAL:?\s+\d{2}[\/\.-]\d{2}[\/\.-]\d{2,4}|\bREP\s+\d{2}[\/\.-]\d{2}(?:[\/\.-]\d{2,4})?)/gi;
 
-/** Separa "REPROGRAMADO - VENC ORIGINAL dd/mm/aaaa" e "REP dd/mm" do restante da descrição. */
+/** "PAGÁVEL ATÉ dd/mm/aaaa" e variações (acento, plural, separador de data). */
+export const MARCADOR_PAGAVEL_ATE =
+  /\bPAG[AÁ]VE(?:L|IS)\s+AT[EÉ]\s+\d{2}[\/\.-]\d{2}[\/\.-]\d{2,4}/gi;
+
+const MARCADOR_DESTAQUE_DESCRICAO = new RegExp(
+  `(?:${MARCADOR_REPROGRAMADO.source}|${MARCADOR_PAGAVEL_ATE.source})`,
+  'gi',
+);
+
+/** Separa marcadores de reprogramação e "PAGÁVEL ATÉ dd/mm/aaaa" do restante da descrição. */
 export function trechosDescricaoReprogramada(texto: string | null | undefined): TrechoDescricao[] {
   const bruto = texto ?? '';
   if (!bruto) return [];
-  const re = new RegExp(MARCADOR_REPROGRAMADO.source, 'gi');
+  const re = new RegExp(MARCADOR_DESTAQUE_DESCRICAO.source, 'gi');
   const partes: TrechoDescricao[] = [];
   let ultimo = 0;
   let achou = false;
@@ -29,9 +38,13 @@ export function temMarcadorReprogramado(texto: string | null | undefined): boole
   return new RegExp(MARCADOR_REPROGRAMADO.source, 'i').test(texto ?? '');
 }
 
+export function temMarcadorPagavelAte(texto: string | null | undefined): boolean {
+  return new RegExp(MARCADOR_PAGAVEL_ATE.source, 'i').test(texto ?? '');
+}
+
 /**
  * Renderiza a descrição na grade do Diário Financeiro,
- * destacando em negrito e vermelho "REPROGRAMADO - VENC ORIGINAL dd/mm/aaaa" e "REP dd/mm".
+ * destacando em negrito e vermelho reprogramação e "PAGÁVEL ATÉ dd/mm/aaaa".
  */
 export function DescricaoReprogramadaGrade({
   texto,
