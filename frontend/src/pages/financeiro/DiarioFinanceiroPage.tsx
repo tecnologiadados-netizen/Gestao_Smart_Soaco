@@ -1142,6 +1142,14 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
     [linhasExibidas],
   );
 
+  const totaisSelecionados = useMemo(() => {
+    const marcadas = linhasExibidas.filter((l) => selecionadas.has(chaveLinha(l)));
+    return {
+      qtd: marcadas.length,
+      saldo: soma(marcadas, 'saldo'),
+    };
+  }, [linhasExibidas, selecionadas]);
+
   const importarAnotacoes = async (arquivo: File | undefined) => {
     if (!editavel || !arquivo || importando) return;
     setImportando(true);
@@ -1798,11 +1806,18 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
       )}
 
       <div className={aba === 'pagar' ? 'contents' : 'hidden'}>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <div className={`grid grid-cols-2 gap-2 ${totaisSelecionados.qtd > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         <Resumo label="Lançamentos" valor={totais.qtd.toLocaleString('pt-BR')} />
         <Resumo label="Valor" valor={formatMoeda(totais.valor)} />
         <Resumo label="Baixado" valor={formatMoeda(totais.baixado)} />
         <Resumo label="Saldo" valor={formatMoeda(totais.saldo)} />
+        {totaisSelecionados.qtd > 0 ? (
+          <Resumo
+            label={`Selecionados (${totaisSelecionados.qtd.toLocaleString('pt-BR')})`}
+            valor={formatMoeda(totaisSelecionados.saldo)}
+            destaque
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2186,11 +2201,29 @@ function FiltroMulti({
   );
 }
 
-function Resumo({ label, valor }: { label: string; valor: string }) {
+function Resumo({ label, valor, destaque = false }: { label: string; valor: string; destaque?: boolean }) {
   return (
-    <div className="card-panel px-3 py-2">
-      <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</div>
-      <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">{valor}</div>
+    <div
+      className={`card-panel px-3 py-2 ${
+        destaque
+          ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-950/40'
+          : ''
+      }`}
+    >
+      <div
+        className={`text-[11px] uppercase tracking-wide ${
+          destaque ? 'text-primary-700 dark:text-primary-300' : 'text-slate-500 dark:text-slate-400'
+        }`}
+      >
+        {label}
+      </div>
+      <div
+        className={`text-sm font-semibold ${
+          destaque ? 'text-primary-800 dark:text-primary-100' : 'text-slate-800 dark:text-slate-100'
+        }`}
+      >
+        {valor}
+      </div>
     </div>
   );
 }

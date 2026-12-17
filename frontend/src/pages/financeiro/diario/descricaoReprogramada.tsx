@@ -5,9 +5,12 @@ export type TrechoDescricao = { texto: string; destaque: boolean };
 export const MARCADOR_REPROGRAMADO =
   /(?:(?:REPROGRAMAD[OA]|REPROGRAMA[CÇ][AÃ]O|REPR\.?)\s*[-–—:]\s*VENC(?:IMENTO)?\.?\s*ORIGINAL:?\s+\d{2}[\/\.-]\d{2}[\/\.-]\d{2,4}|\bREP\s+\d{2}[\/\.-]\d{2}(?:[\/\.-]\d{2,4})?)/gi;
 
-/** "PAGÁVEL ATÉ dd/mm/aaaa" e variações (acento, plural, separador de data). */
+/**
+ * "PAGÁVEL ATÉ dd/mm/aaaa" e variações (acento opcional, plural, separador de data).
+ * Sem \\b: em JS a boundary ASCII falha com acentos em alguns textos do ERP.
+ */
 export const MARCADOR_PAGAVEL_ATE =
-  /\bPAG[AÁ]VE(?:L|IS)\s+AT[EÉ]\s+\d{2}[\/\.-]\d{2}[\/\.-]\d{2,4}/gi;
+  /PAG[AÁÀÃÂ]VE(?:L|IS)\s+AT[EÉÈÊ]\s+\d{2}[\/\.-]\d{2}(?:[\/\.-]\d{2,4})?/gi;
 
 const MARCADOR_DESTAQUE_DESCRICAO = new RegExp(
   `(?:${MARCADOR_REPROGRAMADO.source}|${MARCADOR_PAGAVEL_ATE.source})`,
