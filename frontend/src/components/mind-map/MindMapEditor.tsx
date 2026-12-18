@@ -4,6 +4,7 @@ import {
   getMindMap,
   updateMindMap,
 } from '../../api/mindMaps';
+import { downloadMindMapHtml } from '../../utils/exportMindMapHtml';
 import { exportMindMapPdf } from '../../utils/exportMindMapPdf';
 import { imageUrlToDataUrl } from '../../utils/imageDataUrl';
 import { fitTextareaHeight } from './autoResizeTextarea';
@@ -1082,8 +1083,20 @@ export default function MindMapEditor({ mapId, readOnly = false, onSair, onSaved
               logoBase64,
             })
           }
+          title="Exportar PDF"
         >
           PDF
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            downloadMindMapHtml({
+              map: { name: mapName, mapDescription, root },
+            })
+          }
+          title="Baixar HTML para enviar a quem não tem acesso ao sistema"
+        >
+          HTML
         </button>
       </div>
 
