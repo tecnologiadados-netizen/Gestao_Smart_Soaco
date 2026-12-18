@@ -14,6 +14,7 @@ import {
   type StatusProcessoDiario,
 } from '../../api/diarioFinanceiro';
 import DiarioFinanceiroPage, { type DiarioAprovacaoSelecao } from './DiarioFinanceiroPage';
+import { substituirBancosAprovacaoSalvos } from './diario/bancosAprovacaoStorage';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
 
 const STATUS_LABEL: Record<StatusProcessoDiario, string> = {
@@ -218,14 +219,13 @@ export default function DiarioProcessosPage() {
     setFluxo(true);
     setErro(null);
     try {
-      const resultado = await aprovarProcessoDiario(
-        aberto.id,
-        contasAprovacao.map(({ linha, banco }) => ({
-          origem: linha.origem,
-          codigo: linha.codigo,
-          banco: banco.trim(),
-        })),
-      );
+      const itensAprovados = contasAprovacao.map(({ linha, banco }) => ({
+        origem: linha.origem,
+        codigo: linha.codigo,
+        banco: banco.trim(),
+      }));
+      const resultado = await aprovarProcessoDiario(aberto.id, itensAprovados);
+      substituirBancosAprovacaoSalvos(itensAprovados);
       substituir(resultado.processo);
       setAviso(`${resultado.aprovados.toLocaleString('pt-BR')} conta(s) aprovada(s) e enviada(s).`);
       setAprovacaoAberta(false);

@@ -82,20 +82,8 @@ function pintarCelula(cell: Cell, hex: string, opts?: { wrap?: boolean }) {
   }
 }
 
-/**
- * Pinta a linha inteira com a cor da Observação (comportamento visível no Excel)
- * e reforça a célula Observação.
- */
-function pintarLinhaComCorObservacao(row: Row, hex: string, colAnotacao: number, colCount: number) {
-  const fonte = corTextoSobreFundo(hex);
-  const argb = argbDeHex(hex);
-  for (let c = 1; c <= colCount; c++) {
-    const cell = row.getCell(c);
-    cell.fill = fillSolido(argb);
-    // Descrição com richText: só o fundo; o restante recebe fonte sólida.
-    if (c === COL_DESCRICAO + 1) continue;
-    cell.font = { name: 'Calibri', size: 10, color: { argb: fonte } };
-  }
+/** Pinta apenas a célula Observação (demais colunas sem fundo da anotação). */
+function pintarCelulaObservacao(row: Row, hex: string, colAnotacao: number) {
   const obs = row.getCell(colAnotacao);
   pintarCelula(obs, hex, { wrap: true });
   if (obs.value == null || obs.value === '') obs.value = '';
@@ -244,7 +232,7 @@ export async function exportarDiarioContasPagarExcel(opts: {
     row.getCell(COL_SALDO).numFmt = MONEY_FMT;
     row.getCell(COL_SALDO).alignment = { horizontal: 'right' };
     const fundo = hexObservacaoDiario(l.anotacaoCor);
-    if (fundo) pintarLinhaComCorObservacao(row, fundo, colAnotacao, colunas.length);
+    if (fundo) pintarCelulaObservacao(row, fundo, colAnotacao);
   }
 
   const total = ws.addRow([
@@ -282,7 +270,7 @@ export async function exportarDiarioContasPagarExcel(opts: {
   opts.linhas.forEach((l, i) => {
     const fundo = hexObservacaoDiario(l.anotacaoCor);
     if (!fundo) return;
-    pintarLinhaComCorObservacao(ws.getRow(i + 2), fundo, colAnotacao, colunas.length);
+    pintarCelulaObservacao(ws.getRow(i + 2), fundo, colAnotacao);
   });
 
   await baixarWorkbook(wb, nomeArquivo(opts.dataInicio, opts.dataFim, 'xlsx'));
@@ -438,16 +426,13 @@ export function exportarDiarioContasPagarPdf(opts: {
     },
     horizontalPageBreak: true,
     didParseCell(data) {
-      if (data.section !== 'body') return;
+      if (data.section !== 'body' || data.column.index !== COL_ANOTACAO) return;
       const linha = opts.linhas[data.row.index];
       const fundo = hexObservacaoDiario(linha?.anotacaoCor);
       if (!fundo) return;
-      // Linha inteira no PDF (mesma regra do Excel).
       data.cell.styles.fillColor = rgbDeHex(fundo);
       data.cell.styles.textColor = corTextoRgbSobreFundo(fundo);
-      if (data.column.index === COL_ANOTACAO) {
-        data.cell.styles.fontStyle = 'bold';
-      }
+      data.cell.styles.fontStyle = 'bold';
     },
     willDrawCell(data) {
       if (data.section === 'body' && data.column.index === COL_DESCRICAO) {

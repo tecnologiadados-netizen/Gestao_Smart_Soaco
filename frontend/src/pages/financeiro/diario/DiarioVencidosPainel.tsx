@@ -29,6 +29,7 @@ import { criarMatcherTextoLivre } from '../../../utils/textoLivreBusca';
 import { DiarioCabecalhoTh, DiarioGradeFiltroPortal } from './DiarioGradeCabecalho';
 import { BadgeCartorio, textoCartorio } from './cartorioDiario';
 import { DescricaoReprogramadaGrade, temMarcadorReprogramado } from './descricaoReprogramada';
+import { atualizarBancoAprovacaoSalvo, lerBancosAprovacaoSalvos } from './bancosAprovacaoStorage';
 import {
   GradeColunasMenu,
   useGradeColunasExcel,
@@ -499,7 +500,9 @@ export const DiarioVencidosPainel = forwardRef<
   const [erro, setErro] = useState<string | null>(null);
   const [subaba, setSubaba] = useState<Subaba>('titulos');
   const [selecionadas, setSelecionadas] = useState<Set<string>>(() => new Set());
-  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>({});
+  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>(() =>
+    aprovacao ? lerBancosAprovacaoSalvos() : {},
+  );
   const [detalhe, setDetalhe] = useState<{ titulo: string; linhas: DiarioContaPagarLinha[] } | null>(null);
   const [dinamicoSubAberto, setDinamicoSubAberto] = useState(false);
   const [colunasAberto, setColunasAberto] = useState(false);
@@ -542,7 +545,7 @@ export const DiarioVencidosPainel = forwardRef<
       const res = await fetchDiarioVencidosReprogramados();
       setLinhas(res.linhas);
       setSelecionadas(new Set());
-      setBancosAprovacao({});
+      setBancosAprovacao(aprovacao ? lerBancosAprovacaoSalvos() : {});
       const partes = [res.erroShop9, res.erroNomus].filter(Boolean);
       if (partes.length > 0) setErro(partes.join(' · '));
     } catch (e) {
@@ -847,10 +850,11 @@ export const DiarioVencidosPainel = forwardRef<
               value={bancosAprovacao[chave] ?? ''}
               maxLength={100}
               disabled={!selecionadas.has(chave)}
-              onChange={(evento) => setBancosAprovacao((atual) => ({
-                ...atual,
-                [chave]: evento.target.value.toLocaleUpperCase('pt-BR'),
-              }))}
+              onChange={(evento) => {
+                const banco = evento.target.value.toLocaleUpperCase('pt-BR');
+                atualizarBancoAprovacaoSalvo(chave, banco);
+                setBancosAprovacao((atual) => ({ ...atual, [chave]: banco }));
+              }}
               placeholder="Digite o banco"
               aria-label={`Banco da conta vencida ${l.codigo}`}
               className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-xs uppercase text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-700"
