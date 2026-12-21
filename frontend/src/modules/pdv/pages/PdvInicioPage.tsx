@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList, Clock3, FileText, LogOut, Moon, QrCode, Receipt, ScrollText, Settings, Sun } from 'lucide-react';
+import { Barcode, Check, ChevronDown, ClipboardList, Clock3, FileText, ImageIcon, LayoutGrid, LogOut, Moon, Plus, QrCode, Receipt, ScrollText, Settings, ShoppingCart, Sun, Tag, User, UserRound } from 'lucide-react';
 import { logout } from '@/api/auth';
 import { abrirCupomImpressao, abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
+import '@pdv/pdvTheme.css';
 
 type ModoOperacao = 'pedido' | 'orcamento' | 'ambos';
 type DestinoVenda = 'pedido' | 'orcamento';
@@ -1140,11 +1141,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         texto={`${sessao.operador} entrou no PDV, mas ainda não está vinculado a uma empresa. O vínculo é feito em PDV → Configuração.`}
       >
         {sessao.podeConfigurar ? (
-          <Link to="/pdv/configuracao" className="rounded-lg bg-[#1E22AA] px-4 py-2 text-sm font-medium text-white">
+          <Link to="/pdv/configuracao" className="pdv-btn-navy">
             Abrir configuração
           </Link>
         ) : null}
-        <button type="button" onClick={() => void sair()} className="rounded-lg border border-[var(--pdv-line)] px-4 py-2 text-sm">
+        <button type="button" onClick={() => void sair()} className="pdv-btn-ghost">
           Sair
         </button>
       </TelaMensagem>
@@ -1155,16 +1156,17 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
   return (
     <div className={`flex h-full min-h-0 flex-col overflow-hidden ${tema}`}>
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#FFAD00]/25 px-5 py-3">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="text-xl font-extrabold tracking-tight">
-            <span className="text-[#FFAD00]">SÓ </span>
+      <header className="pdv-header shrink-0">
+        <div className="pdv-header-stripe" />
+        <div className="pdv-header-brand">
+          <div className="pdv-logo">
+            <span>SÓ </span>
             <span>AÇO</span>
           </div>
-          <div className="h-9 w-px bg-[var(--pdv-line)]" />
+          <div className="pdv-header-div" />
           <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold">{sessao.empresa || `Empresa ${sessao.idEmpresa}`}</h1>
-            <p className="truncate text-xs text-[var(--pdv-muted)]">
+            <h1 className="truncate">{sessao.empresa || `Empresa ${sessao.idEmpresa}`}</h1>
+            <p className="truncate">
               {sessao.operador}
               {sessao.uf ? ` · ${sessao.uf}` : ''}
               {exigeCaixa
@@ -1177,74 +1179,54 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={alternarTema}
-            title={claro ? 'Modo escuro' : 'Modo claro'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFAD00]/50 bg-[#FFAD00]/12 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-[#FFAD00]/22"
-          >
-            {claro ? <Moon className="h-4 w-4 text-[#FFAD00]" /> : <Sun className="h-4 w-4 text-[#FFAD00]" />}
+        <div className="pdv-header-actions">
+          <button type="button" onClick={alternarTema} title={claro ? 'Modo escuro' : 'Modo claro'} className="pdv-hbtn">
+            {claro ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             {claro ? 'Modo escuro' : 'Modo claro'}
           </button>
-          <button
-            type="button"
-            onClick={() => void abrirEsperas()}
-            title="Pendentes"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-sky-500/20"
-          >
-            <Clock3 className="h-4 w-4 text-sky-500" />
+          <button type="button" onClick={() => void abrirEsperas()} title="Pendentes" className="pdv-hbtn">
+            <Clock3 className="h-4 w-4" />
             Pendentes
           </button>
           {modo === 'ambos' ? (
-            <button
-              type="button"
-              onClick={() => void abrirOrcamentos()}
-              title="Orçamentos"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/50 bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-violet-500/20"
-            >
-              <ClipboardList className="h-4 w-4 text-violet-500" />
+            <button type="button" onClick={() => void abrirOrcamentos()} title="Orçamentos" className="pdv-hbtn">
+              <ClipboardList className="h-4 w-4" />
               Orçamentos
             </button>
           ) : null}
           {sessao.podeConfigurar ? (
-            <Link
-              to="/pdv/configuracao"
-              title="Configuração"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-emerald-500/20"
-            >
-              <Settings className="h-4 w-4 text-emerald-500" />
+            <Link to="/pdv/configuracao" title="Configuração" className="pdv-hbtn">
+              <Settings className="h-4 w-4" />
               Configuração
             </Link>
           ) : null}
-          <button
-            type="button"
-            onClick={() => void sair()}
-            title="Sair"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-400/50 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-red-500/20"
-          >
-            <LogOut className="h-4 w-4 text-red-500" />
+          <button type="button" onClick={() => void sair()} title="Sair" className="pdv-hbtn pdv-hbtn-sair">
+            <LogOut className="h-4 w-4" />
             Sair
           </button>
         </div>
       </header>
 
       {!sessao.configurado ? (
-        <p className="mx-5 mt-3 rounded-lg border border-[#FFAD00]/40 bg-[#FFAD00]/10 px-3 py-2 text-sm text-[#FFAD00]">
+        <p className="pdv-banner">
+          <Tag className="h-4 w-4" />
           A empresa ainda não tem tabela de preço e setor de saída. A venda fica indisponível até a configuração.
         </p>
       ) : null}
       {aviso ? (
-        <p className="mx-5 mt-3 rounded-lg border border-red-400/40 bg-red-950/60 px-3 py-2 text-sm text-red-100">{aviso}</p>
+        <p className={`pdv-banner ${/não|falha|erro|indispon/i.test(aviso) ? 'pdv-banner-erro' : ''}`}>
+          <Tag className="h-4 w-4" />
+          {aviso}
+        </p>
       ) : null}
 
       {exigeCaixa && !sessao.caixa && !bloqueiaPorCaixa && modo === 'ambos' ? (
-        <section className="mx-5 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#FFAD00]/30 bg-[var(--pdv-field)] px-3 py-2 text-sm">
+        <section className="pdv-card mx-4 mt-3 flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
           <span className="text-xs text-[var(--pdv-muted)]">
             Caixa fechado. Orçamento liberado; pedido e transformação exigem abertura.
           </span>
           <input ref={fundoRef} value={fundo} onChange={(e) => setFundo(e.target.value)} placeholder="0,00" className={`${campo} w-28`} />
-          <button type="button" onClick={() => void abrirCaixa()} className="rounded-lg bg-[#1E22AA] px-3 py-2 text-sm font-medium text-white">
+          <button type="button" onClick={() => void abrirCaixa()} className="pdv-btn-navy">
             Abrir caixa
           </button>
         </section>
@@ -1252,15 +1234,17 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
       {bloqueiaPorCaixa ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-8">
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-6 shadow-xl">
-            <div className="mb-1 flex items-center gap-2 text-base font-semibold">
-              <span aria-hidden className="text-lg">🖥️</span>
-              Abra o caixa para começar a vender
+          <div className="pdv-card w-full max-w-lg overflow-hidden">
+            <div className="pdv-modal-h">
+              <div>
+                <strong>Abra o caixa para começar a vender</strong>
+                <p className="mt-1 text-xs">
+                  Informe o dinheiro disponível no caixa antes da primeira venda.
+                  {sessao.modoOperacao === 'ambos' ? ' Orçamento pode ser gerado sem abrir o caixa.' : ''}
+                </p>
+              </div>
             </div>
-            <p className="mb-5 text-sm text-[var(--pdv-muted)]">
-              Informe o dinheiro disponível no caixa antes da primeira venda.
-              {sessao.modoOperacao === 'ambos' ? ' Orçamento pode ser gerado sem abrir o caixa.' : ''}
-            </p>
+            <div className="p-6">
             <label className="block text-sm text-[var(--pdv-muted)]">
               Valor da abertura
               <div className="mt-1 flex items-center gap-2">
@@ -1293,7 +1277,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               <button
                 type="button"
                 onClick={() => void abrirCaixa()}
-                className="rounded-xl bg-[#1E22AA] px-4 py-2.5 text-sm font-semibold text-white"
+                className="pdv-btn-navy"
               >
                 Abrir caixa
               </button>
@@ -1301,23 +1285,29 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             <p className="mt-4 text-[11px] text-[var(--pdv-faint)]">
               F2 foca o valor · Enter confirma a abertura
             </p>
+            </div>
           </div>
         </div>
       ) : etapa === 'balcao' ? (
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#eef1f4]">
+      <div className="pdv-page flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="grid min-h-0 flex-1 gap-3 overflow-hidden p-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">Localize um produto ou serviço</h2>
-                <p className="text-xs text-slate-500">Digite o código ou o nome, ou passe o leitor de código de barras.</p>
+          <section className="pdv-card flex min-h-0 flex-col overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-4 py-3">
+              <div className="flex items-start gap-3">
+                <ShoppingCart className="mt-0.5 h-7 w-7 text-[#f5b400]" />
+                <div>
+                  <h2 className="text-[15px] font-bold text-[var(--pdv-text)]">Localize um produto ou serviço</h2>
+                  <p className="text-xs text-[var(--pdv-muted)]">Digite o código da marca, ou passe o leitor de código de barras.</p>
+                </div>
               </div>
-              <button type="button" className={botaoContorno} onClick={() => abrirOperacoes()}>
+              <button type="button" className="pdv-btn-ghost gap-1.5" onClick={() => abrirOperacoes()}>
+                <LayoutGrid className="h-4 w-4 text-[#1d4ed8]" />
                 Operações
               </button>
             </div>
-            <div className="space-y-3 p-4">
+            <div className="flex min-h-0 flex-1 flex-col space-y-3 px-4 pb-4">
               <div className="relative">
+                <Barcode className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#334155]" />
                 <input
                   ref={buscaRef}
                   value={busca}
@@ -1329,68 +1319,69 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     }
                   }}
                   placeholder="Digite o código ou o nome"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-12 text-sm outline-none focus:border-[#1E22AA]"
+                  className="pdv-search"
                 />
-                <span className="absolute right-2 top-1/2 -translate-y-1/2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                <span className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
                   F2
                 </span>
               </div>
-              {carregandoBusca ? <p className="text-xs text-slate-500">Buscando…</p> : null}
+              {carregandoBusca ? <p className="text-xs text-[var(--pdv-muted)]">Buscando…</p> : null}
               {busca.trim() && !carregandoBusca && produtos.length === 0 ? (
-                <p className="text-xs text-slate-500">Nenhum produto nesta busca.</p>
+                <p className="text-xs text-[var(--pdv-muted)]">Nenhum produto nesta busca.</p>
               ) : null}
               {busca.trim() && produtos.length > 0 ? (
-                <ul className="max-h-36 overflow-auto rounded-lg border border-slate-200 text-sm">
+                <ul className="max-h-36 overflow-auto rounded-xl border border-[var(--pdv-line)] text-sm">
                   {produtos.slice(0, 8).map((p) => (
                     <li key={p.id}>
                       <button
                         type="button"
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-50"
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--pdv-hover)]"
                         onClick={() => escolherProdutoRascunho(p)}
                       >
                         <span className="min-w-0 truncate">
-                          <span className="font-medium text-slate-800">{p.codigo}</span>
-                          <span className="text-slate-500"> · {p.descricao}</span>
+                          <span className="font-medium">{p.codigo}</span>
+                          <span className="text-[var(--pdv-muted)]"> · {p.descricao}</span>
                         </span>
-                        <span className="shrink-0 text-slate-700">{brl(p.preco)}</span>
+                        <span className="shrink-0">{brl(p.preco)}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
               ) : null}
-              <div className="grid gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
-                <div className="flex aspect-square items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-400">
+              <div className="grid gap-3 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+                <div className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl bg-[#f1f4f8] text-xs text-slate-400">
+                  <ImageIcon className="h-8 w-8" />
                   Sem imagem
                 </div>
-                <div className="grid gap-2">
-                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs text-slate-600">
+                <div className="grid content-start gap-2">
+                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-sm text-[var(--pdv-text)]">
                     Código
-                    <input readOnly value={rascunho?.codigo ?? ''} className={`${campoClaro} w-full`} />
+                    <input readOnly value={rascunho?.codigo ?? ''} className="pdv-input" />
                   </label>
-                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs text-slate-600">
+                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-sm text-[var(--pdv-text)]">
                     Quantidade
                     <input
                       value={rascunhoQtd}
                       onChange={(e) => setRascunhoQtd(e.target.value)}
-                      className={`${campoClaro} w-full`}
+                      className="pdv-input"
                       inputMode="decimal"
                     />
                   </label>
-                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs text-slate-600">
+                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-sm text-[var(--pdv-text)]">
                     Valor unitário
-                    <input readOnly value={rascunho ? brl(rascunho.preco) : ''} className={`${campoClaro} w-full`} />
+                    <input readOnly value={rascunho ? brl(rascunho.preco) : ''} className="pdv-input" />
                   </label>
-                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs text-slate-600">
+                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-sm text-[var(--pdv-text)]">
                     Desconto %
                     <input
                       value={rascunhoDesc}
                       onChange={(e) => setRascunhoDesc(e.target.value)}
                       placeholder="0"
-                      className={`${campoClaro} w-full`}
+                      className="pdv-input"
                       inputMode="decimal"
                     />
                   </label>
-                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs text-slate-600">
+                  <label className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-sm text-[var(--pdv-text)]">
                     Valor total
                     <input
                       readOnly
@@ -1403,50 +1394,58 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                             )
                           : ''
                       }
-                      className={`${campoClaro} w-full bg-slate-50`}
+                      className="pdv-input bg-[#f7f9fc]"
                     />
                   </label>
                 </div>
               </div>
               {rascunho ? (
-                <p className="truncate text-xs text-slate-500">{rascunho.descricao}</p>
+                <p className="truncate text-xs text-[var(--pdv-muted)]">{rascunho.descricao}</p>
               ) : null}
+              <div className="min-h-0 flex-1" />
               <button
                 type="button"
                 onClick={() => adicionarRascunho()}
                 disabled={!rascunho}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3d4654] px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
+                className="pdv-btn-add mt-auto"
               >
-                + Adicionar produto
-                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">F4</span>
+                <Plus className="relative z-[1] h-4 w-4" />
+                <span className="relative z-[1]">Adicionar produto</span>
+                <span className="relative z-[1] rounded bg-white/15 px-1.5 py-0.5 text-[10px]">F4</span>
               </button>
             </div>
           </section>
 
-          <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="grid grid-cols-2 gap-2 border-b border-slate-100 p-3">
+          <aside className="pdv-card flex min-h-0 flex-col overflow-hidden">
+            <div className="grid grid-cols-2 gap-2 p-3">
               <button
                 type="button"
-                className="rounded-lg border border-slate-200 px-3 py-2 text-left text-xs hover:border-[#1E22AA]/50"
+                className="pdv-chip-cliente rounded-xl px-3 py-2 text-left text-xs"
                 onClick={() => {
                   setMostrarCliente(true);
                   window.setTimeout(() => clienteRef.current?.focus(), 0);
                 }}
               >
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">Cliente · Shift C</div>
-                <div className="truncate font-medium text-slate-800">{cliente?.nome || 'Ao consumidor'}</div>
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-500">
+                  <User className="h-4 w-4 text-[#2563eb]" />
+                  Cliente · Shift+C
+                </div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{cliente?.nome || 'Ao consumidor'}</div>
               </button>
               <button
                 type="button"
-                className="rounded-lg border border-slate-200 px-3 py-2 text-left text-xs hover:border-[#1E22AA]/50"
+                className="pdv-chip-vendedor rounded-xl px-3 py-2 text-left text-xs"
                 onClick={() => {
                   setMostrarVendedor(true);
                   setMostrarCliente(false);
                   window.setTimeout(() => vendedorRef.current?.focus(), 0);
                 }}
               >
-                <div className="text-[10px] uppercase tracking-wide text-slate-400">Vendedor · Shift V</div>
-                <div className="truncate font-medium text-slate-800">{vendedor?.nome || sessao.operador}</div>
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-500">
+                  <UserRound className="h-4 w-4 text-[#7c3aed]" />
+                  Vendedor · Shift+V
+                </div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || sessao.operador}</div>
               </button>
             </div>
             {mostrarCliente ? (
@@ -1462,7 +1461,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   className={`${campoClaro} w-full`}
                 />
                 <div className="mt-1 flex gap-2">
-                  <button type="button" className="text-xs text-[#1E22AA]" onClick={() => { setFormCliente(formClienteVazio); setModalCliente(true); }}>
+                  <button type="button" className="text-xs text-[#0b1f44]" onClick={() => { setFormCliente(formClienteVazio); setModalCliente(true); }}>
                     Novo
                   </button>
                   <button type="button" className="text-xs text-slate-500" onClick={() => setMostrarCliente(false)}>
@@ -1524,24 +1523,26 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             ) : null}
             <ul className="min-h-0 flex-1 space-y-1 overflow-auto px-3 py-2">
               {carrinho.length === 0 ? (
-                <li className="flex h-full min-h-[10rem] flex-col items-center justify-center text-center text-sm text-slate-400">
-                  Nenhum item na venda. Busque um produto ao lado para começar.
+                <li className="pdv-empty-cart">
+                  <ShoppingCart className="h-14 w-14 text-slate-300" />
+                  <strong>Nenhum item na venda.</strong>
+                  <span className="text-sm">Busque um produto ao lado para começar.</span>
                 </li>
               ) : (
                 carrinho.map((item, index) => (
-                  <li key={`${item.id}-${index}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-2 py-2 text-sm">
+                  <li key={`${item.id}-${index}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pdv-line)] px-2 py-2 text-sm">
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSelecionado(index)}>
-                      <div className="truncate text-slate-800" title={rotuloItemCarrinho(item)}>
+                      <div className="truncate font-medium" title={rotuloItemCarrinho(item)}>
                         {rotuloItemCarrinho(item)}
                       </div>
                       {item.atributosItem && Object.keys(item.atributosItem).length ? (
-                        <div className="truncate text-[11px] text-slate-500">
+                        <div className="truncate text-[11px] text-[var(--pdv-muted)]">
                           {Object.entries(item.atributosItem)
                             .map(([k, v]) => `${k}: ${v}`)
                             .join(' · ')}
                         </div>
                       ) : null}
-                      <div className="text-xs text-slate-500">{brl(liquido(item))}</div>
+                      <div className="text-xs text-[var(--pdv-muted)]">{brl(liquido(item))}</div>
                     </button>
                     <div className="flex items-center gap-1">
                       <button type="button" className={passo} onClick={() => ajustarQtd(index, -1)}>−</button>
@@ -1552,31 +1553,33 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 ))
               )}
             </ul>
-            <div className="border-t border-slate-100 px-4 py-3">
-              <div className="mb-3 flex items-end justify-between">
-                <span className="text-sm text-slate-500">
+            <div className="pdv-totalbar">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <span className="text-sm text-white/80">
                   Total do pedido · {carrinho.length} {carrinho.length === 1 ? 'item' : 'itens'}
                 </span>
-                <span className="text-2xl font-bold text-slate-900">{brl(total)}</span>
+                <span className="pdv-total-valor">{brl(total)}</span>
               </div>
               <div className="flex gap-2">
-                <button type="button" disabled={enviando || carrinho.length === 0} onClick={() => void confirmar(true)} className={`${botaoContorno} disabled:opacity-40`}>
+                <button type="button" disabled={enviando || carrinho.length === 0} onClick={() => void confirmar(true)} className="pdv-btn-pendente inline-flex items-center gap-1">
                   Pendente
+                  <ChevronDown className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   disabled={enviando || carrinho.length === 0 || !sessao.configurado}
                   onClick={() => irParaFechamento()}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#3d4654] px-3 py-3 text-sm font-semibold text-white disabled:opacity-40"
+                  className="pdv-btn-finalizar"
                 >
-                  ✓ Finalizar venda
-                  <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">F6</span>
+                  <Check className="h-4 w-4" />
+                  Finalizar venda
+                  <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">F6</span>
                 </button>
               </div>
             </div>
           </aside>
         </div>
-        <footer className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">
+        <footer className="pdv-footer shrink-0">
           <span><b>F1</b> Atalhos</span>
           <span><b>F2</b> Nova busca</span>
           <span><b>F4</b> Adicionar produto</span>
@@ -1586,25 +1589,25 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         </footer>
       </div>
       ) : (
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#eef1f4]">
+      <div className="pdv-page flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="grid min-h-0 flex-1 items-stretch gap-3 overflow-hidden p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
           <div className="flex h-full min-h-0 flex-col gap-3">
-            <section className="shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <section className="pdv-card shrink-0 p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-800">
+                  <h2 className="text-sm font-bold">
                     {destinoEfetivo === 'orcamento' ? 'Pagamento da proposta' : 'Receber'}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[var(--pdv-muted)]">
                     {destinoEfetivo === 'orcamento'
                       ? 'Informe a forma e a condição de pagamento do orçamento.'
                       : 'Escolha a forma e confirme o valor recebido.'}
                   </p>
                 </div>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">F2</span>
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">F2</span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="block text-xs text-slate-600 sm:col-span-2">
+                <label className="block text-sm sm:col-span-2">
                   Forma de pagamento
                   <select
                     value={formaReceberId || ''}
@@ -1618,7 +1621,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   </select>
                 </label>
                 {destinoEfetivo === 'orcamento' ? (
-                  <label className="block text-xs text-slate-600 sm:col-span-2">
+                  <label className="block text-sm sm:col-span-2">
                     Condição de pagamento
                     <select
                       value={idCondicaoPagamento || ''}
@@ -1631,10 +1634,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   </label>
                 ) : (
                   <>
-                    <label className="block text-xs text-slate-600">
+                    <label className="block text-sm">
                       Valor recebido
                       <div className="mt-1 flex items-center gap-2">
-                        <span className="text-slate-500">R$</span>
+                        <span className="text-[var(--pdv-muted)]">R$</span>
                         <input
                           ref={pagamentoRef}
                           value={valorReceber}
@@ -1648,9 +1651,9 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                       <button
                         type="button"
                         onClick={() => confirmarPagamentoRecebido()}
-                        className="w-full rounded-lg bg-[#3d4654] px-3 py-2.5 text-sm font-semibold text-white"
+                        className="pdv-btn-navy w-full py-2.5"
                       >
-                        ✓ Confirmar <span className="ml-1 text-[10px] opacity-80">F3</span>
+                        Confirmar <span className="ml-1 text-[10px] opacity-80">F3</span>
                       </button>
                     </div>
                   </>
@@ -1658,12 +1661,12 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </div>
             </section>
 
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h2 className="mb-2 shrink-0 text-sm font-semibold text-slate-800">Itens da venda</h2>
+            <section className="pdv-card flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+              <h2 className="mb-2 shrink-0 text-sm font-bold">Itens da venda</h2>
               <ul className="min-h-0 flex-1 space-y-1 overflow-auto text-sm">
                 {carrinho.map((item, i) => (
-                  <li key={`${item.id}-${i}`} className="flex justify-between gap-2 border-b border-slate-100 py-2">
-                    <span className="min-w-0 truncate text-slate-700" title={rotuloItemCarrinho(item)}>
+                  <li key={`${item.id}-${i}`} className="flex justify-between gap-2 border-b border-[var(--pdv-line)] py-2">
+                    <span className="min-w-0 truncate" title={rotuloItemCarrinho(item)}>
                       {rotuloItemCarrinho(item)}
                     </span>
                     <span className="shrink-0 font-medium">{brl(liquido(item))}</span>
@@ -1675,38 +1678,42 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
           <div className="flex h-full min-h-0 flex-col gap-3">
             <div className="grid shrink-0 grid-cols-2 gap-2">
-              <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
-                <div className="text-[10px] uppercase text-slate-400">Cliente</div>
-                <div className="truncate font-medium text-slate-800">{cliente?.nome || 'Ao consumidor'}</div>
+              <div className="pdv-chip-cliente rounded-xl px-3 py-2 text-xs">
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-500">
+                  <User className="h-4 w-4 text-[#2563eb]" />
+                  Cliente
+                </div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{cliente?.nome || 'Ao consumidor'}</div>
               </div>
               <button
                 type="button"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs shadow-sm hover:border-[#1E22AA]/50"
+                className="pdv-chip-vendedor rounded-xl px-3 py-2 text-left text-xs"
                 onClick={() => {
                   setMostrarVendedor(true);
                   setEtapa('balcao');
                   window.setTimeout(() => vendedorRef.current?.focus(), 0);
                 }}
               >
-                <div className="text-[10px] uppercase text-slate-400">Vendedor</div>
-                <div className="truncate font-medium text-slate-800">{vendedor?.nome || sessao.operador}</div>
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-500">
+                  <UserRound className="h-4 w-4 text-[#7c3aed]" />
+                  Vendedor
+                </div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || sessao.operador}</div>
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => setModalDadosNomus(true)}
-              className={`flex shrink-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs shadow-sm ${
-                pendenciasDadosNomus.length
-                  ? 'border-amber-300 bg-white hover:border-amber-400'
-                  : 'border-slate-200 bg-white hover:border-indigo-300'
+              className={`pdv-card flex shrink-0 items-center justify-between gap-2 px-3 py-2.5 text-left text-xs ${
+                pendenciasDadosNomus.length ? 'ring-2 ring-[#f5b400]/70' : ''
               }`}
             >
-              <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-slate-800">
-                <FileText className={`h-4 w-4 shrink-0 ${pendenciasDadosNomus.length ? 'text-amber-600' : 'text-indigo-600'}`} />
+              <span className="inline-flex min-w-0 items-center gap-2 font-semibold">
+                <FileText className={`h-4 w-4 shrink-0 ${pendenciasDadosNomus.length ? 'text-amber-600' : 'text-[#0b1f44]'}`} />
                 Dados da proposta
               </span>
-              <span className={`truncate ${pendenciasDadosNomus.length ? 'text-amber-700' : 'text-slate-400'}`}>
+              <span className={`truncate ${pendenciasDadosNomus.length ? 'font-semibold text-amber-700' : 'text-[var(--pdv-faint)]'}`}>
                 {pendenciasDadosNomus.length
                   ? `${pendenciasDadosNomus.length} obrigatório${pendenciasDadosNomus.length === 1 ? '' : 's'}`
                   : 'Pronto'}
@@ -1714,14 +1721,14 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             </button>
 
             {destinoEfetivo === 'pedido' ? (
-              <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 className="mb-2 shrink-0 text-sm font-semibold text-slate-800">Pagamentos recebidos</h2>
+              <section className="pdv-card flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+                <h2 className="mb-2 shrink-0 text-sm font-bold">Pagamentos recebidos</h2>
                 {pagamentosLista.length === 0 ? (
-                  <p className="flex flex-1 items-center justify-center text-center text-sm text-slate-400">Nenhum pagamento ainda. Confirme à esquerda.</p>
+                  <p className="flex flex-1 items-center justify-center text-center text-sm text-[var(--pdv-faint)]">Nenhum pagamento ainda. Confirme à esquerda.</p>
                 ) : (
                   <ul className="min-h-0 flex-1 space-y-1 overflow-auto text-sm">
                     {pagamentosLista.map((p, i) => (
-                      <li key={i} className="flex justify-between border-b border-slate-100 py-1.5">
+                      <li key={i} className="flex justify-between border-b border-[var(--pdv-line)] py-1.5">
                         <span>{formas.find((f) => f.id === p.idFormaPagamento)?.nome || `Forma ${p.idFormaPagamento}`}</span>
                         <span className="font-medium">{brl(p.valor)}</span>
                       </li>
@@ -1733,48 +1740,51 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               <div className="min-h-0 flex-1" />
             )}
 
-            <section className="mt-auto shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-slate-400">Subtotal</div>
-                  <div className="font-semibold text-slate-800">{brl(total)}</div>
+            <section className="pdv-card mt-auto shrink-0 overflow-hidden">
+              <div className="grid grid-cols-3 gap-2 p-4 text-center text-xs">
+                <div className="rounded-xl bg-[#f1f4f8] p-2">
+                  <div className="text-[var(--pdv-muted)]">Subtotal</div>
+                  <div className="font-semibold">{brl(total)}</div>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-slate-400">Pagamentos</div>
-                  <div className="font-semibold text-slate-800">{brl(pagoTotal)}</div>
+                <div className="rounded-xl bg-[#f1f4f8] p-2">
+                  <div className="text-[var(--pdv-muted)]">Pagamentos</div>
+                  <div className="font-semibold">{brl(pagoTotal)}</div>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-slate-400">Falta</div>
-                  <div className="font-semibold text-slate-800">{brl(faltaPagar)}</div>
+                <div className="rounded-xl bg-[#f1f4f8] p-2">
+                  <div className="text-[var(--pdv-muted)]">Falta</div>
+                  <div className="font-semibold">{brl(faltaPagar)}</div>
                 </div>
               </div>
-              <div className="mb-3 flex items-end justify-between">
-                <span className="text-sm text-slate-500">Total a pagar</span>
-                <span className="text-2xl font-bold text-slate-900">{brl(total)}</span>
-              </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setEtapa('balcao')} className="rounded-lg border border-red-300 px-3 py-3 text-sm font-medium text-red-600">
-                  Cancelar <span className="text-[10px]">F8</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={enviando || carrinho.length === 0 || (destinoEfetivo === 'pedido' && !caixaOk) || pendenciasDadosNomus.length > 0}
-                  onClick={() => void confirmar(false, destinoEfetivo)}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#3d4654] px-3 py-3 text-sm font-semibold text-white disabled:opacity-40"
-                  title={pendenciasDadosNomus.length ? `Preencha: ${pendenciasDadosNomus.join(', ')}` : undefined}
-                >
-                  {enviando
-                    ? 'Gravando no Nomus…'
-                    : destinoEfetivo === 'orcamento'
-                      ? '✓ Finalizar orçamento'
-                      : '✓ Finalizar venda'}
-                  <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">F6</span>
-                </button>
+              <div className="pdv-totalbar">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-sm text-white/80">Total a pagar</span>
+                  <span className="pdv-total-valor">{brl(total)}</span>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setEtapa('balcao')} className="pdv-btn-pendente">
+                    Cancelar <span className="text-[10px]">F8</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={enviando || carrinho.length === 0 || (destinoEfetivo === 'pedido' && !caixaOk) || pendenciasDadosNomus.length > 0}
+                    onClick={() => void confirmar(false, destinoEfetivo)}
+                    className="pdv-btn-finalizar"
+                    title={pendenciasDadosNomus.length ? `Preencha: ${pendenciasDadosNomus.join(', ')}` : undefined}
+                  >
+                    <Check className="h-4 w-4" />
+                    {enviando
+                      ? 'Gravando no Nomus…'
+                      : destinoEfetivo === 'orcamento'
+                        ? 'Finalizar orçamento'
+                        : 'Finalizar venda'}
+                    <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">F6</span>
+                  </button>
+                </div>
               </div>
             </section>
           </div>
         </div>
-        <footer className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">
+        <footer className="pdv-footer shrink-0">
           <span><b>F2</b> Forma de pagamento</span>
           {destinoEfetivo === 'pedido' ? <span><b>F3</b> Confirmar pagamento</span> : null}
           <span><b>F6</b> Finalizar (Nomus)</span>
@@ -1786,26 +1796,26 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
       {modalDadosNomus ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4"
+          className="pdv-overlay fixed inset-0 z-40 flex items-center justify-center p-4"
           onClick={() => setModalDadosNomus(false)}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            className="pdv-modal flex max-h-[92vh] w-full max-w-5xl flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+            <div className="pdv-modal-h shrink-0">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-800">
-                  <FileText className="h-5 w-5 text-indigo-600" />
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <FileText className="h-5 w-5 text-[#f5b400]" />
                   Dados da proposta (Nomus)
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Campos com <span className="font-semibold text-red-600">*</span> são obrigatórios para finalizar.
+                <p className="mt-1 text-sm">
+                  Campos com <span className="font-semibold text-red-300">*</span> são obrigatórios para finalizar.
                 </p>
               </div>
-              <button type="button" className={botaoContorno} onClick={() => setModalDadosNomus(false)}>Fechar</button>
+              <button type="button" className="pdv-hbtn" onClick={() => setModalDadosNomus(false)}>Fechar</button>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto px-6 py-5">
+            <div className="pdv-modal-body">
               {pendenciasDadosNomus.length ? (
                 <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                   Ainda falta preencher: {pendenciasDadosNomus.join(' · ')}
@@ -1950,15 +1960,15 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </p>
               ) : null}
             </div>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-6 py-4">
-              <p className="text-xs text-slate-500">
+            <div className="pdv-modal-f shrink-0 justify-between">
+              <p className="text-xs text-[var(--pdv-muted)]">
                 {pendenciasDadosNomus.length
                   ? 'A venda só pode ser finalizada depois de preencher os obrigatórios.'
                   : 'Pode fechar este modal e finalizar a venda.'}
               </p>
               <button
                 type="button"
-                className="rounded-lg bg-[#3d4654] px-4 py-2 text-sm font-semibold text-white"
+                className="pdv-btn-navy"
                 onClick={() => setModalDadosNomus(false)}
               >
                 Concluir
@@ -1970,18 +1980,20 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
       {modalAtributosItem && rascunho ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          className="pdv-overlay fixed inset-0 z-40 flex items-center justify-center p-4"
           onClick={() => setModalAtributosItem(false)}
         >
           <div
-            className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+            className="pdv-modal w-full max-w-md"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-800">Atributos do item</h2>
-              <p className="mt-1 truncate text-xs text-slate-500">
-                {rascunho.codigo} — {rascunho.descricao}
-              </p>
+            <div className="pdv-modal-h">
+              <div>
+                <h2 className="text-base font-semibold">Atributos do item</h2>
+                <p className="mt-1 truncate text-xs">
+                  {rascunho.codigo} — {rascunho.descricao}
+                </p>
+              </div>
             </div>
             <div className="space-y-3 p-5">
               {atributosItem.map((atr) => (
@@ -2011,13 +2023,13 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </label>
               ))}
             </div>
-            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+            <div className="pdv-modal-f">
               <button type="button" className={botaoContorno} onClick={() => setModalAtributosItem(false)}>
                 Cancelar
               </button>
               <button
                 type="button"
-                className="rounded-lg bg-[#3d4654] px-4 py-2 text-sm font-semibold text-white"
+                className="pdv-btn-navy"
                 onClick={() => confirmarAdicionarProduto(atributosItemDraft)}
               >
                 Adicionar ao carrinho
@@ -2028,19 +2040,19 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       ) : null}
 
       {painelOperacoes ? (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/50 p-4" onClick={() => { setPainelOperacoes(false); setOperacaoForm(null); }}>
+        <div className="pdv-overlay fixed inset-0 z-30 flex items-center justify-center p-4" onClick={() => { setPainelOperacoes(false); setOperacaoForm(null); }}>
           <div
-            className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+            className="pdv-modal w-full max-w-3xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div className="pdv-modal-h">
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600" aria-hidden>▦</span>
-                <h2 className="text-base font-semibold text-slate-800">Operações do PDV</h2>
+                <LayoutGrid className="h-5 w-5 text-[#f5b400]" />
+                <h2 className="text-base font-semibold">Operações do PDV</h2>
               </div>
               <button
                 type="button"
-                className="rounded-lg px-2 py-1 text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="pdv-hbtn px-3"
                 onClick={() => { setPainelOperacoes(false); setOperacaoForm(null); }}
                 aria-label="Fechar"
               >
@@ -2050,7 +2062,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
             {operacaoForm === 'sangria' || operacaoForm === 'suprimento' ? (
               <div className="space-y-4 p-5">
-                <button type="button" className="text-xs font-medium text-[#1E22AA]" onClick={() => setOperacaoForm(null)}>
+                <button type="button" className="text-xs font-medium text-[#0b1f44]" onClick={() => setOperacaoForm(null)}>
                   ← Voltar
                 </button>
                 <h3 className="text-sm font-semibold text-slate-800">
@@ -2089,7 +2101,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                       <button type="button" className={botaoContorno} onClick={() => setOperacaoForm(null)}>Cancelar</button>
                       <button
                         type="button"
-                        className="rounded-lg bg-[#3d4654] px-4 py-2 text-sm font-semibold text-white"
+                        className="pdv-btn-navy"
                         onClick={() => void movimentar()}
                       >
                         Confirmar
@@ -2100,7 +2112,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </div>
             ) : operacaoForm === 'fechamento' ? (
               <div className="space-y-4 p-5">
-                <button type="button" className="text-xs font-medium text-[#1E22AA]" onClick={() => setOperacaoForm(null)}>
+                <button type="button" className="text-xs font-medium text-[#0b1f44]" onClick={() => setOperacaoForm(null)}>
                   ← Voltar
                 </button>
                 <h3 className="text-sm font-semibold text-slate-800">Fechar caixa</h3>
@@ -2118,7 +2130,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                       <button type="button" className={botaoContorno} onClick={() => setOperacaoForm(null)}>Cancelar</button>
                       <button
                         type="button"
-                        className="rounded-lg bg-[#1E22AA] px-4 py-2 text-sm font-semibold text-white"
+                        className="pdv-btn-navy"
                         onClick={() => void fecharCaixa()}
                       >
                         Confirmar fechamento
@@ -2129,7 +2141,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </div>
             ) : operacaoForm === 'devolucao' ? (
               <div className="space-y-4 p-5">
-                <button type="button" className="text-xs font-medium text-[#1E22AA]" onClick={() => setOperacaoForm(null)}>
+                <button type="button" className="text-xs font-medium text-[#0b1f44]" onClick={() => setOperacaoForm(null)}>
                   ← Voltar
                 </button>
                 <h3 className="text-sm font-semibold text-slate-800">Troca ou devolução</h3>
@@ -2146,7 +2158,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
                       A sangria caracteriza-se pela retirada de valor do caixa, ou seja, você retira um determinado valor da gaveta do operador para guardar em outro local mais seguro.
                     </p>
-                    <button type="button" className="mt-3 text-xs font-semibold text-[#1E22AA]" onClick={() => abrirOperacoes('sangria')}>
+                    <button type="button" className="mt-3 text-xs font-semibold text-[#0b1f44]" onClick={() => abrirOperacoes('sangria')}>
                       Realizar sangria (Shift + S) ›
                     </button>
                   </article>
@@ -2156,7 +2168,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
                       O reforço consiste em incluir valor no seu caixa, sempre que necessário. Esta transação ocorre normalmente quando é adicionado troco na gaveta do operador.
                     </p>
-                    <button type="button" className="mt-3 text-xs font-semibold text-[#1E22AA]" onClick={() => abrirOperacoes('suprimento')}>
+                    <button type="button" className="mt-3 text-xs font-semibold text-[#0b1f44]" onClick={() => abrirOperacoes('suprimento')}>
                       Realizar reforço (Shift + R) ›
                     </button>
                   </article>
@@ -2166,7 +2178,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
                       A troca ou devolução ocorre quando o cliente desistir de uma compra ou o produto apresenta algum defeito. O produto é trocado ou volta para o estoque.
                     </p>
-                    <button type="button" className="mt-3 text-xs font-semibold text-[#1E22AA]" onClick={() => abrirOperacoes('devolucao')}>
+                    <button type="button" className="mt-3 text-xs font-semibold text-[#0b1f44]" onClick={() => abrirOperacoes('devolucao')}>
                       Realizar devolução (Shift + D) ›
                     </button>
                   </article>
@@ -2176,7 +2188,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
                       O fechamento de caixa envolve um trabalho cuidadoso de conferência e checagem dos valores que estão no caixa com o saldo dos registros de entradas e saídas.
                     </p>
-                    <button type="button" className="mt-3 text-xs font-semibold text-[#1E22AA]" onClick={() => abrirOperacoes('fechamento')}>
+                    <button type="button" className="mt-3 text-xs font-semibold text-[#0b1f44]" onClick={() => abrirOperacoes('fechamento')}>
                       Fechar caixa (Shift + F) ›
                     </button>
                   </article>
@@ -2204,19 +2216,20 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       ) : null}
 
       {painelEspera ? (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
-          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-4 text-sm">
-            <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+        <div className="pdv-overlay fixed inset-0 z-20 flex items-center justify-center p-4">
+          <div className="pdv-modal flex max-h-[85vh] w-full max-w-2xl flex-col text-sm">
+            <div className="pdv-modal-h shrink-0">
               <div>
                 <strong>Pendentes</strong>
-                <p className="text-xs text-[var(--pdv-muted)]">
+                <p className="text-xs">
                   {esperas.length === 0
                     ? 'Nenhuma venda pausada no balcão.'
                     : `${esperas.length} ${esperas.length === 1 ? 'venda pausada' : 'vendas pausadas'} · retome para concluir`}
                 </p>
               </div>
-              <button type="button" onClick={() => setPainelEspera(false)} className={botaoContorno}>Fechar</button>
+              <button type="button" onClick={() => setPainelEspera(false)} className="pdv-hbtn">Fechar</button>
             </div>
+            <div className="pdv-modal-body">
             {esperas.length === 0 ? <p className="text-[var(--pdv-faint)]">Nenhuma venda pendente.</p> : null}
             <ul className="min-h-0 flex-1 space-y-3 overflow-auto">
               {esperas.map((v) => {
@@ -2269,17 +2282,19 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 );
               })}
             </ul>
+            </div>
           </div>
         </div>
       ) : null}
 
       {painelOrcamentos ? (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-4 text-sm">
-            <div className="mb-3 flex items-center justify-between">
+        <div className="pdv-overlay fixed inset-0 z-20 flex items-center justify-center p-4">
+          <div className="pdv-modal w-full max-w-lg text-sm">
+            <div className="pdv-modal-h">
               <strong>Orçamentos para transformar</strong>
-              <button type="button" onClick={() => setPainelOrcamentos(false)} className={botaoContorno}>Fechar</button>
+              <button type="button" onClick={() => setPainelOrcamentos(false)} className="pdv-hbtn">Fechar</button>
             </div>
+            <div className="pdv-modal-body">
             <p className="mb-2 text-xs text-[var(--pdv-muted)]">
               {exigeCaixa
                 ? 'Informe o pagamento no painel lateral e abra o caixa antes de transformar em pedido.'
@@ -2317,30 +2332,32 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </li>
               ))}
             </ul>
+            </div>
           </div>
         </div>
       ) : null}
 
       {modalCliente ? (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4" onClick={() => !salvandoCliente && setModalCliente(false)}>
+        <div className="pdv-overlay fixed inset-0 z-30 flex items-center justify-center p-4" onClick={() => !salvandoCliente && setModalCliente(false)}>
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="pdv-cliente-titulo"
-            className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm shadow-2xl"
+            className="pdv-modal flex max-h-[90vh] w-full max-w-lg flex-col text-sm"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-start justify-between gap-3">
+            <div className="pdv-modal-h shrink-0">
               <div>
                 <h3 id="pdv-cliente-titulo" className="text-base font-semibold">Cadastrar cliente</h3>
-                <p className="mt-1 text-xs text-[var(--pdv-muted)]">
+                <p className="mt-1 text-xs">
                   Obrigatórios: nome, CPF/CNPJ e tipo de contribuinte ICMS. Demais campos são opcionais.
                 </p>
               </div>
-              <button type="button" className={botaoContorno} disabled={salvandoCliente} onClick={() => setModalCliente(false)}>
+              <button type="button" className="pdv-hbtn" disabled={salvandoCliente} onClick={() => setModalCliente(false)}>
                 Fechar
               </button>
             </div>
+            <div className="pdv-modal-body">
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="block text-xs text-[var(--pdv-muted)] sm:col-span-2">
                 Tipo de pessoa
@@ -2473,7 +2490,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 />
               </label>
             </div>
-            <div className="mt-4 flex justify-end gap-2">
+            </div>
+            <div className="pdv-modal-f shrink-0">
               <button type="button" className={botaoContorno} disabled={salvandoCliente} onClick={() => setModalCliente(false)}>
                 Cancelar
               </button>
@@ -2481,7 +2499,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 type="button"
                 disabled={salvandoCliente}
                 onClick={() => void salvarClienteNovo()}
-                className="rounded-xl bg-[#1E22AA] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                className="pdv-btn-navy"
               >
                 {salvandoCliente ? 'Salvando…' : 'Salvar no Nomus'}
               </button>
@@ -2499,20 +2517,23 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         const permiteNfe = tipoEmpresa === 'nfe' || tipoEmpresa === 'ambas';
         const nfceOk = certOk && Boolean(sessao.certificado?.temCsc);
         return (
-          <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-            <div className="w-full max-w-3xl rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm text-[var(--pdv-text)] shadow-xl">
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="text-base font-semibold">Pedido gravado · emitir documento</h2>
+          <div className="pdv-overlay fixed inset-0 z-30 flex items-center justify-center p-4">
+            <div className="pdv-modal w-full max-w-3xl text-sm">
+              <div className="pdv-modal-h">
+                <div>
+                  <h2 className="text-base font-semibold">Pedido gravado · emitir documento</h2>
+                  <p className="mt-1 text-xs">
+                    Pedido Nomus {modalFiscal.idPedidoNomus ?? '—'} · venda {modalFiscal.id} · {brl(modalFiscal.total)}
+                  </p>
+                </div>
                 {sessao.certificado?.ambiente === 'homologacao' ? (
-                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                  <span className="rounded-full bg-[#f5b400] px-2 py-0.5 text-[10px] font-semibold text-[#1b2433]">
                     HOMOLOGAÇÃO
                   </span>
                 ) : null}
               </div>
-              <p className="mt-2 text-xs text-[var(--pdv-muted)]">
-                Pedido Nomus {modalFiscal.idPedidoNomus ?? '—'} · venda {modalFiscal.id} · {brl(modalFiscal.total)}
-              </p>
-              <div className={`mt-4 grid gap-3 ${permiteNfce && permiteNfe ? 'sm:grid-cols-3' : permiteNfce || permiteNfe ? 'sm:grid-cols-2' : ''}`}>
+              <div className="pdv-modal-body">
+              <div className={`grid gap-3 ${permiteNfce && permiteNfe ? 'sm:grid-cols-3' : permiteNfce || permiteNfe ? 'sm:grid-cols-2' : ''}`}>
                 <button
                   type="button"
                   disabled={emitindoFiscal}
@@ -2522,11 +2543,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   }}
                   className={`flex min-h-[11.5rem] flex-col items-center justify-center gap-3 rounded-2xl border px-4 py-5 text-center transition ${
                     fiscal === 'nenhuma'
-                      ? 'border-[#1E22AA] bg-[#1E22AA]/10 shadow-sm'
-                      : 'border-[var(--pdv-line)] hover:border-[#1E22AA]/50'
+                      ? 'border-[#0b1f44] bg-[#0b1f44]/10 shadow-sm'
+                      : 'border-[var(--pdv-line)] hover:border-[#0b1f44]/40'
                   }`}
                 >
-                  <Receipt className={`h-14 w-14 ${fiscal === 'nenhuma' ? 'text-[#1E22AA]' : 'text-[var(--pdv-muted)]'}`} />
+                  <Receipt className={`h-14 w-14 ${fiscal === 'nenhuma' ? 'text-[#0b1f44]' : 'text-[var(--pdv-muted)]'}`} />
                   <span className="text-sm font-semibold">Cupom Não Fiscal</span>
                   <span className="text-xs text-[var(--pdv-muted)]">Mantém só o pedido no Nomus</span>
                 </button>
@@ -2590,7 +2611,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   {erroModalFiscal}
                 </p>
               ) : null}
-              <div className="mt-5 flex justify-end gap-2">
+              </div>
+              <div className="pdv-modal-f">
                 <button
                   type="button"
                   className={botaoContorno}
@@ -2607,7 +2629,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                     (fiscal === 'nfe' && !certOk)
                   }
                   onClick={() => void confirmarEmissaoFiscal()}
-                  className="rounded-xl bg-[#1E22AA] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                  className="pdv-btn-green"
                 >
                   {emitindoFiscal
                     ? 'Emitindo na SEFAZ…'
@@ -2624,9 +2646,9 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       })() : null}
 
       {comprovante ? (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4 print:static print:bg-white print:p-0">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-5 text-sm print:max-h-none print:border-0 print:bg-white print:text-black">
-            <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="pdv-overlay fixed inset-0 z-20 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+          <div className="pdv-modal flex max-h-[90vh] w-full max-w-lg flex-col text-sm print:max-h-none print:border-0 print:bg-white print:text-black">
+            <div className="pdv-modal-h print:bg-white print:text-black">
               <div>
                 <strong>
                   {comprovante.status === 'orcamento'
@@ -2638,7 +2660,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                         : `Cupom Não Fiscal · venda ${comprovante.id}`}
                 </strong>
                 {comprovante.chave && sessao.certificado?.ambiente !== 'producao' ? (
-                  <p className="mt-0.5 text-xs font-semibold text-amber-400 print:text-black">
+                  <p className="mt-0.5 text-xs font-semibold text-[#f5b400] print:text-black">
                     EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO — SEM VALOR FISCAL
                   </p>
                 ) : null}
@@ -2652,7 +2674,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                         setAviso(e instanceof Error ? e.message : 'Falha ao baixar XML.'),
                       );
                     }}
-                    className={botaoContorno}
+                    className="pdv-hbtn"
                   >
                     Baixar XML
                   </button>
@@ -2665,7 +2687,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                         setAviso(e instanceof Error ? e.message : 'Falha ao reimprimir.'),
                       );
                     }}
-                    className={botaoContorno}
+                    className="pdv-hbtn"
                   >
                     Reimprimir PDF
                   </button>
@@ -2683,12 +2705,13 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                       );
                     }
                   }}
-                  className={botaoContorno}
+                  className="pdv-hbtn"
                 >
                   {comprovante.status === 'orcamento' ? 'Imprimir' : 'Imprimir (80mm)'}
                 </button>
               </div>
             </div>
+            <div className="pdv-modal-body print:overflow-visible">
             <p className="text-xs text-[var(--pdv-muted)] print:text-black">
               {sessao.empresa}
               {comprovante.idPropostaNomus ? ` · Proposta Nomus: ${comprovante.idPropostaNomus}` : ''}
@@ -2725,7 +2748,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </span>
               </div>
             ) : null}
-            <button type="button" className={`${botaoContorno} mt-4 print:hidden`} onClick={() => setComprovante(null)}>Fechar</button>
+            </div>
+            <div className="pdv-modal-f print:hidden">
+              <button type="button" className={botaoContorno} onClick={() => setComprovante(null)}>Fechar</button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -2733,10 +2759,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
   );
 }
 
-const botaoContorno = 'inline-flex items-center rounded-lg border border-[var(--pdv-line)] px-3 py-2 text-xs font-medium text-[var(--pdv-text)] hover:border-[#FFAD00]/70';
-const campo = 'rounded-lg border border-[var(--pdv-line)] bg-[var(--pdv-field)] px-2 py-2 text-sm text-[var(--pdv-text)] outline-none placeholder:text-[var(--pdv-faint)]';
-const campoClaro = 'rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400';
-const passo = 'flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 text-sm';
+const botaoContorno = 'pdv-btn-ghost';
+const campo = 'pdv-input';
+const campoClaro = 'pdv-input';
+const passo = 'flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--pdv-line)] text-sm';
 
 function ordenarFormas(lista: Forma[]) {
   const peso = (nome: string) => {
@@ -2752,8 +2778,9 @@ function ordenarFormas(lista: Forma[]) {
 function TelaMensagem({ tema, titulo, texto, children }: { tema: string; titulo: string; texto: string; children?: ReactNode }) {
   return (
     <div className={`flex h-full flex-col items-center justify-center gap-3 px-6 text-center ${tema}`}>
-      <div className="text-2xl font-extrabold tracking-tight">
-        <span className="text-[#FFAD00]">SÓ </span>AÇO
+      <div className="pdv-logo text-2xl">
+        <span>SÓ </span>
+        <span>AÇO</span>
       </div>
       <h1 className="text-lg font-semibold">{titulo}</h1>
       <p className="max-w-md text-sm text-[var(--pdv-muted)]">{texto}</p>

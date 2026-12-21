@@ -27,29 +27,29 @@
 }
 
 .pdv-shell {
-  --pdv-bg: #000000;
-  --pdv-text: #ffffff;
-  --pdv-muted: rgb(255 255 255 / 0.55);
-  --pdv-faint: rgb(255 255 255 / 0.4);
-  --pdv-card: #1a1a1a;
-  --pdv-panel: #101010;
-  --pdv-field: #141414;
-  --pdv-line: rgb(255 255 255 / 0.12);
-  --pdv-hover: rgb(255 255 255 / 0.08);
+  --pdv-bg: #eef2f6;
+  --pdv-text: #1b2433;
+  --pdv-muted: #6b7380;
+  --pdv-faint: #8b93a0;
+  --pdv-card: #ffffff;
+  --pdv-panel: #ffffff;
+  --pdv-field: #ffffff;
+  --pdv-line: #e4e8ee;
+  --pdv-hover: #f4f7fb;
   background: var(--pdv-bg);
   color: var(--pdv-text);
 }
 
 .pdv-shell.pdv-claro {
-  --pdv-bg: #f4f5f8;
-  --pdv-text: #161616;
-  --pdv-muted: #5c5c5c;
-  --pdv-faint: #6b6b6b;
+  --pdv-bg: #eef2f6;
+  --pdv-text: #1b2433;
+  --pdv-muted: #6b7380;
+  --pdv-faint: #8b93a0;
   --pdv-card: #ffffff;
   --pdv-panel: #ffffff;
   --pdv-field: #ffffff;
-  --pdv-line: #e2e2e6;
-  --pdv-hover: #eef0f4;
+  --pdv-line: #e4e8ee;
+  --pdv-hover: #f4f7fb;
 }
 
 html {
