@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList, Clock3, LogOut, Moon, Settings, Sun } from 'lucide-react';
+import { ClipboardList, Clock3, FileText, LogOut, Moon, Settings, Sun } from 'lucide-react';
 import { logout } from '@/api/auth';
 import { abrirCupomImpressao, abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
 
@@ -216,6 +216,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
   const [orcamentos, setOrcamentos] = useState<VendaResposta[]>([]);
   const [painelEspera, setPainelEspera] = useState(false);
   const [painelOrcamentos, setPainelOrcamentos] = useState(false);
+  const [modalDadosNomus, setModalDadosNomus] = useState(false);
   const [fundo, setFundo] = useState('0');
   const [movimentoValor, setMovimentoValor] = useState('');
   const [movimentoTipo, setMovimentoTipo] = useState<'suprimento' | 'sangria'>('suprimento');
@@ -460,20 +461,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     }
   }, [etapa, faltaPagar, total, valorReceber]);
 
-  const atributosPrincipais = useMemo(
-    () =>
-      atributosOpcoes.filter(
-        (a) =>
-          (a.escopo ?? 'cabecalho') === 'cabecalho' &&
-          [
-            'Data de entrega',
-            'Método de entrega',
-            'Montagem',
-            'Primeiro contato efetivado através de:',
-            'Projeto',
-            'Tipo de venda',
-          ].includes(a.nome),
-      ),
+  const atributosCabecalho = useMemo(
+    () => atributosOpcoes.filter((a) => (a.escopo ?? 'cabecalho') === 'cabecalho'),
     [atributosOpcoes],
   );
   const atributosItem = useMemo(() => {
@@ -493,10 +482,40 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     const nomes = new Set(fromApi.map((a) => a.nome));
     return [...fromApi, ...fixos.filter((a) => !nomes.has(a.nome))];
   }, [atributosOpcoes]);
-  const atributoOutrasInfo = useMemo(
-    () => atributosOpcoes.find((a) => a.nome === 'FRETE' && (a.escopo ?? 'cabecalho') === 'cabecalho') ?? null,
-    [atributosOpcoes],
-  );
+  const modo = sessao?.modoOperacao === 'orcamento' || sessao?.modoOperacao === 'ambos' ? sessao.modoOperacao : 'pedido';
+  const destinoEfetivo: DestinoVenda = modo === 'orcamento' ? 'orcamento' : modo === 'pedido' ? 'pedido' : destino;
+  const pendenciasDadosNomus = useMemo(() => {
+    const faltas: string[] = [];
+    if (!idCondicaoPagamento) faltas.push('Condição de pagamento');
+    if (!idTipoMovimentacao) faltas.push('Tipo de movimentação');
+    if (destinoEfetivo === 'orcamento' && !dataValidade) faltas.push('Validade da proposta');
+    for (const atr of atributosCabecalho) {
+      if (atr.obrigatorio && !String(atributosValores[atr.nome] ?? '').trim()) faltas.push(atr.nome);
+    }
+    for (const item of carrinho) {
+      for (const atr of atributosItem) {
+        if (atr.obrigatorio && !String(item.atributosItem?.[atr.nome] ?? '').trim()) {
+          faltas.push(`${atr.nome} no item ${item.codigo || item.descricao}`);
+        }
+      }
+    }
+    if (localRetiradaDif && !idEnderecoRetirada) faltas.push('Endereço de retirada');
+    if (localEntregaDif && !idEnderecoEntrega) faltas.push('Endereço de entrega');
+    return faltas;
+  }, [
+    atributosCabecalho,
+    atributosItem,
+    atributosValores,
+    carrinho,
+    dataValidade,
+    destinoEfetivo,
+    idCondicaoPagamento,
+    idEnderecoEntrega,
+    idEnderecoRetirada,
+    idTipoMovimentacao,
+    localEntregaDif,
+    localRetiradaDif,
+  ]);
 
   const ignorarEstoque = Boolean(sessao?.ignorarEstoque);
 
@@ -657,8 +676,6 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     );
   }
 
-  const modo = sessao?.modoOperacao === 'orcamento' || sessao?.modoOperacao === 'ambos' ? sessao.modoOperacao : 'pedido';
-  const destinoEfetivo: DestinoVenda = modo === 'orcamento' ? 'orcamento' : modo === 'pedido' ? 'pedido' : destino;
   const exigeCaixa = sessao?.exigeAberturaCaixa !== false;
   const caixaOk = !exigeCaixa || Boolean(sessao?.caixa);
   /** Tela de abertura só no modo pedido; em "ambos" o balcão segue e o pedido fica bloqueado até abrir. */
@@ -676,33 +693,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         return;
       }
       if (!espera) {
-        if (destinoEscolhido === 'orcamento') {
-          if (!dataValidade) {
-            setAviso('Informe a data de validade da proposta.');
-            return;
-          }
-          if (!idCondicaoPagamento) {
-            setAviso('Selecione a condição de pagamento.');
-            return;
-          }
-          if (!idTipoMovimentacao) {
-            setAviso('Selecione o tipo de movimentação.');
-            return;
-          }
-          for (const atr of atributosPrincipais) {
-            if (atr.obrigatorio && !String(atributosValores[atr.nome] ?? '').trim()) {
-              setAviso(`Preencha o atributo: ${atr.nome}`);
-              return;
-            }
-          }
-          for (const item of carrinho) {
-            for (const atr of atributosItem) {
-              if (atr.obrigatorio && !String(item.atributosItem?.[atr.nome] ?? '').trim()) {
-                setAviso(`Preencha "${atr.nome}" no item ${item.codigo || item.descricao}.`);
-                return;
-              }
-            }
-          }
+        if (pendenciasDadosNomus.length) {
+          setModalDadosNomus(true);
+          setAviso(`Preencha os dados da proposta: ${pendenciasDadosNomus[0]}.`);
+          return;
         }
         const idForma =
           formaAtualId ||
@@ -826,7 +820,6 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     [
       atributosItem,
       atributosOpcoes,
-      atributosPrincipais,
       atributosValores,
       carrinho,
       cliente,
@@ -846,6 +839,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       localRetiradaDif,
       observacao,
       pagamentosLista,
+      pendenciasDadosNomus,
       recarregarSessao,
       total,
       ufCliente,
@@ -888,6 +882,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
           return;
         }
       }
+      if (ev.key === 'Escape' && modalDadosNomus) {
+        ev.preventDefault();
+        setModalDadosNomus(false);
+        return;
+      }
       if (ev.key === 'Escape' && painelOperacoes) {
         ev.preventDefault();
         if (operacaoForm) setOperacaoForm(null);
@@ -926,7 +925,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       } else if (ev.key === 'F6') {
         ev.preventDefault();
         if (etapa === 'balcao') irParaFechamento();
-        else void confirmar(false, destinoEfetivo);
+        else if (pendenciasDadosNomus.length) {
+          setModalDadosNomus(true);
+          setAviso(`Preencha os dados da proposta: ${pendenciasDadosNomus[0]}.`);
+        } else void confirmar(false, destinoEfetivo);
       } else if (ev.key === 'F8') {
         ev.preventDefault();
         if (etapa === 'fechamento') setEtapa('balcao');
@@ -936,7 +938,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [bloqueiaPorCaixa, confirmar, destinoEfetivo, etapa, operacaoForm, painelOperacoes, selecionado]);
+  }, [bloqueiaPorCaixa, confirmar, destinoEfetivo, etapa, modalDadosNomus, operacaoForm, painelOperacoes, pendenciasDadosNomus, selecionado]);
 
   async function abrirCaixa() {
     try {
@@ -1203,6 +1205,26 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             >
               <ClipboardList className="h-4 w-4 text-violet-500" />
               Orçamentos
+            </button>
+          ) : null}
+          {etapa === 'fechamento' ? (
+            <button
+              type="button"
+              onClick={() => setModalDadosNomus(true)}
+              title="Dados da proposta (Nomus)"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] ${
+                pendenciasDadosNomus.length
+                  ? 'border-amber-400/70 bg-amber-500/15 hover:bg-amber-500/25'
+                  : 'border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20'
+              }`}
+            >
+              <FileText className={`h-4 w-4 ${pendenciasDadosNomus.length ? 'text-amber-500' : 'text-indigo-500'}`} />
+              Dados da proposta
+              {pendenciasDadosNomus.length ? (
+                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {pendenciasDadosNomus.length}
+                </span>
+              ) : null}
             </button>
           ) : null}
           {sessao.podeConfigurar ? (
@@ -1709,123 +1731,25 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </section>
             ) : null}
 
-            <section className="flex min-h-0 flex-1 flex-col space-y-2 overflow-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h2 className="shrink-0 text-sm font-semibold text-slate-800">Dados da proposta (Nomus)</h2>
-              {modo === 'ambos' ? (
-                <fieldset className="flex flex-wrap gap-3 text-xs text-slate-600">
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={destino === 'orcamento'} onChange={() => setDestino('orcamento')} /> Orçamento
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={destino === 'pedido'} onChange={() => setDestino('pedido')} /> Pedido
-                  </label>
-                </fieldset>
-              ) : null}
-              {destinoEfetivo !== 'orcamento' ? (
-                <label className="block text-xs text-slate-600">
-                  Condição de pagamento
-                  <select value={idCondicaoPagamento || ''} onChange={(e) => setIdCondicaoPagamento(Number(e.target.value) || 0)} className={`${campoClaro} mt-1 w-full`}>
-                    <option value="">Selecione…</option>
-                    {condicoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
-                </label>
-              ) : null}
-              {cliente && contatos.length > 0 ? (
-                <label className="block text-xs text-slate-600">
-                  Contato
-                  <select value={idContato || ''} onChange={(e) => setIdContato(Number(e.target.value) || 0)} className={`${campoClaro} mt-1 w-full`}>
-                    {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
-                </label>
-              ) : (
-                <p className="text-xs text-slate-400">Selecione um cliente para listar contatos.</p>
-              )}
-              <label className="block text-xs text-slate-600">
-                Tipo de movimentação
-                <select value={idTipoMovimentacao || ''} onChange={(e) => setIdTipoMovimentacao(Number(e.target.value) || 0)} className={`${campoClaro} mt-1 w-full`}>
-                  <option value="">Selecione…</option>
-                  {tiposMov.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs text-slate-600">
-                Validade da proposta
-                <input type="date" value={dataValidade} onChange={(e) => setDataValidade(e.target.value)} className={`${campoClaro} mt-1 w-full`} />
-              </label>
-              <label className="flex min-h-[4.5rem] flex-1 flex-col text-xs text-slate-600">
-                Observação
-                <textarea
-                  value={observacao}
-                  onChange={(e) => setObservacao(e.target.value)}
-                  rows={3}
-                  className={`${campoClaro} mt-1 min-h-[4.5rem] w-full flex-1 resize-y`}
-                />
-              </label>
-              {atributosPrincipais.map((atr) => (
-                <label key={atr.nome} className="block text-xs text-slate-600">
-                  {atr.nome}{atr.obrigatorio ? ' *' : ''}
-                  {atr.formato === 'lista' ? (
-                    <select
-                      value={atributosValores[atr.nome] ?? ''}
-                      onChange={(e) => setAtributosValores((a) => ({ ...a, [atr.nome]: e.target.value }))}
-                      className={`${campoClaro} mt-1 w-full`}
-                    >
-                      <option value="">Selecione…</option>
-                      {atr.opcoes.map((op) => <option key={op} value={op}>{op}</option>)}
-                    </select>
-                  ) : (
-                    <input
-                      type={atr.formato === 'data' ? 'date' : 'text'}
-                      value={atributosValores[atr.nome] ?? ''}
-                      onChange={(e) => setAtributosValores((a) => ({ ...a, [atr.nome]: e.target.value }))}
-                      className={`${campoClaro} mt-1 w-full`}
-                    />
-                  )}
-                </label>
-              ))}
-              {atributoOutrasInfo ? (
-                <label className="block text-xs text-slate-600">
-                  Outras informações ({atributoOutrasInfo.nome})
-                  <select
-                    value={atributosValores[atributoOutrasInfo.nome] ?? ''}
-                    onChange={(e) => setAtributosValores((a) => ({ ...a, [atributoOutrasInfo.nome]: e.target.value }))}
-                    className={`${campoClaro} mt-1 w-full`}
-                  >
-                    <option value="">Selecione…</option>
-                    {atributoOutrasInfo.opcoes.map((op) => <option key={op} value={op}>{op}</option>)}
-                  </select>
-                </label>
-              ) : null}
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={localRetiradaDif} onChange={(e) => setLocalRetiradaDif(e.target.checked)} />
-                Local de retirada diferente do remetente
-              </label>
-              {localRetiradaDif ? (
-                <select value={idEnderecoRetirada || ''} onChange={(e) => setIdEnderecoRetirada(Number(e.target.value) || 0)} className={`${campoClaro} w-full`}>
-                  <option value="">Selecione o endereço…</option>
-                  {enderecos.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
-                </select>
-              ) : null}
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={localEntregaDif} onChange={(e) => setLocalEntregaDif(e.target.checked)} />
-                Local de entrega diferente do destinatário
-              </label>
-              {localEntregaDif ? (
-                <select value={idEnderecoEntrega || ''} onChange={(e) => setIdEnderecoEntrega(Number(e.target.value) || 0)} className={`${campoClaro} w-full`}>
-                  <option value="">Selecione o endereço…</option>
-                  {enderecos.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
-                </select>
-              ) : null}
-              {destinoEfetivo === 'pedido' ? (
-                <p className="text-xs text-slate-500">
-                  Após gravar o pedido no Nomus, você poderá escolher Cupom Não Fiscal
-                  {sessao.tipoEmissaoFiscal === 'nfce'
-                    ? ' ou NFC-e.'
-                    : sessao.tipoEmissaoFiscal === 'nfe'
-                      ? ' ou NF-e.'
-                      : ', NFC-e ou NF-e.'}
-                </p>
-              ) : null}
-            </section>
+            <button
+              type="button"
+              onClick={() => setModalDadosNomus(true)}
+              className={`flex min-h-0 flex-1 flex-col items-start justify-center gap-2 rounded-xl border p-4 text-left shadow-sm ${
+                pendenciasDadosNomus.length
+                  ? 'border-amber-300 bg-amber-50 hover:border-amber-400'
+                  : 'border-slate-200 bg-white hover:border-indigo-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <FileText className={`h-5 w-5 ${pendenciasDadosNomus.length ? 'text-amber-600' : 'text-indigo-600'}`} />
+                Dados da proposta (Nomus)
+              </span>
+              <span className="text-xs text-slate-500">
+                {pendenciasDadosNomus.length
+                  ? `Faltam ${pendenciasDadosNomus.length} campo${pendenciasDadosNomus.length === 1 ? '' : 's'} obrigatório${pendenciasDadosNomus.length === 1 ? '' : 's'}: ${pendenciasDadosNomus[0]}`
+                  : 'Condição, tipo de movimentação e atributos preenchidos. Clique para revisar.'}
+              </span>
+            </button>
 
             <section className="mt-auto shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
@@ -1852,9 +1776,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 </button>
                 <button
                   type="button"
-                  disabled={enviando || carrinho.length === 0 || (destinoEfetivo === 'pedido' && !caixaOk)}
+                  disabled={enviando || carrinho.length === 0 || (destinoEfetivo === 'pedido' && !caixaOk) || pendenciasDadosNomus.length > 0}
                   onClick={() => void confirmar(false, destinoEfetivo)}
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#3d4654] px-3 py-3 text-sm font-semibold text-white disabled:opacity-40"
+                  title={pendenciasDadosNomus.length ? `Preencha: ${pendenciasDadosNomus.join(', ')}` : undefined}
                 >
                   {enviando
                     ? 'Gravando no Nomus…'
@@ -1876,6 +1801,190 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       </div>
 
       )}
+
+      {modalDadosNomus ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setModalDadosNomus(false)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-800">
+                  <FileText className="h-5 w-5 text-indigo-600" />
+                  Dados da proposta (Nomus)
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Campos com <span className="font-semibold text-red-600">*</span> são obrigatórios para finalizar.
+                </p>
+              </div>
+              <button type="button" className={botaoContorno} onClick={() => setModalDadosNomus(false)}>Fechar</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto px-6 py-5">
+              {pendenciasDadosNomus.length ? (
+                <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  Ainda falta preencher: {pendenciasDadosNomus.join(' · ')}
+                </div>
+              ) : (
+                <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                  Todos os campos obrigatórios estão preenchidos.
+                </div>
+              )}
+              {modo === 'ambos' ? (
+                <fieldset className="mb-4 flex flex-wrap gap-4 text-sm text-slate-700">
+                  <label className="flex items-center gap-2">
+                    <input type="radio" checked={destino === 'orcamento'} onChange={() => setDestino('orcamento')} /> Orçamento
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" checked={destino === 'pedido'} onChange={() => setDestino('pedido')} /> Pedido
+                  </label>
+                </fieldset>
+              ) : null}
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-sm text-slate-600">
+                  Condição de pagamento <span className="font-semibold text-red-600">*</span>
+                  <select
+                    value={idCondicaoPagamento || ''}
+                    onChange={(e) => setIdCondicaoPagamento(Number(e.target.value) || 0)}
+                    className={`${campoClaro} mt-1 w-full ${!idCondicaoPagamento ? 'border-amber-400' : ''}`}
+                  >
+                    <option value="">Selecione…</option>
+                    {condicoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm text-slate-600">
+                  Tipo de movimentação <span className="font-semibold text-red-600">*</span>
+                  <select
+                    value={idTipoMovimentacao || ''}
+                    onChange={(e) => setIdTipoMovimentacao(Number(e.target.value) || 0)}
+                    className={`${campoClaro} mt-1 w-full ${!idTipoMovimentacao ? 'border-amber-400' : ''}`}
+                  >
+                    <option value="">Selecione…</option>
+                    {tiposMov.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+                  </select>
+                </label>
+                {cliente && contatos.length > 0 ? (
+                  <label className="block text-sm text-slate-600">
+                    Contato
+                    <select value={idContato || ''} onChange={(e) => setIdContato(Number(e.target.value) || 0)} className={`${campoClaro} mt-1 w-full`}>
+                      {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                    </select>
+                  </label>
+                ) : (
+                  <p className="self-end text-sm text-slate-400">Selecione um cliente para listar contatos.</p>
+                )}
+                <label className="block text-sm text-slate-600">
+                  Validade da proposta{destinoEfetivo === 'orcamento' ? <> <span className="font-semibold text-red-600">*</span></> : null}
+                  <input
+                    type="date"
+                    value={dataValidade}
+                    onChange={(e) => setDataValidade(e.target.value)}
+                    className={`${campoClaro} mt-1 w-full ${destinoEfetivo === 'orcamento' && !dataValidade ? 'border-amber-400' : ''}`}
+                  />
+                </label>
+                {atributosCabecalho.map((atr) => {
+                  const vazio = atr.obrigatorio && !String(atributosValores[atr.nome] ?? '').trim();
+                  return (
+                    <label key={atr.nome} className="block text-sm text-slate-600">
+                      {atr.nome === 'FRETE' ? `Outras informações (${atr.nome})` : atr.nome}
+                      {atr.obrigatorio ? <> <span className="font-semibold text-red-600">*</span></> : null}
+                      {atr.formato === 'lista' ? (
+                        <select
+                          value={atributosValores[atr.nome] ?? ''}
+                          onChange={(e) => setAtributosValores((a) => ({ ...a, [atr.nome]: e.target.value }))}
+                          className={`${campoClaro} mt-1 w-full ${vazio ? 'border-amber-400' : ''}`}
+                        >
+                          <option value="">Selecione…</option>
+                          {atr.opcoes.map((op) => <option key={op} value={op}>{op}</option>)}
+                        </select>
+                      ) : (
+                        <input
+                          type={atr.formato === 'data' ? 'date' : 'text'}
+                          value={atributosValores[atr.nome] ?? ''}
+                          onChange={(e) => setAtributosValores((a) => ({ ...a, [atr.nome]: e.target.value }))}
+                          className={`${campoClaro} mt-1 w-full ${vazio ? 'border-amber-400' : ''}`}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+                <label className="block text-sm text-slate-600 md:col-span-2">
+                  Observação
+                  <textarea
+                    value={observacao}
+                    onChange={(e) => setObservacao(e.target.value)}
+                    rows={4}
+                    className={`${campoClaro} mt-1 min-h-[6rem] w-full resize-y`}
+                  />
+                </label>
+              </div>
+              <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={localRetiradaDif} onChange={(e) => setLocalRetiradaDif(e.target.checked)} />
+                  Local de retirada diferente do remetente
+                </label>
+                {localRetiradaDif ? (
+                  <label className="block text-sm text-slate-600">
+                    Endereço de retirada <span className="font-semibold text-red-600">*</span>
+                    <select
+                      value={idEnderecoRetirada || ''}
+                      onChange={(e) => setIdEnderecoRetirada(Number(e.target.value) || 0)}
+                      className={`${campoClaro} mt-1 w-full ${!idEnderecoRetirada ? 'border-amber-400' : ''}`}
+                    >
+                      <option value="">Selecione o endereço…</option>
+                      {enderecos.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={localEntregaDif} onChange={(e) => setLocalEntregaDif(e.target.checked)} />
+                  Local de entrega diferente do destinatário
+                </label>
+                {localEntregaDif ? (
+                  <label className="block text-sm text-slate-600">
+                    Endereço de entrega <span className="font-semibold text-red-600">*</span>
+                    <select
+                      value={idEnderecoEntrega || ''}
+                      onChange={(e) => setIdEnderecoEntrega(Number(e.target.value) || 0)}
+                      className={`${campoClaro} mt-1 w-full ${!idEnderecoEntrega ? 'border-amber-400' : ''}`}
+                    >
+                      <option value="">Selecione o endereço…</option>
+                      {enderecos.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+              {destinoEfetivo === 'pedido' ? (
+                <p className="mt-4 text-sm text-slate-500">
+                  Após gravar o pedido no Nomus, você poderá escolher Cupom Não Fiscal
+                  {sessao.tipoEmissaoFiscal === 'nfce'
+                    ? ' ou NFC-e.'
+                    : sessao.tipoEmissaoFiscal === 'nfe'
+                      ? ' ou NF-e.'
+                      : ', NFC-e ou NF-e.'}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-6 py-4">
+              <p className="text-xs text-slate-500">
+                {pendenciasDadosNomus.length
+                  ? 'A venda só pode ser finalizada depois de preencher os obrigatórios.'
+                  : 'Pode fechar este modal e finalizar a venda.'}
+              </p>
+              <button
+                type="button"
+                className="rounded-lg bg-[#3d4654] px-4 py-2 text-sm font-semibold text-white"
+                onClick={() => setModalDadosNomus(false)}
+              >
+                Concluir
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {modalAtributosItem && rascunho ? (
         <div
