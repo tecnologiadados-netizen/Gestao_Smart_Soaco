@@ -58,7 +58,7 @@ const SECOES: SecaoAjuda[] = [
     id: 'catalogo',
     titulo: 'Filtros de catálogo',
     oQueE:
-      'Tipo de material (atributo do cadastro), grupo, coleta, setor e subgrupo cascateiam entre si; código e descrição aceitam busca de texto livre (use % como curinga).',
+      'Tipo de produto, tipo de material (atributo do cadastro), grupo, coleta, setor e subgrupo cascateiam entre si; código e descrição aceitam busca de texto livre (use % como curinga).',
     comoLe:
       'Escolha filtros de cima para baixo: ao mudar um nível, as opções dos níveis seguintes se atualizam. Código/descrição não substituem a cascata — combinam com ela. Com ressuprimento comprado em todos os itens, ou sem BOM, Filtrar carrega o próprio item. Quando há BOM e o ressuprimento não é comprado, a consulta pede a visualização no modal de produto.',
   },

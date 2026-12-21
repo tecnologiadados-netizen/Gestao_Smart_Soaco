@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { deleteMindMap, duplicateMindMap, listMindMaps } from '../../api/mindMaps';
@@ -30,12 +31,6 @@ const BTN_PRIMARY =
 const BTN_SECONDARY =
   'px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 font-medium text-sm hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600';
 
-const BTN_DANGER =
-  'px-3 py-1.5 rounded-lg border border-red-300 bg-white text-red-700 font-medium text-sm hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:bg-slate-700 dark:text-red-300 dark:hover:bg-red-950/40';
-
-/** Botões do modal de ação — texto centralizado e largura total. */
-const BTN_MODAL = 'w-full flex items-center justify-center text-center';
-
 /** Fluxos Decisórios — lista + editor na mesma rota `/mind-maps` (sem novas abas). */
 export default function MindMapsPage() {
   const { hasPermission } = useAuth();
@@ -49,12 +44,17 @@ export default function MindMapsPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [lista, setLista] = useState<MindMapListItem[]>([]);
   const [listaVersao, setListaVersao] = useState(0);
-  const [acaoItem, setAcaoItem] = useState<MindMapListItem | null>(null);
+  const [menuAcao, setMenuAcao] = useState<{
+    item: MindMapListItem;
+    top: number;
+    left: number;
+  } | null>(null);
   const [confirmExcluir, setConfirmExcluir] = useState<MindMapListItem | null>(null);
   const [excluindo, setExcluindo] = useState(false);
   const [erroExclusao, setErroExclusao] = useState<string | null>(null);
   const [duplicando, setDuplicando] = useState(false);
   const [erroDuplicar, setErroDuplicar] = useState<string | null>(null);
+  const menuAcaoRef = useRef<HTMLDivElement>(null);
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -97,29 +97,57 @@ export default function MindMapsPage() {
   const abrirEditar = (mapId: string) => setTela({ modo: 'editar', mapId });
   const abrirVisualizar = (mapId: string) => setTela({ modo: 'visualizar', mapId });
 
-  const aoClicarFluxo = (item: MindMapListItem) => {
+  const abrirMenuAcao = useCallback((item: MindMapListItem, clientX: number, clientY: number) => {
+    const menuW = 176;
+    const menuH = 180;
+    setErroDuplicar(null);
+    setMenuAcao({
+      item,
+      top: Math.min(clientY + 4, window.innerHeight - menuH),
+      left: Math.min(Math.max(8, clientX), window.innerWidth - menuW),
+    });
+  }, []);
+
+  const aoClicarFluxo = (item: MindMapListItem, clientX: number, clientY: number) => {
     if (!canEdit) {
       abrirVisualizar(item.id);
       return;
     }
-    setErroDuplicar(null);
-    setAcaoItem(item);
+    abrirMenuAcao(item, clientX, clientY);
   };
 
+  useEffect(() => {
+    if (!menuAcao) return;
+    const fechar = (e: MouseEvent) => {
+      const t = e.target;
+      if (t instanceof Node && menuAcaoRef.current?.contains(t)) return;
+      setMenuAcao(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuAcao(null);
+    };
+    document.addEventListener('mousedown', fechar, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', fechar, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuAcao]);
+
   const solicitarExclusao = () => {
-    if (!acaoItem) return;
-    setConfirmExcluir(acaoItem);
-    setAcaoItem(null);
+    if (!menuAcao) return;
+    setConfirmExcluir(menuAcao.item);
+    setMenuAcao(null);
     setErroExclusao(null);
   };
 
   const duplicarFluxo = async () => {
-    if (!acaoItem) return;
+    if (!menuAcao) return;
     setDuplicando(true);
     setErroDuplicar(null);
     try {
-      await duplicateMindMap(acaoItem.id);
-      setAcaoItem(null);
+      await duplicateMindMap(menuAcao.item.id);
+      setMenuAcao(null);
       setListaVersao((v) => v + 1);
     } catch (e) {
       setErroDuplicar(e instanceof Error ? e.message : 'Erro ao duplicar fluxo.');
@@ -219,12 +247,15 @@ export default function MindMapsPage() {
                     key={item.id}
                     tabIndex={0}
                     className="border-b border-slate-100 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
-                    title={canEdit ? 'Clique para abrir este fluxo' : 'Clique para visualizar este fluxo'}
-                    onClick={() => aoClicarFluxo(item)}
+                    title={canEdit ? 'Clique para abrir opções' : 'Clique para visualizar este fluxo'}
+                    aria-haspopup={canEdit ? 'menu' : undefined}
+                    aria-expanded={canEdit ? menuAcao?.item.id === item.id : undefined}
+                    onClick={(e) => aoClicarFluxo(item, e.clientX, e.clientY)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        aoClicarFluxo(item);
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        aoClicarFluxo(item, rect.left + 12, rect.bottom);
                       }
                     }}
                   >
@@ -248,80 +279,67 @@ export default function MindMapsPage() {
         )}
       </div>
 
-      {acaoItem && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
-          role="presentation"
-          onClick={() => setAcaoItem(null)}
-        >
+      {menuAcao &&
+        createPortal(
           <div
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-600 dark:bg-slate-800"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
+            ref={menuAcaoRef}
+            role="menu"
+            className="fixed z-[80] min-w-[11rem] overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-600 dark:bg-slate-800"
+            style={{ top: menuAcao.top, left: menuAcao.left }}
           >
-            <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">{acaoItem.name}</h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">O que deseja fazer?</p>
             {erroDuplicar && (
-              <p className="mt-2 text-sm text-red-600 dark:text-red-300" role="alert">
+              <p className="px-3 py-1.5 text-xs text-red-600 dark:text-red-300" role="alert">
                 {erroDuplicar}
               </p>
             )}
-            <div className="mt-4 flex flex-col gap-2">
-              <button
-                type="button"
-                className={`${BTN_SECONDARY} ${BTN_MODAL}`}
-                onClick={() => {
-                  abrirVisualizar(acaoItem.id);
-                  setAcaoItem(null);
-                }}
-              >
-                Visualizar
-              </button>
-              {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    className={`${BTN_PRIMARY} ${BTN_MODAL}`}
-                    onClick={() => {
-                      abrirEditar(acaoItem.id);
-                      setAcaoItem(null);
-                    }}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className={`${BTN_SECONDARY} ${BTN_MODAL}`}
-                    disabled={duplicando}
-                    onClick={() => void duplicarFluxo()}
-                  >
-                    {duplicando ? 'Duplicando…' : 'Duplicar'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${BTN_DANGER} ${BTN_MODAL}`}
-                    onClick={solicitarExclusao}
-                  >
-                    Excluir
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className={`${BTN_SECONDARY} ${BTN_MODAL}`}
-                onClick={() => setAcaoItem(null)}
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+              onClick={() => {
+                const id = menuAcao.item.id;
+                setMenuAcao(null);
+                abrirVisualizar(id);
+              }}
+            >
+              Visualizar
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+              onClick={() => {
+                const id = menuAcao.item.id;
+                setMenuAcao(null);
+                abrirEditar(id);
+              }}
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={duplicando}
+              className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-700"
+              onClick={() => void duplicarFluxo()}
+            >
+              {duplicando ? 'Duplicando…' : 'Duplicar'}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+              onClick={solicitarExclusao}
+            >
+              Excluir
+            </button>
+          </div>,
+          document.body
+        )}
 
       {confirmExcluir && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4"
           role="presentation"
           onClick={() => !excluindo && setConfirmExcluir(null)}
         >

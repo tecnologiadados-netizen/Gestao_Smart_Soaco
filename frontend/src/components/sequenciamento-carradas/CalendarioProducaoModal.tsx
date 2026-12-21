@@ -286,12 +286,12 @@ function dicaSubtotal(selecionada: boolean): string {
 type IconeCalendario = 'previsao' | StatusConfiavelCalendario | 'as' | 'pp';
 
 const ICONES_CALENDARIO_INICIAIS: Record<IconeCalendario, boolean> = {
-  previsao: true,
-  sim: true,
-  nao: true,
-  branco: true,
-  as: true,
-  pp: true,
+  previsao: false,
+  sim: false,
+  nao: false,
+  branco: false,
+  as: false,
+  pp: false,
 };
 
 function filtrarStatusConfiavelVisivel(

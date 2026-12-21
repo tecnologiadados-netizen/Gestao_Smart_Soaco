@@ -193,11 +193,65 @@
   width: 280px;
   flex-shrink: 0;
   background: #faf9fc;
-  border-left: 1px solid #e2e4ec;
+  border-right: 1px solid #e2e4ec;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: width 0.15s ease;
+  overflow: hidden;
+}
+
+.mind-map-editor__side--collapsed {
+  width: 36px;
+  padding: 8px 4px;
+  align-items: center;
+}
+
+.mind-map-editor__side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.mind-map-editor__side-head-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #5c6178;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mind-map-editor__side-toggle,
+.mind-map-editor__side-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid #d8dae8;
+  background: #fff;
+  color: #1a1d24;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mind-map-editor__side-toggle:hover,
+.mind-map-editor__side-expand:hover {
+  background: #eef0ff;
+  border-color: #6b72d4;
+}
+
+.mind-map-editor__side-expand {
+  width: 100%;
+  height: 36px;
+  margin-top: 4px;
 }
 
 .mind-map-editor__side label {
@@ -230,11 +284,16 @@
   overflow: hidden;
   white-space: pre-wrap;
   word-break: break-word;
+  line-height: 1.35;
   background: transparent;
   outline: none;
   padding: 0;
   margin: 0;
-  min-height: 1.2em;
+  min-height: 1.35em;
+  width: 100%;
+  height: 100%;
+  cursor: text;
+  user-select: text;
 }
 
 .mind-map-editor__node {
@@ -245,8 +304,11 @@
   border-radius: 6px;
   color: #111;
   padding: 8px 10px;
+  line-height: 1.35;
   white-space: pre-wrap;
   word-break: break-word;
+  /* visible: botões +, observação e resize ficam fora da caixa (left: 100% / canto) */
+  overflow: visible;
   min-width: 120px;
   min-height: 44px;
   cursor: pointer;

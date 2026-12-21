@@ -19,10 +19,18 @@ export interface MindMapNode {
   userSized?: boolean;
   offsetX?: number;
   offsetY?: number;
-  /** Comentário visual ligado a este nó (ex.: observação sobre um filho da decisão). */
+  /**
+   * Legado (mapas antigos no JSON). Preferir `observations`.
+   * @deprecated
+   */
   observation?: MindMapObservation;
+  /** Até 2 balões de observação ligados a este nó (linha tracejada). */
+  observations?: MindMapObservation[];
   children: MindMapNode[];
 }
+
+/** Máximo de balões de observação por caixinha. */
+export const MAX_NODE_OBSERVATIONS = 2;
 
 export interface SavedMap {
   id: string;
@@ -65,6 +73,8 @@ export interface LayoutEdge {
 
 export interface LayoutObservation {
   nodeId: string;
+  /** Índice em `node.observations` (0 ou 1). */
+  index: number;
   x: number;
   y: number;
   width: number;
@@ -74,6 +84,7 @@ export interface LayoutObservation {
 
 export interface LayoutNoteEdge {
   nodeId: string;
+  index: number;
   x1: number;
   y1: number;
   x2: number;

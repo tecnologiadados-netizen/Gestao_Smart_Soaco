@@ -18,6 +18,8 @@ export type ConsultaEstoqueLinha = {
 export type OpcoesFiltroConsultaEstoque = {
   codigos: string[];
   descricoes: string[];
+  /** `tipoproduto.descricao` — Tipo de produto. */
+  tiposProduto: string[];
   /** Atributo Nomus “Tipo de material” (cadastro do produto). */
   tipos: string[];
   grupos: string[];
@@ -38,6 +40,8 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export type FiltrosConsultaEstoquePayload = {
   codigos?: string[];
   descricoes?: string[];
+  /** Valores de `tipoproduto.descricao`. */
+  tiposProduto?: string[];
   /** Valores do atributo Nomus “Tipo de material”. */
   tipos?: string[];
   grupos?: string[];
@@ -84,6 +88,7 @@ function filtrosToQueryParams(filtros: FiltrosConsultaEstoquePayload): URLSearch
   };
   append('codigos', filtros.codigos);
   append('descricoes', filtros.descricoes);
+  append('tiposProduto', filtros.tiposProduto);
   append('tipos', filtros.tipos);
   append('grupos', filtros.grupos);
   append('coletas', filtros.coletas);

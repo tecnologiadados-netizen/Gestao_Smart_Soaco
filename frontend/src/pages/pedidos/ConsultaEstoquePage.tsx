@@ -113,6 +113,7 @@ const PRE_ENTRADA_CELL_CLASS = 'bg-violet-50/90 dark:bg-violet-950/30';
 const EMPTY_OPCOES: OpcoesFiltroConsultaEstoque = {
   codigos: [],
   descricoes: [],
+  tiposProduto: [],
   tipos: [],
   grupos: [],
   coletas: [],
@@ -124,6 +125,7 @@ const EMPTY_OPCOES: OpcoesFiltroConsultaEstoque = {
 const EMPTY_FILTROS: FiltrosConsultaEstoqueState = {
   codigos: '',
   descricoes: '',
+  tiposProduto: '',
   tipos: '',
   grupos: '',
   coletas: '',
@@ -470,6 +472,7 @@ export default function ConsultaEstoquePage() {
   const cascataDeps = useMemo(
     () =>
       [
+        filtros.tiposProduto,
         filtros.tipos,
         filtros.grupos,
         filtros.coletas,
@@ -478,6 +481,7 @@ export default function ConsultaEstoquePage() {
         filtros.subgrupo2,
       ].join('\u0001'),
     [
+      filtros.tiposProduto,
       filtros.tipos,
       filtros.grupos,
       filtros.coletas,

@@ -28,6 +28,8 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export type FiltrosConsultaEstoqueState = {
   codigos: string;
   descricoes: string;
+  /** `tipoproduto.descricao` (pipe-separated). */
+  tiposProduto: string;
   /** Atributo Nomus “Tipo de material” (pipe-separated). */
   tipos: string;
   grupos: string;
@@ -82,7 +84,7 @@ type Props = {
    */
   avisoEscolhaProdutoPendente?: boolean;
   opcoes: OpcoesFiltroConsultaEstoque;
-  /** `cobertura` oculta pedido, tipo de material, grupo, setor, subgrupos e sim/não de empenho/saldo. */
+  /** `cobertura` oculta pedido, tipo de produto, tipo de material, grupo, setor, subgrupos e sim/não de empenho/saldo. */
   modo?: 'consulta' | 'cobertura';
   origensEmpenho?: string;
   onOrigensEmpenhoChange?: (v: string) => void;
@@ -113,6 +115,7 @@ export function filtrosConsultaTemAlgumSelecionado(
     pedido != null ||
     f.codigos.trim() !== '' ||
     f.descricoes.trim() !== '' ||
+    f.tiposProduto.trim() !== '' ||
     f.tipos.trim() !== '' ||
     f.grupos.trim() !== '' ||
     f.coletas.trim() !== '' ||
@@ -135,6 +138,7 @@ export function filtrosStateToPayload(
   const base = {
     codigos: splitPipe(f.codigos),
     descricoes: splitPipe(f.descricoes),
+    tiposProduto: splitPipe(f.tiposProduto),
     tipos: splitPipe(f.tipos),
     grupos: splitPipe(f.grupos),
     coletas: splitPipe(f.coletas),
@@ -484,6 +488,24 @@ export default function ModalFiltrosConsultaEstoque({
                         </span>
                       )}
                     </div>
+                  </div>
+                )}
+                {!isCobertura && (
+                  <div className="min-w-0">
+                    <MultiSelectWithSearch
+                      label="Tipo de produto"
+                      placeholder="Todos"
+                      options={opcoes.tiposProduto ?? []}
+                      value={filtros.tiposProduto}
+                      onChange={(v) => onChange({ tiposProduto: v })}
+                      labelClass={labelClass}
+                      inputClass={inputClass}
+                      optionLabel="tipos de produto"
+                      valueSeparator="|"
+                      fillContainer
+                    dropdownPortal
+                    dropdownZIndex={10100}
+                    />
                   </div>
                 )}
                 {!isCobertura && (

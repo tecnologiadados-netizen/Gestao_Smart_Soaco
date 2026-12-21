@@ -64,6 +64,7 @@ function filtrosFromBody(body: unknown): FiltrosConsultaEstoque {
   return {
     codigos: parseStringArray(f.codigos),
     descricoes: parseStringArray(f.descricoes),
+    tiposProduto: parseStringArray(f.tiposProduto),
     tipos: parseStringArray(f.tipos),
     grupos: parseStringArray(f.grupos),
     coletas: parseStringArray(f.coletas),
@@ -113,6 +114,7 @@ export async function getBuscarOpcoesFiltro(req: Request, res: Response): Promis
   const filtros: FiltrosConsultaEstoque = {
     codigos: parseCommaQuery(req.query.codigos),
     descricoes: parseCommaQuery(req.query.descricoes),
+    tiposProduto: parseCommaQuery(req.query.tiposProduto),
     tipos: parseCommaQuery(req.query.tipos),
     grupos: parseCommaQuery(req.query.grupos),
     coletas: parseCommaQuery(req.query.coletas),

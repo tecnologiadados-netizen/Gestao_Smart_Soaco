@@ -55,6 +55,8 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export interface FiltrosConsultaEstoque {
   codigos?: string[];
   descricoes?: string[];
+  /** Valores de `tipoproduto.descricao` (Tipo de produto). */
+  tiposProduto?: string[];
   /** Valores do atributo Nomus “Tipo de material” (id 540). */
   tipos?: string[];
   grupos?: string[];
@@ -105,6 +107,8 @@ export interface ConsultaEstoqueRow {
 export interface OpcoesFiltroConsultaEstoque {
   codigos: string[];
   descricoes: string[];
+  /** Opções de `tipoproduto.descricao` (Tipo de produto). */
+  tiposProduto: string[];
   /** Opções do atributo “Tipo de material” (não tipoproduto). */
   tipos: string[];
   grupos: string[];
@@ -119,6 +123,7 @@ export interface OpcoesFiltroConsultaEstoque {
 export type CampoFiltroConsultaEstoque =
   | 'codigos'
   | 'descricoes'
+  | 'tiposProduto'
   | 'tipos'
   | 'grupos'
   | 'coletas'
@@ -278,6 +283,20 @@ function buildFiltroConditions(
       params.push(termoParaPadraoLikeSql(d.toUpperCase()));
     }
     conditions.push(envolverComponentes(`(${ors.join(' Or ')})`));
+  }
+
+  const tiposProduto = omitir === 'tiposProduto' ? [] : dedupTermos(filtros.tiposProduto);
+  if (tiposProduto.length > 0) {
+    const ors: string[] = [];
+    for (const t of tiposProduto) {
+      if (t === OPCAO_FILTRO_VAZIO) {
+        ors.push('(tp.descricao Is Null Or Trim(tp.descricao) = \'\')');
+      } else {
+        ors.push('tp.descricao Like ?');
+        params.push(`%${escapeLike(t)}%`);
+      }
+    }
+    conditions.push(`(${ors.join(' Or ')})`);
   }
 
   /** Filtro UI "Tipo de material" — atributo Nomus 540 (não tipoproduto). */
@@ -506,6 +525,7 @@ async function queryDistinct(
 const EMPTY_OPCOES: OpcoesFiltroConsultaEstoque = {
   codigos: [],
   descricoes: [],
+  tiposProduto: [],
   tipos: [],
   grupos: [],
   coletas: [],
@@ -520,7 +540,12 @@ export async function listarOpcoesFiltroConsultaEstoque(): Promise<{
   erro?: string;
 }> {
   const now = Date.now();
-  if (opcoesFiltroCache && opcoesFiltroCache.expiresAt > now && opcoesFiltroCache.data.tipos.length > 0) {
+  if (
+    opcoesFiltroCache &&
+    opcoesFiltroCache.expiresAt > now &&
+    opcoesFiltroCache.data.tipos.length > 0 &&
+    opcoesFiltroCache.data.tiposProduto.length > 0
+  ) {
     return { data: opcoesFiltroCache.data };
   }
 
@@ -530,6 +555,12 @@ export async function listarOpcoesFiltroConsultaEstoque(): Promise<{
   }
   try {
     const filtrosVazios: FiltrosConsultaEstoque = {};
+    const tiposProdutoP = queryDistinct(
+      pool,
+      `Coalesce(Nullif(Trim(tp.descricao), ''), '${OPCAO_FILTRO_VAZIO}')`,
+      filtrosVazios,
+      'tiposProduto'
+    );
     const tiposP = queryDistinct(
       pool,
       attrExpr('attr_tipo_material'),
@@ -548,7 +579,8 @@ export async function listarOpcoesFiltroConsultaEstoque(): Promise<{
     const sg1P = queryDistinct(pool, attrExpr('attr_sg1'), filtrosVazios, 'subgrupo1', true);
     const sg2P = queryDistinct(pool, attrExpr('attr_sg2'), filtrosVazios, 'subgrupo2', true);
 
-    const [tipos, grupos, coletas, setores, sg1, sg2] = await Promise.all([
+    const [tiposProduto, tipos, grupos, coletas, setores, sg1, sg2] = await Promise.all([
+      tiposProdutoP,
       tiposP,
       gruposP,
       coletasP,
@@ -559,6 +591,7 @@ export async function listarOpcoesFiltroConsultaEstoque(): Promise<{
     const data: OpcoesFiltroConsultaEstoque = {
       codigos: [],
       descricoes: [],
+      tiposProduto,
       tipos,
       grupos,
       coletas,
@@ -584,7 +617,13 @@ export async function listarOpcoesFiltroCascata(
     return { data: EMPTY_OPCOES, erro: 'NOMUS_DB_URL não configurado' };
   }
   try {
-    const [tipos, grupos, coletas, setores, sg1, sg2] = await Promise.all([
+    const [tiposProduto, tipos, grupos, coletas, setores, sg1, sg2] = await Promise.all([
+      queryDistinct(
+        pool,
+        `Coalesce(Nullif(Trim(tp.descricao), ''), '${OPCAO_FILTRO_VAZIO}')`,
+        filtros,
+        'tiposProduto'
+      ),
       queryDistinct(pool, attrExpr('attr_tipo_material'), filtros, 'tipos', true),
       queryDistinct(
         pool,
@@ -601,6 +640,7 @@ export async function listarOpcoesFiltroCascata(
       data: {
         codigos: [],
         descricoes: [],
+        tiposProduto,
         tipos,
         grupos,
         coletas,
@@ -839,6 +879,7 @@ export function filtrosConsultaTemAlgum(filtros: FiltrosConsultaEstoque): boolea
     (filtros.idPedido != null && filtros.idPedido > 0) ||
     dedupTermos(filtros.codigos).length > 0 ||
     dedupTermos(filtros.descricoes).length > 0 ||
+    dedupTermos(filtros.tiposProduto).length > 0 ||
     dedupTermos(filtros.tipos).length > 0 ||
     dedupTermos(filtros.grupos).length > 0 ||
     dedupTermos(filtros.coletas).length > 0 ||

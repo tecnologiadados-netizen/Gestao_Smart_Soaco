@@ -43,6 +43,7 @@ function filtrosFromBody(body: unknown): FiltrosConsultaEstoque {
   return {
     codigos: parseStringArray(f.codigos),
     descricoes: parseStringArray(f.descricoes),
+    tiposProduto: parseStringArray(f.tiposProduto),
     tipos: parseStringArray(f.tipos),
     grupos: parseStringArray(f.grupos),
     coletas: parseStringArray(f.coletas),
