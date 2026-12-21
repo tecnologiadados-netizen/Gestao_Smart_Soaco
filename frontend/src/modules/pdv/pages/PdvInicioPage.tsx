@@ -135,6 +135,8 @@ type VendaResposta = {
   motivoFiscal: string;
   qrCode: string;
   clienteNome: string;
+  observacao?: string;
+  createdAt?: string;
   itens: {
     idProduto: number;
     codigo: string;
@@ -2112,19 +2114,69 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
       {painelEspera ? (
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-4 text-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <strong>Pendentes</strong>
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-4 text-sm">
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+              <div>
+                <strong>Pendentes</strong>
+                <p className="text-xs text-[var(--pdv-muted)]">
+                  {esperas.length === 0
+                    ? 'Nenhuma venda pausada no balcão.'
+                    : `${esperas.length} ${esperas.length === 1 ? 'venda pausada' : 'vendas pausadas'} · retome para concluir`}
+                </p>
+              </div>
               <button type="button" onClick={() => setPainelEspera(false)} className={botaoContorno}>Fechar</button>
             </div>
             {esperas.length === 0 ? <p className="text-[var(--pdv-faint)]">Nenhuma venda pendente.</p> : null}
-            <ul>
-              {esperas.map((v) => (
-                <li key={v.id} className="flex items-center justify-between gap-3 border-t border-[var(--pdv-line)] py-2">
-                  <span>#{v.id} · {brl(v.total)} · {v.clienteNome || 'Consumidor'}</span>
-                  <button type="button" className={botaoContorno} onClick={() => void retomar(v.id)}>Retomar</button>
-                </li>
-              ))}
+            <ul className="min-h-0 flex-1 space-y-3 overflow-auto">
+              {esperas.map((v) => {
+                const qtdItens = v.itens.reduce((s, item) => s + item.quantidade, 0);
+                const dataHora = v.createdAt
+                  ? new Date(v.createdAt).toLocaleString('pt-BR', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '—';
+                return (
+                  <li key={v.id} className="rounded-xl border border-[var(--pdv-line)] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold">
+                          Venda #{v.id} · {brl(v.total)}
+                        </div>
+                        <p className="mt-0.5 text-xs text-[var(--pdv-muted)]">
+                          {dataHora}
+                          {' · '}
+                          {v.clienteNome || 'Consumidor'}
+                          {' · '}
+                          {v.itens.length} {v.itens.length === 1 ? 'item' : 'itens'}
+                          {qtdItens !== v.itens.length ? ` (${qtdItens} un.)` : ''}
+                        </p>
+                      </div>
+                      <button type="button" className={botaoContorno} onClick={() => void retomar(v.id)}>Retomar</button>
+                    </div>
+                    <ul className="mt-2 space-y-1 border-t border-[var(--pdv-line)] pt-2 text-xs">
+                      {v.itens.map((item, i) => {
+                        const liquidoItem = item.quantidade * item.valorUnitario * (1 - (item.descontoPercentual || 0) / 100);
+                        return (
+                          <li key={`${v.id}-${item.idProduto}-${i}`} className="flex justify-between gap-2">
+                            <span className="min-w-0 truncate" title={`${item.codigo} ${item.descricao}`}>
+                              {item.quantidade} × {item.codigo ? `${item.codigo} — ` : ''}{item.descricao || 'Item'}
+                              {item.descontoPercentual > 0 ? ` (−${item.descontoPercentual}%)` : ''}
+                            </span>
+                            <span className="shrink-0 font-medium">{brl(liquidoItem)}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {v.observacao?.trim() ? (
+                      <p className="mt-2 text-xs text-[var(--pdv-muted)]">Obs.: {v.observacao.trim()}</p>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>
