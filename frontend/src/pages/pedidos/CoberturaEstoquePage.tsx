@@ -68,6 +68,7 @@ import KpiPainelVoltarLink from '../../components/kpis/KpiPainelVoltarLink';
 const EMPTY_OPCOES: OpcoesFiltroConsultaEstoque = {
   codigos: [],
   descricoes: [],
+  tiposProduto: [],
   tipos: [],
   grupos: [],
   coletas: [],
@@ -80,6 +81,7 @@ const EMPTY_OPCOES: OpcoesFiltroConsultaEstoque = {
 const EMPTY_FILTROS: FiltrosConsultaEstoqueState = {
   codigos: '',
   descricoes: '',
+  tiposProduto: '',
   tipos: '',
   grupos: '',
   coletas: '',
