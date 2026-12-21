@@ -117,11 +117,47 @@ function extrairBloco(xml: string, tag: string): string {
   return m?.[1] ?? '';
 }
 
-function enderecoLinha(e: CupomEmitente): string {
-  const parte1 = [e.logradouro, e.numero].filter(Boolean).join(', ');
-  const parte2 = [e.bairro, e.municipio, e.uf].filter(Boolean).join(' - ');
-  const cep = e.cep ? `CEP ${e.cep}` : '';
-  return [parte1, parte2, cep].filter(Boolean).join(' · ');
+function fmtCep(raw: string): string {
+  const d = raw.replace(/\D/g, '');
+  if (d.length === 8) return `${d.slice(0, 5)}-${d.slice(5)}`;
+  return raw.trim();
+}
+
+function nomesIguais(a: string, b: string): boolean {
+  const n = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+  return Boolean(a && b && n(a) === n(b));
+}
+
+function enderecoLinhas(e: CupomEmitente): string[] {
+  const rua = [e.logradouro, e.numero].filter(Boolean).join(', ');
+  const cidadeUf = e.municipio && e.uf ? `${e.municipio}/${e.uf}` : e.municipio || '';
+  const local = [e.bairro, cidadeUf].filter(Boolean).join(' · ');
+  const cep = e.cep ? `CEP ${fmtCep(e.cep)}` : '';
+  return [rua, local, cep].filter(Boolean);
+}
+
+function blocoCabecalhoEmitenteHtml(e: CupomEmitente): string {
+  const fantasia = String(e.fantasia || '').trim();
+  const nome = String(e.nome || '').trim();
+  const titulo = fantasia || nome || 'EMITENTE';
+  const razao = nome && fantasia && !nomesIguais(nome, fantasia) ? nome : '';
+  const linhasEndereco = enderecoLinhas(e);
+  return `
+    <div class="cabecalho">
+      <div class="emp-marca">SÓ AÇO</div>
+      <div class="emp-nome">${esc(titulo.toUpperCase())}</div>
+      ${razao ? `<div class="emp-razao">${esc(razao)}</div>` : ''}
+      ${e.cnpj ? `<div class="emp-doc">CNPJ ${esc(fmtCnpjCpf(e.cnpj))}</div>` : ''}
+      ${e.ie ? `<div class="emp-doc">IE ${esc(e.ie)}</div>` : ''}
+      ${linhasEndereco.map((linha) => `<div class="emp-end">${esc(linha)}</div>`).join('')}
+    </div>
+  `;
 }
 
 export function montarHtmlCupom80mm(input: CupomVendaInput): string {
@@ -167,14 +203,7 @@ export function montarHtmlCupom80mm(input: CupomVendaInput): string {
 
   const urlConsulta = urlQrCode(uf, homologacao ? 'homologacao' : 'producao').chave;
 
-  const blocoCabecalhoEmitente = `
-    <div class="center">
-      ${input.emitente.fantasia ? `<div class="bold fs-13">${esc(input.emitente.fantasia.toUpperCase())}</div>` : ''}
-      <div class="bold">${esc((input.emitente.nome || 'EMITENTE').toUpperCase())}</div>
-      ${input.emitente.cnpj ? `<div>CNPJ: ${esc(fmtCnpjCpf(input.emitente.cnpj))}${input.emitente.ie ? ` · IE: ${esc(input.emitente.ie)}` : ''}</div>` : ''}
-      ${enderecoLinha(input.emitente) ? `<div class="fs-10">${esc(enderecoLinha(input.emitente))}</div>` : ''}
-    </div>
-  `;
+  const blocoCabecalhoEmitente = blocoCabecalhoEmitenteHtml(input.emitente);
 
   const blocoItens = `
     <table class="itens">
@@ -275,9 +304,10 @@ export function montarHtmlCupom80mm(input: CupomVendaInput): string {
       }
     `
     : `
-      <div class="sep"></div>
-      <div class="banner-nf">CUPOM NÃO FISCAL<br/>SEM VALOR FISCAL</div>
-      <div class="sep"></div>
+      <div class="banner-nf">
+        <div>CUPOM NÃO FISCAL</div>
+        <div class="banner-sub">SEM VALOR FISCAL</div>
+      </div>
       <div class="fs-10">
         <div><strong>Venda:</strong> #${esc(input.id)}${input.idPedidoNomus ? ` · <strong>Pedido Nomus:</strong> ${esc(input.idPedidoNomus)}` : ''}</div>
         <div><strong>Data/Hora:</strong> ${esc(fmtDataHoraBr(input.emitidaEm))}</div>
@@ -356,17 +386,48 @@ export function montarHtmlCupom80mm(input: CupomVendaInput): string {
     .fs-10 { font-size: 10px; }
     .fs-13 { font-size: 13px; }
     .break { word-break: break-all; }
+    .cabecalho {
+      text-align: center;
+      padding: 2px 0 6px;
+      border-bottom: 2px solid #000;
+      margin-bottom: 6px;
+    }
+    .emp-marca {
+      font-size: 9px;
+      letter-spacing: 2.4px;
+      font-weight: 700;
+    }
+    .emp-nome {
+      margin-top: 2px;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .emp-razao {
+      margin-top: 1px;
+      font-size: 10px;
+    }
+    .emp-doc, .emp-end {
+      margin-top: 1px;
+      font-size: 10px;
+    }
     .sep {
       border-top: 1px dashed #000;
       margin: 5px 0;
     }
     .banner-hom, .banner-nf {
-      margin: 5px 0;
-      padding: 4px;
-      border: 1px solid #000;
+      margin: 6px 0;
+      padding: 6px 4px;
+      border: 1.5px solid #000;
       text-align: center;
       font-weight: 700;
-      font-size: 11px;
+      font-size: 12px;
+      letter-spacing: 0.4px;
+    }
+    .banner-sub {
+      margin-top: 1px;
+      font-size: 10px;
+      font-weight: 700;
     }
     table.itens {
       width: 100%;
