@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 
 const BASE =
   'inline-flex min-h-7 min-w-[2.75rem] items-center justify-center rounded-md border px-2.5 py-1 text-sm font-semibold tabular-nums text-white shadow-sm transition focus:outline-none focus:ring-2';
@@ -17,7 +17,7 @@ export type GradeCelulaModalBtnAlign = 'left' | 'center' | 'right';
 
 type Props = {
   children: ReactNode;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   title?: string;
   className?: string;
   variant?: GradeCelulaModalBtnVariant;

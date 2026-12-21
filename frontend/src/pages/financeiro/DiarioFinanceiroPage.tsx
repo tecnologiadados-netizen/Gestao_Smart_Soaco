@@ -29,6 +29,7 @@ import {
   type DfcTipoRefLancamento,
 } from '../../api/dfcPrioridade';
 import { criarMatcherTextoLivre } from '../../utils/textoLivreBusca';
+import { randomUUID } from '../../utils/randomUUID';
 import { FILTRO_COR_QUALQUER } from '../../components/grade/GradeFiltroExcelPortal';
 import { compareRowsBySortLevels, useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 import {
@@ -41,6 +42,7 @@ import {
   exportarDiarioContasPagarPdf,
 } from './diario/exportDiarioContasPagar';
 import { DescricaoReprogramadaGrade } from './diario/descricaoReprogramada';
+import { atualizarBancoAprovacaoSalvo, lerBancosAprovacaoSalvos } from './diario/bancosAprovacaoStorage';
 import { DiarioAnotacaoCelula } from './diario/DiarioAnotacaoCelula';
 import { DiarioClassificarCorDialog, type NivelClassificacaoCor } from './diario/DiarioClassificarCorDialog';
 import { DiarioPaletaCorExcel } from './diario/DiarioPaletaCorExcel';
@@ -359,7 +361,9 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
   const [classificarCorAberto, setClassificarCorAberto] = useState(false);
   const [linhas, setLinhas] = useState<DiarioContaPagarLinha[]>([]);
   const [selecionadas, setSelecionadas] = useState<Set<string>>(() => new Set());
-  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>({});
+  const [bancosAprovacao, setBancosAprovacao] = useState<Record<string, string>>(() =>
+    modo?.aprovacao ? lerBancosAprovacaoSalvos() : {},
+  );
   const [aprovacaoVencidos, setAprovacaoVencidos] = useState<DiarioVencidosAprovacaoSelecao[]>([]);
   const [modalAberto, setModalAberto] = useState(false);
   const [modalLinhas, setModalLinhas] = useState<DiarioContaPagarLinha[]>([]);
@@ -503,7 +507,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
         }),
       );
       setSelecionadas(new Set());
-      setBancosAprovacao({});
+      setBancosAprovacao(modo?.aprovacao ? lerBancosAprovacaoSalvos() : {});
       setCargaTick((n) => n + 1);
       const partes = [res.erroShop9, res.erroNomus].filter(Boolean);
       setAviso(partes.length > 0 ? partes.join(' · ') : null);
@@ -515,7 +519,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
     } finally {
       setLoading(false);
     }
-  }, [carregarPrioridades, modo?.processoId, modo?.resultadoAprovacao]);
+  }, [carregarPrioridades, modo?.aprovacao, modo?.processoId, modo?.resultadoAprovacao]);
 
   useEffect(() => {
     void carregar(inicial.inicio, inicial.fim);
@@ -1138,6 +1142,14 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
     [linhasExibidas],
   );
 
+  const totaisSelecionados = useMemo(() => {
+    const marcadas = linhasExibidas.filter((l) => selecionadas.has(chaveLinha(l)));
+    return {
+      qtd: marcadas.length,
+      saldo: soma(marcadas, 'saldo'),
+    };
+  }, [linhasExibidas, selecionadas]);
+
   const importarAnotacoes = async (arquivo: File | undefined) => {
     if (!editavel || !arquivo || importando) return;
     setImportando(true);
@@ -1314,10 +1326,11 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
               value={bancosAprovacao[chave] ?? ''}
               maxLength={100}
               disabled={!podeAprovarConta(l)}
-              onChange={(evento) => setBancosAprovacao((atual) => ({
-                ...atual,
-                [chave]: evento.target.value.toLocaleUpperCase('pt-BR'),
-              }))}
+              onChange={(evento) => {
+                const banco = evento.target.value.toLocaleUpperCase('pt-BR');
+                atualizarBancoAprovacaoSalvo(chave, banco);
+                setBancosAprovacao((atual) => ({ ...atual, [chave]: banco }));
+              }}
               placeholder="Digite o banco"
               aria-label={`Banco da conta ${l.codigo}`}
               className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-xs uppercase text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-700"
@@ -1793,11 +1806,18 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
       )}
 
       <div className={aba === 'pagar' ? 'contents' : 'hidden'}>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <div className={`grid grid-cols-2 gap-2 ${totaisSelecionados.qtd > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         <Resumo label="Lançamentos" valor={totais.qtd.toLocaleString('pt-BR')} />
         <Resumo label="Valor" valor={formatMoeda(totais.valor)} />
         <Resumo label="Baixado" valor={formatMoeda(totais.baixado)} />
         <Resumo label="Saldo" valor={formatMoeda(totais.saldo)} />
+        {totaisSelecionados.qtd > 0 ? (
+          <Resumo
+            label={`Selecionados (${totaisSelecionados.qtd.toLocaleString('pt-BR')})`}
+            valor={formatMoeda(totaisSelecionados.saldo)}
+            destaque
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1912,7 +1932,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
           ordemId: niveisCor.length === 1 ? niveisCor[0].corId : null,
           onClassificar: (id) => {
             const desligar = niveisCor.length === 1 && niveisCor[0].corId === id && niveisCor[0].posicao === 'superior';
-            setNiveisCor(desligar ? [] : [{ id: crypto.randomUUID(), corId: id, posicao: 'superior' }]);
+            setNiveisCor(desligar ? [] : [{ id: randomUUID(), corId: id, posicao: 'superior' }]);
             grade.setSortState(desligar ? null : { key: 'anotacao', direction: 'asc' });
             grade.setSortLevels([]);
             grade.fecharFiltroExcel();
@@ -2181,11 +2201,29 @@ function FiltroMulti({
   );
 }
 
-function Resumo({ label, valor }: { label: string; valor: string }) {
+function Resumo({ label, valor, destaque = false }: { label: string; valor: string; destaque?: boolean }) {
   return (
-    <div className="card-panel px-3 py-2">
-      <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</div>
-      <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">{valor}</div>
+    <div
+      className={`card-panel px-3 py-2 ${
+        destaque
+          ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-950/40'
+          : ''
+      }`}
+    >
+      <div
+        className={`text-[11px] uppercase tracking-wide ${
+          destaque ? 'text-primary-700 dark:text-primary-300' : 'text-slate-500 dark:text-slate-400'
+        }`}
+      >
+        {label}
+      </div>
+      <div
+        className={`text-sm font-semibold ${
+          destaque ? 'text-primary-800 dark:text-primary-100' : 'text-slate-800 dark:text-slate-100'
+        }`}
+      >
+        {valor}
+      </div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ export type ConsultaEstoqueLinha = {
 export type OpcoesFiltroConsultaEstoque = {
   codigos: string[];
   descricoes: string[];
+  /** Atributo Nomus “Tipo de material” (cadastro do produto). */
   tipos: string[];
   grupos: string[];
   coletas: string[];
@@ -37,6 +38,7 @@ export type FiltroSimNaoTodos = 'todos' | 'sim' | 'nao';
 export type FiltrosConsultaEstoquePayload = {
   codigos?: string[];
   descricoes?: string[];
+  /** Valores do atributo Nomus “Tipo de material”. */
   tipos?: string[];
   grupos?: string[];
   coletas?: string[];
