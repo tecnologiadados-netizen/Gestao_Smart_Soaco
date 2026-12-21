@@ -1207,26 +1207,6 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               Orçamentos
             </button>
           ) : null}
-          {etapa === 'fechamento' ? (
-            <button
-              type="button"
-              onClick={() => setModalDadosNomus(true)}
-              title="Dados da proposta (Nomus)"
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] ${
-                pendenciasDadosNomus.length
-                  ? 'border-amber-400/70 bg-amber-500/15 hover:bg-amber-500/25'
-                  : 'border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20'
-              }`}
-            >
-              <FileText className={`h-4 w-4 ${pendenciasDadosNomus.length ? 'text-amber-500' : 'text-indigo-500'}`} />
-              Dados da proposta
-              {pendenciasDadosNomus.length ? (
-                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  {pendenciasDadosNomus.length}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
           {sessao.podeConfigurar ? (
             <Link
               to="/pdv/configuracao"
@@ -1713,13 +1693,33 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setModalDadosNomus(true)}
+              className={`flex shrink-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs shadow-sm ${
+                pendenciasDadosNomus.length
+                  ? 'border-amber-300 bg-white hover:border-amber-400'
+                  : 'border-slate-200 bg-white hover:border-indigo-300'
+              }`}
+            >
+              <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-slate-800">
+                <FileText className={`h-4 w-4 shrink-0 ${pendenciasDadosNomus.length ? 'text-amber-600' : 'text-indigo-600'}`} />
+                Dados da proposta
+              </span>
+              <span className={`truncate ${pendenciasDadosNomus.length ? 'text-amber-700' : 'text-slate-400'}`}>
+                {pendenciasDadosNomus.length
+                  ? `${pendenciasDadosNomus.length} obrigatório${pendenciasDadosNomus.length === 1 ? '' : 's'}`
+                  : 'Pronto'}
+              </span>
+            </button>
+
             {destinoEfetivo === 'pedido' ? (
-              <section className="shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 className="mb-2 text-sm font-semibold text-slate-800">Pagamentos recebidos</h2>
+              <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h2 className="mb-2 shrink-0 text-sm font-semibold text-slate-800">Pagamentos recebidos</h2>
                 {pagamentosLista.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">Nenhum pagamento ainda. Confirme à esquerda.</p>
+                  <p className="flex flex-1 items-center justify-center text-center text-sm text-slate-400">Nenhum pagamento ainda. Confirme à esquerda.</p>
                 ) : (
-                  <ul className="space-y-1 text-sm">
+                  <ul className="min-h-0 flex-1 space-y-1 overflow-auto text-sm">
                     {pagamentosLista.map((p, i) => (
                       <li key={i} className="flex justify-between border-b border-slate-100 py-1.5">
                         <span>{formas.find((f) => f.id === p.idFormaPagamento)?.nome || `Forma ${p.idFormaPagamento}`}</span>
@@ -1729,27 +1729,9 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   </ul>
                 )}
               </section>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => setModalDadosNomus(true)}
-              className={`flex min-h-0 flex-1 flex-col items-start justify-center gap-2 rounded-xl border p-4 text-left shadow-sm ${
-                pendenciasDadosNomus.length
-                  ? 'border-amber-300 bg-amber-50 hover:border-amber-400'
-                  : 'border-slate-200 bg-white hover:border-indigo-300'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800">
-                <FileText className={`h-5 w-5 ${pendenciasDadosNomus.length ? 'text-amber-600' : 'text-indigo-600'}`} />
-                Dados da proposta (Nomus)
-              </span>
-              <span className="text-xs text-slate-500">
-                {pendenciasDadosNomus.length
-                  ? `Faltam ${pendenciasDadosNomus.length} campo${pendenciasDadosNomus.length === 1 ? '' : 's'} obrigatório${pendenciasDadosNomus.length === 1 ? '' : 's'}: ${pendenciasDadosNomus[0]}`
-                  : 'Condição, tipo de movimentação e atributos preenchidos. Clique para revisar.'}
-              </span>
-            </button>
+            ) : (
+              <div className="min-h-0 flex-1" />
+            )}
 
             <section className="mt-auto shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
