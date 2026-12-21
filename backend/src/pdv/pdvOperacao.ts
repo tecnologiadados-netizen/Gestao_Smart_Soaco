@@ -97,7 +97,7 @@ export async function retomarEspera(idEmpresa: number, vendaId: number) {
     where: { id: vendaId, idEmpresa, status: 'espera' },
     include: { itens: true, pagamentos: true },
   });
-  if (!venda) throw new PdvErro('Venda em espera não encontrada.', 404);
+  if (!venda) throw new PdvErro('Venda pendente não encontrada.', 404);
   await prisma.pdvVenda.update({ where: { id: venda.id }, data: { status: 'cancelada' } });
   return venda;
 }

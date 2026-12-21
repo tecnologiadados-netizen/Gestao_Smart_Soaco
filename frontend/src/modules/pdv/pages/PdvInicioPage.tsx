@@ -790,7 +790,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
           },
         });
         if (espera) {
-          setAviso(`Venda ${venda.id} ficou em espera.`);
+          setAviso(`Venda ${venda.id} ficou pendente.`);
           setEtapa('balcao');
         } else if (destinoEscolhido === 'pedido' && venda.idPedidoNomus) {
           setFiscal('nenhuma');
@@ -984,7 +984,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       const data = await pdvJson<{ vendas: VendaResposta[] }>('/api/pdv/vendas/espera');
       setEsperas(data.vendas);
     } catch (e) {
-      setAviso(e instanceof Error ? e.message : 'Falha ao listar vendas em espera.');
+      setAviso(e instanceof Error ? e.message : 'Falha ao listar vendas pendentes.');
     }
   }
 
@@ -1186,11 +1186,11 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
           <button
             type="button"
             onClick={() => void abrirEsperas()}
-            title="Em espera"
+            title="Pendentes"
             className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-sky-500/20"
           >
             <Clock3 className="h-4 w-4 text-sky-500" />
-            Em espera
+            Pendentes
           </button>
           {modo === 'ambos' ? (
             <button
@@ -1557,7 +1557,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </div>
               <div className="flex gap-2">
                 <button type="button" disabled={enviando || carrinho.length === 0} onClick={() => void confirmar(true)} className={`${botaoContorno} disabled:opacity-40`}>
-                  Espera
+                  Pendente
                 </button>
                 <button
                   type="button"
@@ -2114,10 +2114,10 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-[var(--pdv-line)] bg-[var(--pdv-field)] p-4 text-sm">
             <div className="mb-3 flex items-center justify-between">
-              <strong>Em espera</strong>
+              <strong>Pendentes</strong>
               <button type="button" onClick={() => setPainelEspera(false)} className={botaoContorno}>Fechar</button>
             </div>
-            {esperas.length === 0 ? <p className="text-[var(--pdv-faint)]">Nenhuma venda em espera.</p> : null}
+            {esperas.length === 0 ? <p className="text-[var(--pdv-faint)]">Nenhuma venda pendente.</p> : null}
             <ul>
               {esperas.map((v) => (
                 <li key={v.id} className="flex items-center justify-between gap-3 border-t border-[var(--pdv-line)] py-2">
