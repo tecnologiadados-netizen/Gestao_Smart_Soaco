@@ -18,6 +18,7 @@ import { resolverFundiveisParesNomus, type FundivelParNomus } from './ressupNaoA
 import { PCP_ID_TIPO_PEDIDO_PRODUCAO_ESTOQUE } from './sql/sqlComprasEstoqueFragments.js';
 import { SQL_EXISTS_PRE_ENTRADA_DO_IPC } from './acompanhamentoSolicitacaoRepository.js';
 import { cmpPedidosEmpenho } from '../utils/empenhoPrioridadePedido.js';
+import { classificarSetor } from '../pcp/gondolas/regras.js';
 
 const SQL_BASE = `
 Select
@@ -1219,7 +1220,9 @@ export async function listarEmpenhoRessupPorPedido(
   /** Escopo "somente do item filtrado": só pedidos que contêm estes produtos. */
   idsProdutosPaiEscopo?: number[],
   /** Demandas de proposta. Omitir mantém Ressup e Consulta de Estoque. */
-  sintetico?: EmpenhoSinteticoOpts
+  sintetico?: EmpenhoSinteticoOpts,
+  /** Consulta de Estoque: pai Gôndolas/Porta Paletes entra pelo bruto, sem abater estoque. */
+  naoAbaterEstoqueGondola = false
 ): Promise<{ data: RessupEmpenhoPedidoResultado | null; erro?: string }> {
   const pool = getNomusPool();
   if (!pool) return { data: null, erro: 'NOMUS_DB_URL não configurado' };
@@ -1279,6 +1282,21 @@ export async function listarEmpenhoRessupPorPedido(
       });
     }
     const paIds = [...porPa.keys()];
+    const paisSemAbateEstoque = new Set<number>();
+    if (naoAbaterEstoqueGondola && paIds.length > 0) {
+      const placeholders = paIds.map(() => '?').join(', ');
+      const [setorRows] = (await pool.query(
+        `Select apv.idProduto As idProduto, alo.opcao As setor
+         From atributoprodutovalor apv
+         Left Join atributolistaopcao alo On alo.id = apv.idListaOpcao
+         Where apv.idAtributo = 679 And apv.idProduto In (${placeholders})`,
+        paIds
+      )) as [Record<string, unknown>[], unknown];
+      for (const r of Array.isArray(setorRows) ? setorRows : []) {
+        const idPa = Number(r.idProduto ?? 0);
+        if (idPa > 0 && classificarSetor(String(r.setor ?? ''))) paisSemAbateEstoque.add(idPa);
+      }
+    }
 
     // Card "Estoque em PA": estoque equivalente em unidades do componente (Σ estoque×BOM),
     // não a cobertura da demanda (totalCoberto). Empenho líquido permanece por PA.
@@ -1412,13 +1430,14 @@ export async function listarEmpenhoRessupPorPedido(
     for (const [idPa, pedidos] of openPorPa) {
       const meta = porPa.get(idPa);
       if (!meta || meta.qtdeNecPa <= 0) continue;
-      let restantePa = meta.estoquePa * meta.qtdeNecPa;
+      const semAbate = paisSemAbateEstoque.has(idPa);
+      let restantePa = semAbate ? 0 : meta.estoquePa * meta.qtdeNecPa;
       const ordenados = [...pedidos].sort((a, b) =>
         cmpPedidosEmpenho(chaveSort(a.idPedido), chaveSort(b.idPedido))
       );
       for (const ped of ordenados) {
         const bruto = meta.qtdeNecPa * ped.open;
-        const coberto = Math.min(Math.max(0, restantePa), bruto);
+        const coberto = semAbate ? 0 : Math.min(Math.max(0, restantePa), bruto);
         restantePa -= coberto;
         addAcc(ped.idPedido, bruto, bruto - coberto);
       }

@@ -144,6 +144,7 @@ export async function postSequenciamentoConsultaCongelada(req: Request, res: Res
           const { data, total, erro } = await consultarEstoque({
             filtros: { codigos: [codigo] },
             considerarRequisicoes,
+            naoAbaterEstoqueGondola: true,
           });
           if (erro) throw new Error(erro);
           return { data, total };
@@ -193,7 +194,11 @@ export async function postSequenciamentoConsultaCongelada(req: Request, res: Res
           const { data, erro } = await listarEmpenhoRessupPorPedido(
             idProduto,
             considerarRequisicoes,
-            false
+            false,
+            undefined,
+            undefined,
+            undefined,
+            true
           );
           if (erro) throw new Error(erro);
           return data;

@@ -838,6 +838,41 @@ const SQL_EMPENHO_PISO_POR_PA = `(Sum(Greatest(0,
       (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(ec.saldoestoque, 0))
     )) + Coalesce(pac.saldo, 0))`;
 
+/**
+ * Consulta de Estoque: pai de Gôndolas ou Porta Paletes não tem estoque controlado.
+ * A demanda desse pai entra pelo bruto; os demais pais seguem o piso por PA.
+ */
+const SQL_PAI_GONDOLA_OU_PORTA_PALETE = `Exists (
+      Select 1
+      From atributoprodutovalor apv_g
+      Left Join atributolistaopcao alo_g On alo_g.id = apv_g.idListaOpcao
+      Where apv_g.idProduto = pq.idprodutopai
+        And apv_g.idAtributo = 679
+        And (
+          alo_g.opcao Like '%gondol%'
+          Or (alo_g.opcao Like '%porta%' And alo_g.opcao Like '%palet%')
+        )
+    )`;
+
+const SQL_EMPENHO_PISO_POR_PA_CONSULTA = `(Sum(
+      Case When ${SQL_PAI_GONDOLA_OU_PORTA_PALETE} Then
+        (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(pab.saldo, 0))
+      Else Greatest(0,
+        (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(pab.saldo, 0)) -
+        (Coalesce(pq.qtdeNecessaria, 0) * Coalesce(ec.saldoestoque, 0))
+      ) End
+    ) + Coalesce(pac.saldo, 0))`;
+
+function aplicarSemAbatimentoGondolaNoBlocoEmp(block: string): string {
+  const out = block.replace(SQL_EMPENHO_PISO_POR_PA, SQL_EMPENHO_PISO_POR_PA_CONSULTA);
+  if (out === block) {
+    throw new Error(
+      '[sqlRegistroColetaPrecos] Falha ao montar SQL de empenho: consulta de estoque sem abater estoque de gôndola e porta-palete.'
+    );
+  }
+  return out;
+}
+
 function aplicarPisoPorPaNoBlocoEmp(block: string): string {
   return replaceEmpenhoOuFalhar(
     block,
@@ -1083,9 +1118,11 @@ function replaceEmpenhoOuFalhar(
  */
 export function buildEmpenhoLiquidoBatchSql(
   considerarRequisicoes: boolean,
-  ids: number[]
+  ids: number[],
+  naoAbaterEstoqueGondola = false
 ): SqlComParams {
   let block = buildEmpJoinSql(considerarRequisicoes);
+  if (naoAbaterEstoqueGondola) block = aplicarSemAbatimentoGondolaNoBlocoEmp(block);
   block = replaceEmpenhoOuFalhar(
     block,
     /Group By pq\.idProdutoComponente\) emp On emp\.idprod = p\.id/,
@@ -1126,9 +1163,10 @@ Where p.id In (${TOKEN_EMPENHO_IDS})`;
  */
 function buildBlocoEmpenhoConsultaEstoque(
   considerarRequisicoes: boolean,
-  escopo: { filtroPedido?: string; porProdutoPai?: boolean }
+  escopo: { filtroPedido?: string; porProdutoPai?: boolean; naoAbaterEstoqueGondola?: boolean }
 ): string {
   let block = buildEmpJoinSqlConsultaEstoque(considerarRequisicoes);
+  if (escopo.naoAbaterEstoqueGondola) block = aplicarSemAbatimentoGondolaNoBlocoEmp(block);
 
   const filtroPai = escopo.porProdutoPai
     ? `\n    And pq.idprodutopai In (${TOKEN_EMPENHO_PAIS})`
@@ -1182,7 +1220,8 @@ export function buildEmpenhoLiquidoBatchSqlPorPedido(
   considerarRequisicoes: boolean,
   ids: number[],
   modo: 'diretos' | 'componentes',
-  idPedido: number
+  idPedido: number,
+  naoAbaterEstoqueGondola = false
 ): SqlComParams {
   if (modo === 'diretos') {
     const reqFilter = sqlFiltroRequisicoesEmpenho(considerarRequisicoes);
@@ -1210,6 +1249,7 @@ Group By ip.idProduto`,
 
   const block = buildBlocoEmpenhoConsultaEstoque(considerarRequisicoes, {
     filtroPedido: `pd.id = ${TOKEN_EMPENHO_PEDIDO}`,
+    naoAbaterEstoqueGondola,
   });
   return materializarBindsEmpenho(montarSelectEmpenhoLiquido(block), { idPedido, ids });
 }
@@ -1221,10 +1261,12 @@ Group By ip.idProduto`,
 export function buildEmpenhoLiquidoBatchSqlPorProduto(
   considerarRequisicoes: boolean,
   ids: number[],
-  idsPais: number[]
+  idsPais: number[],
+  naoAbaterEstoqueGondola = false
 ): SqlComParams {
   const block = buildBlocoEmpenhoConsultaEstoque(considerarRequisicoes, {
     porProdutoPai: true,
+    naoAbaterEstoqueGondola,
   });
   return materializarBindsEmpenho(montarSelectEmpenhoLiquido(block), { ids, idsPais });
 }

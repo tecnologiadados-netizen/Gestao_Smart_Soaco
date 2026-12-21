@@ -61,6 +61,9 @@ type Props = {
    */
   exibirTogglesPedidoCompra?: boolean;
   pedidosCompra?: PedidoCompraCascataEntrada[];
+  /** Dica do total. A Consulta de Estoque usa a regra sem abater gôndola/porta-palete. */
+  dicaTotal?: string;
+  dicaEstoquePa?: string;
 };
 
 function ToggleSimNao({
@@ -100,11 +103,15 @@ function CardsResumo({
   rotuloTotal,
   compacto,
   onAbrirEstoquePa,
+  dicaTotal,
+  dicaEstoquePa,
 }: {
   detalhe: RessupEmpenhoPedidoResultado;
   rotuloTotal: string;
   compacto: boolean;
   onAbrirEstoquePa?: () => void;
+  dicaTotal: string;
+  dicaEstoquePa: string;
 }) {
   const vendaDireta = detalhe.vendaDireta ?? 0;
   const totalBruto = detalhe.totalBruto ?? 0;
@@ -166,21 +173,21 @@ function CardsResumo({
             title="Ver detalhe do estoque em PA"
           >
             <div className="text-[11px] text-white/90">
-              <RotuloComDica rotulo="Estoque MP em PA" dica={DICA_ESTOQUE_PA} headerClaro />
+              <RotuloComDica rotulo="Estoque MP em PA" dica={dicaEstoquePa} headerClaro />
             </div>
             <div className="text-sm font-semibold tabular-nums text-white">{fmt(estoquePa)}</div>
           </button>
         ) : (
           <div className={cardEstoquePaClass}>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              <RotuloComDica rotulo="Estoque MP em PA" dica={DICA_ESTOQUE_PA} />
+              <RotuloComDica rotulo="Estoque MP em PA" dica={dicaEstoquePa} />
             </div>
             <div className="text-sm font-medium tabular-nums">{fmt(estoquePa)}</div>
           </div>
         ))}
       <div className="rounded-lg border border-primary-200 bg-primary-50/80 px-3 py-2 dark:border-primary-800 dark:bg-primary-900/30">
         <div className="text-[11px]">
-          <RotuloComDica rotulo={rotuloTotal} dica={DICA_EMPENHO_LIQ_GRADE} primario />
+          <RotuloComDica rotulo={rotuloTotal} dica={dicaTotal} primario />
         </div>
         <div className="text-sm font-semibold tabular-nums">{fmt(totalLiquido)}</div>
       </div>
@@ -203,6 +210,8 @@ export default function EmpenhoLiquidoPainel({
   layoutSticky = false,
   exibirTogglesPedidoCompra = false,
   pedidosCompra = [],
+  dicaTotal = DICA_EMPENHO_LIQ_GRADE,
+  dicaEstoquePa = DICA_ESTOQUE_PA,
 }: Props) {
   const [estoquePaOpen, setEstoquePaOpen] = useState(false);
   const [considerarPcAtraso, setConsiderarPcAtraso] = useState(true);
@@ -248,6 +257,8 @@ export default function EmpenhoLiquidoPainel({
           rotuloTotal={rotuloTotal}
           compacto={compacto}
           onAbrirEstoquePa={() => setEstoquePaOpen(true)}
+          dicaTotal={dicaTotal}
+          dicaEstoquePa={dicaEstoquePa}
         />
       )}
       {exibirTogglesPedidoCompra && (

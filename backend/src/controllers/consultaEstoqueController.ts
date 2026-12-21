@@ -206,6 +206,7 @@ export async function postConsultarEstoque(req: Request, res: Response): Promise
   const { data, total, erro, idsProdutosPaiEscopo } = await consultarEstoque({
     filtros,
     considerarRequisicoes,
+    naoAbaterEstoqueGondola: true,
   });
 
   if (erro) {

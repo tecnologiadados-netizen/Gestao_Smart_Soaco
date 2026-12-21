@@ -269,7 +269,8 @@ export async function obterRessupEmpenhoPorPedido(
   considerarRequisicoes = false,
   modoNaoAlmox = false,
   idPedidoFiltro?: number,
-  idsProdutosPaiEscopo?: number[]
+  idsProdutosPaiEscopo?: number[],
+  naoAbaterEstoqueGondola = false
 ): Promise<{ data: RessupEmpenhoPedidoResultado | null; error?: string }> {
   const qs = new URLSearchParams({ idProduto: String(idProduto) });
   if (considerarRequisicoes) qs.set('considerarRequisicoes', 'true');
@@ -280,6 +281,7 @@ export async function obterRessupEmpenhoPorPedido(
   if (idsProdutosPaiEscopo?.length) {
     qs.set('idsProdutosPaiEscopo', idsProdutosPaiEscopo.join(','));
   }
+  if (naoAbaterEstoqueGondola) qs.set('naoAbaterEstoqueGondola', 'true');
   const res = await apiFetch(`/api/compras/ressup/empenho-por-pedido?${qs}`);
   const text = await res.text();
   let body: { data?: RessupEmpenhoPedidoResultado | null; error?: string } = {};

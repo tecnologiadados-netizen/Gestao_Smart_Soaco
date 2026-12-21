@@ -186,6 +186,13 @@ export function montarCascataEmpenhoComPedidosCompra(opts: {
 export const DICA_EMPENHO_LIQ_GRADE =
   'Valor da grade equivale a max(0, empenho bruto − estoque em PA).';
 
+/** Consulta de Estoque: gôndola e porta-palete não abatem estoque do pai. */
+export const DICA_EMPENHO_CONSULTA_ESTOQUE =
+  'Demanda de gôndola e porta-palete entra pelo bruto, porque o estoque desses setores não é controlado. Nos demais pais, o valor é max(0, bruto − estoque em PA do mesmo pai).';
+
+export const DICA_ESTOQUE_PA_CONSULTA =
+  'Estoque de produtos acabados e intermediários convertido em unidades do componente via BOM (setores 5 e 24). Nos pais que não são gôndola nem porta-palete, esse estoque abate o empenho do mesmo pai. Gôndola e porta-palete não abatem.';
+
 /** Texto da dica da coluna Estoque atual (Consulta de Estoque). */
 export const DICA_ESTOQUE_ATUAL_GRADE =
   'Total do saldo de estoque do somatório dos setores parametrizados. Para itens que fazem parte da BOM e estão no setor de PA compondo o produto pai, tal quantidade não está sendo somada ao estoque atual, visto que essa quantidade já está sendo considerada para resultar no empenho líquido.';
