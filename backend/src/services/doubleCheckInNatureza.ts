@@ -50,7 +50,7 @@ export const OBS_PAGAMENTO_TOLERANCIA_ANTECIPACAO =
   'A nota vence até 5 dias antes do pedido. Essa diferença fica benigna.';
 
 /** Acima deste percentual, a quantidade por peso exige o número da solicitação no Otimiza. */
-export const LIMIAR_QTDE_PESO_PCT = 10;
+export const LIMIAR_QTDE_PESO_PCT = 20;
 
 /** Acima deste percentual, o unitário por peso (NF > PC) vira divergência real. */
 export const LIMIAR_UNITARIO_PESO_PCT = 2;
@@ -303,7 +303,7 @@ export function variacaoQtdePesoPct(linha: LinhaClassificavel): number {
   return (Math.abs(nf - pc) / base) * 100;
 }
 
-/** True quando a diferença de peso passa de 10% — o número no Otimiza passa a ser obrigatório. */
+/** True quando a diferença de peso passa de 20% — o número no Otimiza passa a ser obrigatório. */
 export function qtdePesoUltrapassaLimiar(linha: LinhaClassificavel): boolean {
   return variacaoQtdePesoPct(linha) > LIMIAR_QTDE_PESO_PCT;
 }
@@ -346,7 +346,7 @@ export function observacaoNaturezaDivergencia(params: {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     });
-    return `Diferença de ${texto}% do peso do pedido, dentro do limiar de 10%. O número da solicitação no Otimiza é opcional.`;
+    return `Diferença de ${texto}% do peso do pedido, dentro do limiar de ${LIMIAR_QTDE_PESO_PCT}%. O número da solicitação no Otimiza é opcional.`;
   }
   if (
     params.campo === 'valor_unitario' &&
@@ -440,7 +440,7 @@ export function classificarNaturezaDivergencia(params: {
   }
 
   // Unidade, peça e demais medidas: qualquer diferença é real.
-  // Peso: até 10% o número no Otimiza é opcional; acima disso, obrigatório.
+  // Peso: até 20% o número no Otimiza é opcional; acima disso, obrigatório.
   if (campo === 'qtde') {
     if (linha.entradaPorPeso && !qtdePesoUltrapassaLimiar(linha)) return 'benigna';
     return 'real';

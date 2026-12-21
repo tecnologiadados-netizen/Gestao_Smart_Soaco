@@ -319,6 +319,8 @@ def preencher_cliente(table, campos: dict[str, str]) -> None:
     definir_celula(table, 20, 18, campos["data_conclusao"])
     definir_celula(table, 22, 4, campos["hora_chegada_cliente"])
     definir_celula(table, 22, 15, campos["hora_saida_cliente"])
+    definir_celula(table, 23, 4, campos["hora_chegada_empresa"])
+    definir_celula(table, 23, 15, campos["hora_saida_empresa"])
 
 
 def preencher_empresa(table, campos: dict[str, str]) -> None:
@@ -345,14 +347,16 @@ def preencher_empresa(table, campos: dict[str, str]) -> None:
     definir_celula(table, 14, 0, campos["descricao_reclamacao"])
     definir_celula(table, 16, 0, campos["comentario"])
     definir_celula(table, 18, 4, campos["funcionario"])
-    definir_celula(table, 18, 16, campos["hora_saida_empresa"])
-    definir_celula(table, 19, 4, campos["serie_compressor"])
-    definir_celula(table, 19, 16, campos["hora_chegada_empresa"])
-    definir_celula(table, 21, 4, campos["servico_realizado"])
-    definir_celula(table, 22, 4, campos["problema_solucionado"])
-    definir_celula(table, 22, 17, campos["data_conclusao"])
-    definir_celula(table, 23, 4, campos["hora_chegada_cliente"])
-    definir_celula(table, 23, 17, campos["hora_saida_cliente"])
+    definir_celula(table, 18, 16, campos["serie_compressor"])
+    definir_celula(table, 19, 4, campos["hora_chegada_cliente"])
+    definir_celula(table, 19, 16, campos["hora_saida_cliente"])
+    definir_celula(table, 20, 4, campos["hora_chegada_empresa"])
+    definir_celula(table, 20, 16, campos["hora_saida_empresa"])
+    definir_celula(table, 22, 4, campos["servico_realizado"])
+    definir_celula(table, 23, 4, campos["problema_solucionado"])
+    definir_celula(table, 23, 17, campos["data_conclusao"])
+    definir_celula(table, 24, 4, campos["hora_chegada_cliente"])
+    definir_celula(table, 24, 17, campos["hora_saida_cliente"])
 
 
 def preencher_documento(versao: str, campos: dict[str, str]) -> Document:

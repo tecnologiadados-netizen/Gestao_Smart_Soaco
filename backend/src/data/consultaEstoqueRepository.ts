@@ -702,6 +702,8 @@ export async function consultarEmpenhoLiquidoPorIds(
     empenhoEscopo?: EmpenhoEscopoConsultaEstoque;
     idsProdutosPaiFiltrados?: number[];
     empenhoProdutoEscopo?: EmpenhoProdutoEscopoConsultaEstoque;
+    /** Consulta de Estoque: demanda de gôndola/porta-palete entra sem abater estoque do pai. */
+    naoAbaterEstoqueGondola?: boolean;
   }
 ): Promise<Map<number, number>> {
   const map = new Map<number, number>();
@@ -720,6 +722,7 @@ export async function consultarEmpenhoLiquidoPorIds(
   const paisFiltrados = (opts?.idsProdutosPaiFiltrados ?? []).filter((id) => id > 0);
   const usarEmpenhoProduto =
     !usarEmpenhoPedido && opts?.empenhoProdutoEscopo === 'produto' && paisFiltrados.length > 0;
+  const naoAbaterEstoqueGondola = opts?.naoAbaterEstoqueGondola === true;
 
   try {
     await mapChunksParallel(unicos, EMPENHO_IDS_CHUNK, EMPENHO_CHUNK_CONCURRENCY, async (chunk) => {
@@ -730,16 +733,22 @@ export async function consultarEmpenhoLiquidoPorIds(
           considerarRequisicoes,
           chunk,
           opts.modoPedido!,
-          opts.idPedido!
+          opts.idPedido!,
+          naoAbaterEstoqueGondola
         ));
       } else if (usarEmpenhoProduto) {
         ({ sql, params } = buildEmpenhoLiquidoBatchSqlPorProduto(
           considerarRequisicoes,
           chunk,
-          paisFiltrados
+          paisFiltrados,
+          naoAbaterEstoqueGondola
         ));
       } else {
-        ({ sql, params } = buildEmpenhoLiquidoBatchSql(considerarRequisicoes, chunk));
+        ({ sql, params } = buildEmpenhoLiquidoBatchSql(
+          considerarRequisicoes,
+          chunk,
+          naoAbaterEstoqueGondola
+        ));
       }
       const [rows] = (await nomusQueryWithRetry(pool, sql, params)) as [
         Record<string, unknown>[],
@@ -1005,6 +1014,8 @@ export async function consultarEstoque(params: {
   filtros: FiltrosConsultaEstoque;
   considerarRequisicoes: boolean;
   permitirSemFiltro?: boolean;
+  /** Consulta de Estoque: não abate estoque de pai Gôndolas/Porta Paletes. Cobertura mantém o padrão. */
+  naoAbaterEstoqueGondola?: boolean;
 }): Promise<{
   data: ConsultaEstoqueRow[];
   total: number;
@@ -1045,6 +1056,7 @@ export async function consultarEstoque(params: {
         empenhoEscopo: params.filtros.empenhoEscopo,
         empenhoProdutoEscopo: params.filtros.empenhoProdutoEscopo,
         idsProdutosPaiFiltrados,
+        naoAbaterEstoqueGondola: params.naoAbaterEstoqueGondola === true,
       }),
       consultarSolicitacaoSaldoPorIds(ids),
     ]);

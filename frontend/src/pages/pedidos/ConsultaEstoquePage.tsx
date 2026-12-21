@@ -8,7 +8,7 @@ import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoes
 import ModalPcPendDetalhes from '../../components/ressupAlmox/ModalPcPendDetalhes';
 import EmpenhoLiquidoPainel from '../../components/ressupAlmox/EmpenhoLiquidoPainel';
 import RotuloComDica from '../../components/ressupAlmox/RotuloComDica';
-import { DICA_EMPENHO_LIQ_GRADE, DICA_ESTOQUE_ATUAL_GRADE, DICA_ESTOQUE_PA_SALDO, isSetorEstoquePa } from '../../components/ressupAlmox/empenhoModalUtils';
+import { DICA_EMPENHO_CONSULTA_ESTOQUE, DICA_ESTOQUE_ATUAL_GRADE, DICA_ESTOQUE_PA_CONSULTA, DICA_ESTOQUE_PA_SALDO, isSetorEstoquePa } from '../../components/ressupAlmox/empenhoModalUtils';
 import type { RessupAlmoxPcPendLinha, RessupEmpenhoPedidoResultado } from '../../api/compras';
 import { obterRessupAlmoxPcPendDetalhes, obterRessupEmpenhoPorPedido } from '../../api/compras';
 import GradeCelulaModalBtn from '../../components/pcp/GradeCelulaModalBtn';
@@ -1059,7 +1059,7 @@ export default function ConsultaEstoquePage() {
           ? resumoProduto.idsProdutosPaiEscopo
           : undefined;
       const [rLiquido, pcs] = await Promise.all([
-        obterRessupEmpenhoPorPedido(id, considerarRequisicoes, false, idPedidoFiltro, paisEscopo),
+        obterRessupEmpenhoPorPedido(id, considerarRequisicoes, false, idPedidoFiltro, paisEscopo, true),
         carregarPcCascata(id),
       ]);
       if (!rLiquido.error && rLiquido.data) detalheCacheRef.current.set(cacheKey, rLiquido.data);
@@ -1304,7 +1304,7 @@ export default function ConsultaEstoquePage() {
                       <span className="min-w-0 flex-1 whitespace-normal break-words leading-tight" title={c.label}>
                         {c.key === 'empenho' ? (
                           <span className="inline-flex justify-center">
-                            <RotuloComDica rotulo={c.label} dica={DICA_EMPENHO_LIQ_GRADE} headerClaro />
+                            <RotuloComDica rotulo={c.label} dica={DICA_EMPENHO_CONSULTA_ESTOQUE} headerClaro />
                           </span>
                         ) : c.key === 'saldo' ? (
                           <span className="inline-flex justify-center">
@@ -1696,6 +1696,8 @@ export default function ConsultaEstoquePage() {
                   descricao={detalhe.linha.descricao}
                   saldoAtual={saldoAtual}
                   rotuloTotal="Empenho líquido"
+                  dicaTotal={DICA_EMPENHO_CONSULTA_ESTOQUE}
+                  dicaEstoquePa={DICA_ESTOQUE_PA_CONSULTA}
                   mostrarCards
                   layoutSticky
                   exibirTogglesPedidoCompra

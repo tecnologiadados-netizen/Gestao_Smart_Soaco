@@ -246,12 +246,15 @@ export async function getRessupEmpenhoPorPedido(req: Request, res: Response): Pr
     .split(',')
     .map((s) => Number(s.trim()))
     .filter((n) => Number.isFinite(n) && n > 0);
+  const naoAbaterEstoqueGondola = String(req.query.naoAbaterEstoqueGondola ?? '') === 'true';
   const { data, erro } = await listarEmpenhoRessupPorPedido(
     idProduto,
     considerarRequisicoes,
     modoNaoAlmox,
     idPedidoFiltro,
-    idsProdutosPaiEscopo
+    idsProdutosPaiEscopo,
+    undefined,
+    naoAbaterEstoqueGondola
   );
   if (erro) {
     res.status(503).json({ error: erro, data: null });

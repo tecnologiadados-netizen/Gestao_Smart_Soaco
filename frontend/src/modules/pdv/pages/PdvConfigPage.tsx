@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { enviarCertificado, pdvJson } from '@pdv/pdvApi';
+import '@pdv/pdvTheme.css';
 
 type Opcao = { id: number; nome: string };
 type Empresa = Opcao & { uf: string; crt: string };
@@ -299,28 +300,36 @@ export default function PdvConfigPage() {
     }
   }
 
-  if (erro && !opcoes) return <div className="p-6 text-sm text-red-700">{erro}</div>;
-  if (!opcoes) return <div className="p-6 text-sm text-slate-500">Carregando empresas do Nomus…</div>;
+  if (erro && !opcoes) return <div className="pdv-shell pdv-claro pdv-config p-6 text-sm text-red-700">{erro}</div>;
+  if (!opcoes) return <div className="pdv-shell pdv-claro pdv-config p-6 text-sm text-[var(--pdv-muted)]">Carregando empresas do Nomus…</div>;
 
   return (
-    <div className="flex w-full flex-col gap-4 text-sm">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Configuração do PDV</h1>
-          <p className="mt-1 text-slate-500">Escolha a empresa do Nomus para definir venda, operador e nota.</p>
+    <div className="pdv-shell pdv-claro pdv-config flex w-full flex-col gap-4 text-sm">
+      <div className="pdv-header overflow-hidden rounded-2xl">
+        <div className="pdv-header-stripe" />
+        <div className="pdv-header-brand">
+          <div className="pdv-logo">
+            <span>SÓ </span>
+            <span>AÇO</span>
+          </div>
+          <div className="pdv-header-div" />
+          <div>
+            <h1>Configuração do PDV</h1>
+            <p>Escolha a empresa do Nomus para definir venda, operador e nota.</p>
+          </div>
         </div>
-        <Link to="/pdv" className="text-primary-700">Voltar ao balcão</Link>
+        <Link to="/pdv" className="pdv-hbtn">Voltar ao balcão</Link>
       </div>
 
       <input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
         placeholder="Buscar empresa"
-        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
+        className="pdv-input"
       />
 
       {empresas.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-10 text-center text-slate-500">
+        <p className="pdv-card px-4 py-10 text-center text-[var(--pdv-muted)]">
           Nenhuma empresa encontrada.
         </p>
       ) : (
@@ -335,19 +344,19 @@ export default function PdvConfigPage() {
                 key={empresa.id}
                 type="button"
                 onClick={() => abrirEmpresa(empresa.id)}
-                className="flex min-h-[9.5rem] flex-col items-start rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-primary-400 hover:shadow dark:border-slate-700 dark:bg-slate-900"
+                className="pdv-card flex min-h-[9.5rem] flex-col items-start p-4 text-left transition hover:border-[#f5b400]"
               >
                 <div className="flex w-full items-start justify-between gap-2">
-                  <span className="text-base font-semibold text-slate-900 dark:text-slate-100">{empresa.nome}</span>
+                  <span className="text-base font-semibold">{empresa.nome}</span>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${pronta ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                     {pronta ? 'Configurada' : 'Pendente'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--pdv-muted)]">
                   {empresa.uf || 'UF não informada'}
                   {empresa.crt ? ` · CRT ${empresa.crt}` : ''}
                 </p>
-                <p className="mt-auto pt-4 text-xs text-slate-600 dark:text-slate-300">
+                <p className="mt-auto pt-4 text-xs text-[var(--pdv-muted)]">
                   {rotuloModo(config?.modoOperacao)}
                   {' · '}
                   {rotuloEmissaoFiscal(config?.tipoEmissaoFiscal)}
@@ -367,29 +376,29 @@ export default function PdvConfigPage() {
       {aberta && empresaAberta
         ? createPortal(
         <div
-          className="fixed inset-0 z-[16000] flex items-center justify-center overflow-y-auto bg-black/60 p-4"
+          className="pdv-shell pdv-claro pdv-overlay fixed inset-0 z-[16000] flex items-center justify-center overflow-y-auto p-4"
           onClick={() => setAberta(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="pdv-config-titulo"
-            className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-950"
+            className="pdv-modal my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+            <div className="pdv-modal-h shrink-0">
               <div>
                 <h2 id="pdv-config-titulo" className="text-lg font-semibold">{empresaAberta.nome}</h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs">
                   {empresaAberta.uf || 'UF não informada'}
                   {empresaAberta.crt ? ` · CRT ${empresaAberta.crt}` : ''}
                 </p>
               </div>
-              <button type="button" onClick={() => setAberta(null)} className="rounded-lg border px-3 py-1.5 text-xs dark:border-slate-700">
+              <button type="button" onClick={() => setAberta(null)} className="pdv-hbtn">
                 Fechar
               </button>
             </div>
-            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-3 dark:border-slate-800" role="tablist">
+            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--pdv-line)] px-3" role="tablist">
               {ABAS_CONFIG.map((item) => (
                 <button
                   key={item.id}
@@ -401,11 +410,7 @@ export default function PdvConfigPage() {
                     setMsg('');
                     setErro('');
                   }}
-                  className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium ${
-                    aba === item.id
-                      ? 'border-primary-600 text-primary-700'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
+                  className={`pdv-tab shrink-0 ${aba === item.id ? 'pdv-tab-on' : ''}`}
                 >
                   {item.label}
                 </button>
@@ -427,7 +432,7 @@ export default function PdvConfigPage() {
                             : 'pedido') as ModoOperacao,
                         })
                       }
-                      className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900"
+                      className="pdv-input mt-1"
                     >
                       {MODOS_OPERACAO.map((opcao) => (
                         <option key={opcao.id} value={opcao.id}>{opcao.label}</option>
@@ -466,7 +471,7 @@ export default function PdvConfigPage() {
                     <select
                       value={valorCrt(form.crt)}
                       onChange={(e) => setForm({ ...form, crt: e.target.value })}
-                      className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900"
+                      className="pdv-input mt-1"
                     >
                       <option value="">Selecione</option>
                       {OPCOES_CRT.map((opcao) => (
@@ -482,14 +487,14 @@ export default function PdvConfigPage() {
                   <Select label="Forma padrão" value={form.idFormaPagamento} opcoes={opcoes.formas} onChange={(idFormaPagamento) => setForm({ ...form, idFormaPagamento })} />
                   <CampoBusca label="Cliente consumidor" tipo="cliente" idEmpresa={aberta ?? 0} value={form.idPessoaConsumidor} onSelect={(idPessoaConsumidor) => setForm({ ...form, idPessoaConsumidor })} />
                   <CampoBusca label="Conta bancária" tipo="conta" idEmpresa={aberta ?? 0} value={form.idContaBancaria} onSelect={(idContaBancaria) => setForm({ ...form, idContaBancaria })} />
-                  <button type="button" onClick={() => void salvarEmpresa()} className="btn-primary mt-1 justify-self-start">Salvar empresa</button>
+                  <button type="button" onClick={() => void salvarEmpresa()} className="pdv-btn-navy mt-1 justify-self-start">Salvar empresa</button>
                 </section>
               ) : null}
 
               {aba === 'operador' ? (
                   <section className="grid max-w-lg gap-2">
                     <p className="text-xs text-slate-500">Este é o usuário que entra em /pdv. A venda usa só a empresa vinculada aqui.</p>
-                    <select value={usuarioId} onChange={(e) => setUsuarioId(Number(e.target.value))} className="rounded border px-2 py-1 dark:bg-slate-900">
+                    <select value={usuarioId} onChange={(e) => setUsuarioId(Number(e.target.value))} className="pdv-input">
                       <option value={0}>Selecione</option>
                       {opcoes.usuarios.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -497,7 +502,7 @@ export default function PdvConfigPage() {
                         </option>
                       ))}
                     </select>
-                    <button type="button" disabled={!usuarioId} onClick={() => void vincular()} className="justify-self-start rounded border px-3 py-2">
+                    <button type="button" disabled={!usuarioId} onClick={() => void vincular()} className="pdv-btn-navy justify-self-start">
                       Vincular à empresa
                     </button>
                   </section>
@@ -514,8 +519,8 @@ export default function PdvConfigPage() {
                       <p>Nenhum certificado desta empresa.</p>
                     )}
                     <input type="file" accept=".pfx,.p12" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
-                    <input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha do certificado" className="rounded border px-2 py-1 dark:bg-slate-900" />
-                    <button type="button" onClick={() => void enviarPfx()} className="justify-self-start rounded border px-3 py-2">Enviar certificado</button>
+                    <input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha do certificado" className="pdv-input" />
+                    <button type="button" onClick={() => void enviarPfx()} className="pdv-btn-navy justify-self-start">Enviar certificado</button>
                   </section>
               ) : null}
 
@@ -533,7 +538,7 @@ export default function PdvConfigPage() {
                               : 'ambas') as TipoEmissaoFiscal,
                           )
                         }
-                        className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900"
+                        className="pdv-input mt-1"
                       >
                         {TIPOS_EMISSAO_FISCAL.map((op) => (
                           <option key={op.id} value={op.id}>{op.label}</option>
@@ -551,7 +556,7 @@ export default function PdvConfigPage() {
                           value={csc}
                           onChange={(e) => setCsc(e.target.value)}
                           placeholder={certAtual?.temCsc ? 'CSC já cadastrado — preencha só para trocar' : 'CSC'}
-                          className="rounded border px-2 py-1 dark:bg-slate-900"
+                          className="pdv-input"
                         />
                       </>
                     ) : null}
@@ -571,12 +576,12 @@ export default function PdvConfigPage() {
                     </div>
                     <label>
                       Ambiente
-                      <select value={ambiente} onChange={(e) => setAmbiente(e.target.value === 'producao' ? 'producao' : 'homologacao')} className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900">
+                      <select value={ambiente} onChange={(e) => setAmbiente(e.target.value === 'producao' ? 'producao' : 'homologacao')} className="pdv-input mt-1">
                         <option value="homologacao">Homologação</option>
                         <option value="producao">Produção</option>
                       </select>
                     </label>
-                    <button type="button" onClick={() => void salvarFiscal()} className="btn-primary justify-self-start">Salvar fiscal</button>
+                    <button type="button" onClick={() => void salvarFiscal()} className="pdv-btn-navy justify-self-start">Salvar fiscal</button>
                   </section>
               ) : null}
             </div>
@@ -587,12 +592,12 @@ export default function PdvConfigPage() {
         : null}
       {msg
         ? createPortal(
-            <div className="fixed inset-0 z-[17000] flex items-center justify-center bg-black/45 p-4" onClick={() => setMsg('')}>
+            <div className="pdv-shell pdv-claro pdv-overlay fixed inset-0 z-[17000] flex items-center justify-center p-4" onClick={() => setMsg('')}>
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="pdv-sucesso-titulo"
-                className="w-full max-w-xs rounded-2xl bg-white p-5 text-center shadow-2xl dark:bg-slate-900"
+                className="pdv-modal w-full max-w-xs p-5 text-center"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
@@ -600,8 +605,8 @@ export default function PdvConfigPage() {
                     <path d="M20 6 9 17l-5-5" />
                   </svg>
                 </div>
-                <p id="pdv-sucesso-titulo" className="text-sm font-semibold text-slate-900 dark:text-slate-100">{msg}</p>
-                <button type="button" className="btn-primary mt-4" onClick={() => setMsg('')}>
+                <p id="pdv-sucesso-titulo" className="text-sm font-semibold">{msg}</p>
+                <button type="button" className="pdv-btn-navy mt-4" onClick={() => setMsg('')}>
                   Ok
                 </button>
               </div>
@@ -699,11 +704,11 @@ function CampoBusca({
           setAberto(true);
         }}
         placeholder={rotulo || 'Buscar'}
-        className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900"
+        className="pdv-input mt-1"
         autoComplete="off"
       />
       {aberto ? (
-        <ul className="mt-1 max-h-44 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <ul className="mt-1 max-h-44 overflow-auto rounded-xl border border-[var(--pdv-line)] bg-white shadow-lg">
           {carregando ? <li className="px-2 py-2 text-xs text-slate-500">Buscando…</li> : null}
           {!carregando && itens.length === 0 ? <li className="px-2 py-2 text-xs text-slate-500">Nenhum resultado.</li> : null}
           {itens.map((item) => (
@@ -746,7 +751,7 @@ function Campo({ label, value, onChange }: { label: string; value: string; onCha
   return (
     <label className="block">
       {label}
-      <input value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} className="pdv-input mt-1" />
     </label>
   );
 }
@@ -765,7 +770,7 @@ function Select({
   return (
     <label className="block">
       {label}
-      <select value={value ?? ''} onChange={(e) => onChange(num(e.target.value))} className="mt-1 w-full rounded border px-2 py-1 dark:bg-slate-900">
+      <select value={value ?? ''} onChange={(e) => onChange(num(e.target.value))} className="pdv-input mt-1">
         <option value="">Selecione</option>
         {opcoes.map((o) => (
           <option key={o.id} value={o.id}>{o.nome}</option>

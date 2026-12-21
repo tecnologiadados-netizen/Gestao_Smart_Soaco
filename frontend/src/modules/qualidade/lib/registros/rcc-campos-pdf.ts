@@ -219,9 +219,9 @@ export const RCC_CAMPOS_PDF_MAPA: RccCampoPdfMapa[] = [
     situacao: "mapeado",
   },
   {
-    rotuloPdf: "Hora da saída da empresa",
+    rotuloPdf: "Hora de Saída da Empresa",
     chaveSistema: "horaSaidaEmpresa",
-    versoes: ["empresa"],
+    versoes: ["cliente", "empresa"],
     situacao: "mapeado",
   },
   {
@@ -231,10 +231,11 @@ export const RCC_CAMPOS_PDF_MAPA: RccCampoPdfMapa[] = [
     situacao: "mapeado",
   },
   {
-    rotuloPdf: "Hora de chegada à empresa",
+    rotuloPdf: "Hora de retorno a Empresa",
     chaveSistema: "horaChegadaEmpresa",
-    versoes: ["empresa"],
+    versoes: ["cliente", "empresa"],
     situacao: "mapeado",
+    observacao: "No cadastro o campo continua como hora de chegada à empresa.",
   },
   {
     rotuloPdf: "Serviço realizado",

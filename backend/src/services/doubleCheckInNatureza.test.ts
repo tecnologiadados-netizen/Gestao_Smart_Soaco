@@ -137,7 +137,7 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('real');
   });
 
-  it('no peso, só exige o número do Otimiza quando a quantidade passa de 10%', () => {
+  it('no peso, só exige o número do Otimiza quando a quantidade passa de 20%', () => {
     expect(
       classificarNaturezaDivergencia({
         linha: { entradaPorPeso: true, qtdeNF: 103.77, qtdePC: 100.1 },
@@ -146,13 +146,13 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
     expect(
       classificarNaturezaDivergencia({
-        linha: { entradaPorPeso: true, qtdeNF: 110, qtdePC: 100 },
+        linha: { entradaPorPeso: true, qtdeNF: 120, qtdePC: 100 },
         campo: 'qtde',
       })
     ).toBe('benigna');
     expect(
       classificarNaturezaDivergencia({
-        linha: { entradaPorPeso: true, qtdeNF: 90, qtdePC: 100 },
+        linha: { entradaPorPeso: true, qtdeNF: 80, qtdePC: 100 },
         campo: 'qtde',
       })
     ).toBe('benigna');
@@ -161,10 +161,22 @@ describe('classificarNaturezaDivergencia', () => {
         linha: { entradaPorPeso: true, qtdeNF: 111, qtdePC: 100 },
         campo: 'qtde',
       })
-    ).toBe('real');
+    ).toBe('benigna');
     expect(
       classificarNaturezaDivergencia({
         linha: { entradaPorPeso: true, qtdeNF: 89, qtdePC: 100 },
+        campo: 'qtde',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { entradaPorPeso: true, qtdeNF: 121, qtdePC: 100 },
+        campo: 'qtde',
+      })
+    ).toBe('real');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { entradaPorPeso: true, qtdeNF: 79, qtdePC: 100 },
         campo: 'qtde',
       })
     ).toBe('real');
@@ -179,10 +191,16 @@ describe('classificarNaturezaDivergencia', () => {
         linha: { entradaPorPeso: true, qtdeNF: 103.77, qtdePC: 100.1 },
         campo: 'qtde',
       })
-    ).toMatch(/dentro do limiar de 10%/i);
+    ).toMatch(/dentro do limiar de 20%/i);
     expect(
       observacaoNaturezaDivergencia({
-        linha: { entradaPorPeso: true, qtdeNF: 120, qtdePC: 100 },
+        linha: { entradaPorPeso: true, qtdeNF: 111, qtdePC: 100 },
+        campo: 'qtde',
+      })
+    ).toMatch(/dentro do limiar de 20%/i);
+    expect(
+      observacaoNaturezaDivergencia({
+        linha: { entradaPorPeso: true, qtdeNF: 121, qtdePC: 100 },
         campo: 'qtde',
       })
     ).toBeNull();

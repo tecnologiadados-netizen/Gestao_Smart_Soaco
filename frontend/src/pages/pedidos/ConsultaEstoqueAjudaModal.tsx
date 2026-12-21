@@ -34,9 +34,9 @@ const SECOES: SecaoAjuda[] = [
     id: 'empenho',
     titulo: 'Empenho líquido',
     oQueE:
-      'Valor da grade = Σ max(0, nec×open − nec×estoque do mesmo PA) + venda direta (piso 0 por produto acabado). O estoque de um PA nunca abate a demanda de outro — evita zerar o empenho quando há PI/PA em estoque sem pedido aberto.',
+      'Valor da grade = demanda dos pais de Gôndolas e Porta Paletes pelo bruto + Σ max(0, nec×open − nec×estoque do mesmo pai) dos demais pais + venda direta. O estoque de gôndola e porta-palete não é controlado, então não abate o empenho. O estoque de um pai nunca abate a demanda de outro.',
     comoLe:
-      'A coluna da grade e o total do modal de empenho (empenho líquido) usam a mesma lógica e o mesmo escopo escolhido nos filtros. O toggle “Requisições de loja” (padrão Sim) inclui empenhos com atributo Requisitado; ao alterar, a consulta é refeita na hora. Na cascata do modal, o saldo projetado parte do estoque atual e desconta cada empenho bruto. Os toggles “Considerar Pedidos de compra em atraso?” e “Considerar Pedidos de compra a receber?” abrem em Sim e inserem a chegada de cada PC pendente — a mesma lista da coluna Pedido compra. Entrega anterior a hoje, ou sem data, é atraso; entrega de hoje em diante é a receber. Com Sim, a linha soma a quantidade no saldo da cascata (no mesmo dia, a chegada entra antes da saída). Com Não, a linha some e essa quantidade deixa de entrar. O empenho líquido da grade não muda com esses toggles.',
+      'A coluna da grade e o total do modal de empenho usam a mesma lógica e o mesmo escopo escolhido nos filtros. Pai com setor Gôndolas ou Porta Paletes entra pela quantidade bruta; os outros pais entram pelo líquido, depois de abater o estoque daquele mesmo pai. O toggle “Requisições de loja” (padrão Sim) inclui empenhos com atributo Requisitado; ao alterar, a consulta é refeita na hora. Na cascata do modal, o saldo projetado parte do estoque atual e desconta cada empenho bruto. Os toggles “Considerar Pedidos de compra em atraso?” e “Considerar Pedidos de compra a receber?” abrem em Sim e inserem a chegada de cada PC pendente — a mesma lista da coluna Pedido compra. Entrega anterior a hoje, ou sem data, é atraso; entrega de hoje em diante é a receber. Com Sim, a linha soma a quantidade no saldo da cascata (no mesmo dia, a chegada entra antes da saída). Com Não, a linha some e essa quantidade deixa de entrar. O empenho da grade não muda com esses toggles.',
   },
   {
     id: 'pedido',
@@ -74,7 +74,7 @@ const SECOES: SecaoAjuda[] = [
     id: 'pa',
     titulo: 'Estoque atual e PA',
     oQueE:
-      'O estoque atual da grade é o somatório do saldo nos setores parametrizados. Quantidade de componente que já está no setor de PA compondo o produto pai (via BOM) não entra nesse somatório — já é abatida no empenho líquido (bruto − estoque em PA).',
+      'O estoque atual da grade é o somatório do saldo nos setores parametrizados. Quantidade de componente que já está no setor de PA compondo o produto pai (via BOM) não entra nesse somatório. Nos pais que não são gôndola nem porta-palete, essa quantidade é abatida no empenho (bruto − estoque em PA do mesmo pai). Pai de Gôndolas ou Porta Paletes não tem esse abatimento: a demanda entra pelo bruto.',
     comoLe:
       'No modal de saldo, leia setor a setor. Use a dica (?) no cabeçalho de Estoque atual e de Empenho para lembrar essa separação entre saldo físico parametrizado e estoque em PA.',
   },
@@ -94,7 +94,7 @@ export default function ConsultaEstoqueAjudaModal({ aberto, onClose }: ConsultaE
       aberto={aberto}
       onClose={onClose}
       titulo="Como ler a Consulta de Estoque"
-      subtitulo="Grade sintética, saldo projetado, empenho líquido e filtros."
+      subtitulo="Grade sintética, saldo projetado, empenho e filtros."
       introducao="Consulta em tempo real (sem histórico gravado). A grade mostra consolidados; o detalhe de cada célula é buscado ao clicar e deve bater exatamente com o valor da coluna."
       secoes={SECOES}
       tituloId="consulta-estoque-ajuda-titulo"

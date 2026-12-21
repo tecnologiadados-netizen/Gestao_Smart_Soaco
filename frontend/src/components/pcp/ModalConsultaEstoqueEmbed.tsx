@@ -22,7 +22,7 @@ import {
 import CopiarTextoBtn from '../CopiarTextoBtn';
 import EmpenhoLiquidoPainel from '../ressupAlmox/EmpenhoLiquidoPainel';
 import RotuloComDica from '../ressupAlmox/RotuloComDica';
-import { DICA_EMPENHO_LIQ_GRADE, DICA_ESTOQUE_ATUAL_GRADE, DICA_ESTOQUE_PA_SALDO, isSetorEstoquePa } from '../ressupAlmox/empenhoModalUtils';
+import { DICA_EMPENHO_CONSULTA_ESTOQUE, DICA_ESTOQUE_ATUAL_GRADE, DICA_ESTOQUE_PA_CONSULTA, DICA_ESTOQUE_PA_SALDO, isSetorEstoquePa } from '../ressupAlmox/empenhoModalUtils';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 import { useRegisterModalEscape } from '../../contexts/ModalStackContext';
 import {
@@ -379,7 +379,7 @@ export default function ModalConsultaEstoqueEmbed({
       const [rLiquido, pcs] = await Promise.all([
         fontes
           ? fontes.empenhoPorPedido(id, considerarRef.current)
-          : obterRessupEmpenhoPorPedido(id, considerarRef.current, false, undefined, paisEscopo),
+          : obterRessupEmpenhoPorPedido(id, considerarRef.current, false, undefined, paisEscopo, true),
         fontes ? Promise.resolve([] as RessupAlmoxPcPendLinha[]) : carregarPcCascata(id),
       ]);
       if (!rLiquido.error && rLiquido.data) detalheCacheRef.current.set(cacheKey, rLiquido.data);
@@ -538,7 +538,7 @@ export default function ModalConsultaEstoqueEmbed({
                       <span className="min-w-0 flex-1 leading-tight">
                         {c.key === 'empenho' ? (
                           <span className="inline-flex justify-center">
-                            <RotuloComDica rotulo={c.label} dica={DICA_EMPENHO_LIQ_GRADE} headerClaro />
+                            <RotuloComDica rotulo={c.label} dica={DICA_EMPENHO_CONSULTA_ESTOQUE} headerClaro />
                           </span>
                         ) : c.key === 'saldo' ? (
                           <span className="inline-flex justify-center">
@@ -768,6 +768,8 @@ export default function ModalConsultaEstoqueEmbed({
                   descricao={detalhe.linha.descricao}
                   saldoAtual={saldoAtual}
                   rotuloTotal="Empenho líquido"
+                  dicaTotal={DICA_EMPENHO_CONSULTA_ESTOQUE}
+                  dicaEstoquePa={DICA_ESTOQUE_PA_CONSULTA}
                   mostrarCards
                   layoutSticky
                   exibirTogglesPedidoCompra={!fontes}

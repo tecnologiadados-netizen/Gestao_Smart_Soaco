@@ -51,11 +51,11 @@ describe('natureza histórica do Double CheckIn', () => {
     expect(parseNumeroPtBr('1.511,88 QUILOGRAMA')).toBe(1511.88);
   });
 
-  it('reclassifica preço menor como benigno e quantidade por peso conforme o limiar de 10%', () => {
+  it('reclassifica preço menor como benigno e quantidade por peso conforme o limiar de 20%', () => {
     const acima = reclassificarRelatoHistorico(
       relato([
         campo({ campo: 'valor_unitario', nf: 'R$ 6,06', pc: 'R$ 6,16' }),
-        campo({ campo: 'qtde', nf: '1.800 QUILOGRAMA', pc: '1.511,88 QUILOGRAMA' }),
+        campo({ campo: 'qtde', nf: '1.900 QUILOGRAMA', pc: '1.511,88 QUILOGRAMA' }),
       ])
     );
     expect(acima.produtos[0]?.campos.map((item) => item.natureza)).toEqual([
