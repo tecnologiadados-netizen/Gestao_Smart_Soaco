@@ -8,6 +8,7 @@ import { validateCsrf } from '../middleware/csrf.js';
 import { resolveTelaInicialPathParaUsuario } from '../config/telaPrincipalGrupo.js';
 import { isGrupoMasterNome, isSuperLogin, usuarioTemAcessoMaster } from '../config/grupoMaster.js';
 import { usuarioNaListaEmailQualidade } from '../services/recebimentoQualidadeEmail.js';
+import { listarNotificacoesMenu } from '../services/notificacoesMenuService.js';
 
 const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
 
@@ -110,6 +111,21 @@ router.get('/', async (req: Request, res: Response) => {
     if (!res.headersSent) {
       res.status(503).json({ error: 'Serviço temporariamente indisponível. Tente novamente.' });
     }
+  }
+});
+
+router.get('/notificacoes-menu', async (req: Request, res: Response) => {
+  const login = req.user?.login ?? '';
+  if (!login) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  try {
+    const itens = await listarNotificacoesMenu(login);
+    res.json({ itens, paths: itens.map((item) => item.path) });
+  } catch (err) {
+    console.error('[api/me/notificacoes-menu]', err);
+    res.status(503).json({ error: 'Erro ao carregar notificações do menu.' });
   }
 });
 

@@ -15,6 +15,7 @@ import {
 import PermissionGuard from './PermissionGuard';
 import { getSycroOrderNotifications } from '../api/sycroorder';
 import { getSupportUnreadCount } from '../api/suporte';
+import { useNotificacoesMenu } from '../hooks/useNotificacoesMenu';
 import { podeAcessarRotaChamadosSuporte } from '../utils/suportePermissoes';
 import { LayoutFocoProvider, useLayoutFoco } from '../contexts/LayoutFocoContext';
 import { useAutoLogout } from '../hooks/useAutoLogout';
@@ -83,6 +84,7 @@ function LayoutInner() {
 
   const [sycroUnreadCount, setSycroUnreadCount] = useState<number>(0);
   const [supportUnreadCount, setSupportUnreadCount] = useState(0);
+  const notificacoesMenu = useNotificacoesMenu(login, location.pathname);
 
   const refreshSupportUnreadCount = useCallback(async () => {
     if (!podeAcessarRotaChamadosSuporte(hasPermission)) {
@@ -238,6 +240,7 @@ function LayoutInner() {
           integracaoItems={integracaoItems}
           financeiroMenu={financeiroMenu}
           supportUnreadCount={supportUnreadCount}
+          notificacoes={notificacoesMenu}
         />
       )}
 

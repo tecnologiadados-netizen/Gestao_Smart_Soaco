@@ -250,6 +250,81 @@ input[type='number'].input-num-com-spinner {
   to { opacity: 1; }
 }
 
+.menu-notif-dot {
+  position: relative;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+  outline: none;
+}
+.menu-notif-dot--compacto {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+}
+.menu-notif-dot__core {
+  position: relative;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 32% 28%, #e0f2fe 0%, #38bdf8 42%, #0284c7 100%);
+  box-shadow:
+    0 0 0 1.5px rgb(0 0 0 / 0.28),
+    0 0 9px rgb(56 189 248 / 0.75);
+  animation: menuNotifPulse 1.8s ease-in-out infinite;
+}
+.menu-notif-dot__ping {
+  position: absolute;
+  inset: 1px;
+  border-radius: 999px;
+  background: rgb(56 189 248 / 0.48);
+  animation: menuNotifPing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.menu-notif-dot:hover .menu-notif-dot__core,
+.menu-notif-dot:focus-visible .menu-notif-dot__core {
+  transform: scale(1.18);
+  box-shadow:
+    0 0 0 1.5px rgb(0 0 0 / 0.28),
+    0 0 13px rgb(56 189 248 / 0.95);
+}
+.menu-notif-tooltip {
+  position: fixed;
+  z-index: 80;
+  max-width: 260px;
+  transform: translateY(-50%);
+  border: 1px solid rgb(56 189 248 / 0.35);
+  border-radius: 8px;
+  background: #1a1a1a;
+  padding: 8px 10px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  animation: menuNotifTooltipIn 0.16s ease-out;
+}
+.menu-notif-tooltip p + p {
+  margin-top: 4px;
+}
+@keyframes menuNotifPing {
+  0% { transform: scale(0.7); opacity: 0.7; }
+  70% { transform: scale(1.85); opacity: 0; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+@keyframes menuNotifPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@keyframes menuNotifTooltipIn {
+  from { opacity: 0; transform: translateY(-50%) translateX(-4px); }
+  to { opacity: 1; transform: translateY(-50%) translateX(0); }
+}
+
 @keyframes melhorPrecoIn {
   from { opacity: 0; transform: scale(0.85); }
   to { opacity: 1; transform: scale(1); }

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PERMISSOES, type CodigoPermissao } from '../../config/permissoes';
 import {
@@ -23,9 +23,21 @@ import { podeVerMenuCompras } from '../../utils/doubleCheckInPermissoes';
 import { useSidebarAccordionOpen } from '../../hooks/useSidebarAccordionOpen';
 import { podeAcessarHubKpis } from '../../config/kpisCatalog';
 import { buildQualidadeMenuForUser, temAcessoQualidade } from '../../utils/qualidadePermissoes';
+import {
+  arvoreTemNotificacao,
+  caminhoTemNotificacao,
+  deveMostrarBolinhaMenu,
+  entradaTemNotificacao,
+  financeiroEntradaTemNotificacao,
+  financeiroMenuTemNotificacao,
+  listaTemNotificacao,
+} from '../../utils/menuNotificacaoCascata';
+import type { NotificacaoMenuItem } from '../../api/notificacoesMenu';
+import { resumoNotificacoes } from '../../utils/notificacoesMenuVistas';
+import { MenuNotificacaoDot } from './MenuNotificacaoDot';
 
 const SIDEBAR_LINK =
-  'block rounded-md px-3 py-2 text-sm transition min-h-[36px] truncate';
+  'block rounded-md px-3 py-2 text-sm transition min-h-[36px]';
 const SIDEBAR_LINK_ACTIVE =
   'bg-accent-500/15 text-accent-400 font-medium';
 const SIDEBAR_LINK_IDLE =
@@ -186,13 +198,14 @@ export interface SidebarProps {
   integracaoItems: { to: string; label: string }[];
   financeiroMenu: FinanceiroMenuEntry[];
   supportUnreadCount: number;
+  notificacoes: NotificacaoMenuItem[];
 }
 
 function SidebarLabel({ open, children }: { open: boolean; children: ReactNode }) {
   return (
     <span
       className={`min-w-0 transition-opacity duration-200 ${
-        open ? 'flex min-w-0 flex-1 items-center gap-1 overflow-hidden opacity-100' : 'w-0 overflow-hidden opacity-0'
+        open ? 'flex min-w-0 flex-1 items-center gap-1 overflow-visible opacity-100' : 'w-0 overflow-hidden opacity-0'
       }`}
     >
       {children}
@@ -208,6 +221,8 @@ function SidebarNavLink({
   className = '',
   title,
   external = false,
+  notificacao = false,
+  resumo = 'Há notificação pendente',
 }: {
   to: string;
   label: string;
@@ -216,16 +231,20 @@ function SidebarNavLink({
   className?: string;
   title?: string;
   external?: boolean;
+  notificacao?: boolean;
+  resumo?: string;
 }) {
   const { pathname } = useLocation();
   const isActive = navPathAtivo(to, pathname);
-  const linkClass = `${SIDEBAR_LINK} ${isActive ? SIDEBAR_LINK_ACTIVE : SIDEBAR_LINK_IDLE} ${className}`;
+  const linkClass = `${SIDEBAR_LINK} relative flex items-center ${isActive ? SIDEBAR_LINK_ACTIVE : SIDEBAR_LINK_IDLE} ${className}`;
+  const mostrarBolinha = deveMostrarBolinhaMenu(notificacao, false, true);
 
   if (external) {
     return (
       <a href={to} title={title ?? label} onClick={onNavigate} className={linkClass}>
         <SidebarLabel open={sidebarOpen}>
           <span className="truncate">{label}</span>
+          <MenuNotificacaoDot visivel={mostrarBolinha} sidebarOpen={sidebarOpen} resumo={resumo} />
         </SidebarLabel>
       </a>
     );
@@ -235,6 +254,7 @@ function SidebarNavLink({
     <NavLink to={to} title={title ?? label} onClick={onNavigate} className={linkClass} end>
       <SidebarLabel open={sidebarOpen}>
         <span className="truncate">{label}</span>
+        <MenuNotificacaoDot visivel={mostrarBolinha} sidebarOpen={sidebarOpen} resumo={resumo} />
       </SidebarLabel>
     </NavLink>
   );
@@ -248,6 +268,8 @@ function NavMenuTree({
   toggleAccordion,
   onNavigate,
   hasPermission,
+  notificacaoPaths,
+  notificacoes,
   depth = 0,
   prefix = '',
 }: {
@@ -258,6 +280,8 @@ function NavMenuTree({
   toggleAccordion: (key: string) => void;
   onNavigate: () => void;
   hasPermission: HasPermission;
+  notificacaoPaths: ReadonlySet<string>;
+  notificacoes: NotificacaoMenuItem[];
   depth?: number;
   prefix?: string;
 }) {
@@ -273,6 +297,8 @@ function NavMenuTree({
               sidebarOpen={sidebarOpen}
               onNavigate={onNavigate}
               className={depth > 0 ? 'pl-3' : ''}
+              notificacao={caminhoTemNotificacao(notificacaoPaths, entry.to)}
+              resumo={resumoNotificacoes(notificacoes, (path) => path === entry.to || path.startsWith(`${entry.to}/`))}
             />
           );
         }
@@ -288,19 +314,28 @@ function NavMenuTree({
         const key = prefix ? `${prefix}:${entry.label}` : entry.label;
         const isOpen = accordionOpen.has(key);
         const ativo = children.some((c) => navMenuEntryAtivo(c, pathname));
+        const temAlerta = children.some((c) => entradaTemNotificacao(notificacaoPaths, c));
+        const mostrarBolinha = deveMostrarBolinhaMenu(temAlerta, sidebarOpen && isOpen, false);
 
         return (
           <div key={key} className={depth > 0 ? 'pl-1' : ''}>
             <button
               type="button"
               onClick={() => toggleAccordion(key)}
-              className={`${SIDEBAR_SECTION_BTN} w-full text-left text-sm font-normal ${
+              className={`${SIDEBAR_SECTION_BTN} relative w-full text-left text-sm font-normal ${
                 ativo ? 'text-accent-400' : SIDEBAR_LINK_IDLE
               }`}
               aria-expanded={isOpen}
             >
               <SidebarLabel open={sidebarOpen}>
                 <span className="truncate">{entry.label}</span>
+                <MenuNotificacaoDot
+                  visivel={mostrarBolinha}
+                  sidebarOpen={sidebarOpen}
+                  resumo={resumoNotificacoes(notificacoes, (path) =>
+                    children.some((c) => entradaTemNotificacao(new Set([path]), c)),
+                  )}
+                />
                 {sidebarOpen && <ChevronDown open={isOpen} />}
               </SidebarLabel>
             </button>
@@ -314,6 +349,8 @@ function NavMenuTree({
                   toggleAccordion={toggleAccordion}
                   onNavigate={onNavigate}
                   hasPermission={hasPermission}
+                  notificacaoPaths={notificacaoPaths}
+                  notificacoes={notificacoes}
                   depth={depth + 1}
                   prefix={key}
                 />
@@ -337,6 +374,8 @@ function SidebarSection({
   toggleAccordion,
   children,
   badge,
+  temNotificacao = false,
+  resumoNotificacao = 'Há notificação pendente',
 }: {
   id: string;
   label: string;
@@ -348,8 +387,12 @@ function SidebarSection({
   toggleAccordion: (key: string) => void;
   children: ReactNode;
   badge?: number;
+  temNotificacao?: boolean;
+  resumoNotificacao?: string;
 }) {
   const isOpen = accordionOpen.has(id);
+  const mostrarBolinha =
+    (badge == null || badge <= 0) && deveMostrarBolinhaMenu(temNotificacao, sidebarOpen && isOpen, false);
 
   const handleClick = () => {
     if (!sidebarOpen) {
@@ -372,6 +415,9 @@ function SidebarSection({
         <MenuIcon>{icon}</MenuIcon>
         <SidebarLabel open={sidebarOpen}>
           <span className="truncate">{label}</span>
+          {sidebarOpen && (
+            <MenuNotificacaoDot visivel={mostrarBolinha} sidebarOpen={sidebarOpen} resumo={resumoNotificacao} />
+          )}
           {sidebarOpen && <ChevronDown open={isOpen} />}
         </SidebarLabel>
         {badge != null && badge > 0 && (
@@ -382,6 +428,14 @@ function SidebarSection({
           >
             {badge > 99 ? '99+' : badge}
           </span>
+        )}
+        {!sidebarOpen && (
+          <MenuNotificacaoDot
+            visivel={mostrarBolinha}
+            sidebarOpen={sidebarOpen}
+            compacto
+            resumo={resumoNotificacao}
+          />
         )}
       </button>
       {sidebarOpen && isOpen && <div className="mt-0.5 space-y-0.5 pl-1">{children}</div>}
@@ -403,8 +457,14 @@ export default function Sidebar({
   integracaoItems,
   financeiroMenu,
   supportUnreadCount,
+  notificacoes,
 }: SidebarProps) {
   const { accordionOpen, toggleAccordion } = useSidebarAccordionOpen();
+  const notificacaoPaths = useMemo(
+    () => new Set(notificacoes.map((item) => item.path)),
+    [notificacoes],
+  );
+  const resumoDe = (combina: (path: string) => boolean) => resumoNotificacoes(notificacoes, combina);
 
   const isKpisActive = pathname === '/kpis' || pathname.startsWith('/kpis/');
   const isProducaoActive = pathname.startsWith('/producao');
@@ -477,6 +537,8 @@ export default function Sidebar({
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
             badge={supportUnreadCount}
+            temNotificacao={caminhoTemNotificacao(notificacaoPaths, '/suporte')}
+            resumoNotificacao={resumoDe((path) => path === '/suporte')}
           >
             {suporteItems.map((item) => (
               <SidebarNavLink
@@ -485,6 +547,8 @@ export default function Sidebar({
                 label={item.label}
                 sidebarOpen={open}
                 onNavigate={onNavigate}
+                notificacao={item.to === '/suporte' && caminhoTemNotificacao(notificacaoPaths, '/suporte')}
+                resumo={resumoDe((path) => path === '/suporte')}
               />
             ))}
           </SidebarSection>
@@ -516,6 +580,10 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={listaTemNotificacao(notificacaoPaths, COMUNICACAO_INTERNA_SUBMENUS)}
+            resumoNotificacao={resumoDe((path) =>
+              COMUNICACAO_INTERNA_SUBMENUS.some((item) => path === item.to || path.startsWith(`${item.to}/`)),
+            )}
           >
             {COMUNICACAO_INTERNA_SUBMENUS.map((item) => (
               <SidebarNavLink
@@ -524,6 +592,8 @@ export default function Sidebar({
                 label={item.label}
                 sidebarOpen={open}
                 onNavigate={onNavigate}
+                notificacao={caminhoTemNotificacao(notificacaoPaths, item.to)}
+                resumo={resumoDe((path) => path === item.to || path.startsWith(`${item.to}/`))}
               />
             ))}
           </SidebarSection>
@@ -539,6 +609,8 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(notificacaoPaths, logisticaMenu)}
+            resumoNotificacao={resumoDe((path) => arvoreTemNotificacao(new Set([path]), logisticaMenu))}
           >
             <NavMenuTree
               entries={logisticaMenu}
@@ -548,6 +620,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="logistica"
             />
           </SidebarSection>
@@ -563,6 +637,8 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(notificacaoPaths, pcpMenu)}
+            resumoNotificacao={resumoDe((path) => arvoreTemNotificacao(new Set([path]), pcpMenu))}
           >
             <NavMenuTree
               entries={pcpMenu}
@@ -572,6 +648,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="pcp"
             />
           </SidebarSection>
@@ -596,6 +674,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="producao"
             />
           </SidebarSection>
@@ -611,6 +691,8 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(notificacaoPaths, comprasMenu)}
+            resumoNotificacao={resumoDe((path) => arvoreTemNotificacao(new Set([path]), comprasMenu))}
           >
             <NavMenuTree
               entries={comprasMenu}
@@ -620,6 +702,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="compras"
             />
           </SidebarSection>
@@ -635,6 +719,8 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(notificacaoPaths, recebimentoMenu)}
+            resumoNotificacao={resumoDe((path) => arvoreTemNotificacao(new Set([path]), recebimentoMenu))}
           >
             <NavMenuTree
               entries={recebimentoMenu}
@@ -644,6 +730,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="recebimento"
             />
           </SidebarSection>
@@ -682,6 +770,10 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(notificacaoPaths, buildQualidadeMenuForUser(hasPermission))}
+            resumoNotificacao={resumoDe((path) =>
+              arvoreTemNotificacao(new Set([path]), buildQualidadeMenuForUser(hasPermission)),
+            )}
           >
             <NavMenuTree
               entries={buildQualidadeMenuForUser(hasPermission)}
@@ -691,6 +783,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="qualidade"
             />
           </SidebarSection>
@@ -706,6 +800,8 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={financeiroMenuTemNotificacao(notificacaoPaths, financeiroMenu)}
+            resumoNotificacao={resumoDe((path) => financeiroMenuTemNotificacao(new Set([path]), financeiroMenu))}
           >
             {financeiroMenu.map((entry) =>
               entry.kind === 'link' ? (
@@ -715,13 +811,15 @@ export default function Sidebar({
                   label={entry.label}
                   sidebarOpen={open}
                   onNavigate={onNavigate}
+                  notificacao={caminhoTemNotificacao(notificacaoPaths, entry.to)}
+                  resumo={resumoDe((path) => path === entry.to || path.startsWith(`${entry.to}/`))}
                 />
               ) : (
                 <div key={entry.label}>
                   <button
                     type="button"
                     onClick={() => toggleAccordion(`financeiro:${entry.label}`)}
-                    className={`${SIDEBAR_SECTION_BTN} w-full text-left text-sm font-normal pl-3 ${
+                    className={`${SIDEBAR_SECTION_BTN} relative w-full text-left text-sm font-normal pl-3 ${
                       entry.children.some(
                         (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
                       )
@@ -732,6 +830,17 @@ export default function Sidebar({
                   >
                     <SidebarLabel open={open}>
                       <span className="truncate">{entry.label}</span>
+                      <MenuNotificacaoDot
+                        visivel={deveMostrarBolinhaMenu(
+                          financeiroEntradaTemNotificacao(notificacaoPaths, entry),
+                          open && accordionOpen.has(`financeiro:${entry.label}`),
+                          false,
+                        )}
+                        sidebarOpen={open}
+                        resumo={resumoDe((path) =>
+                          entry.children.some((child) => path === child.to || path.startsWith(`${child.to}/`)),
+                        )}
+                      />
                       <ChevronDown open={accordionOpen.has(`financeiro:${entry.label}`)} />
                     </SidebarLabel>
                   </button>
@@ -744,6 +853,8 @@ export default function Sidebar({
                           label={item.label}
                           sidebarOpen={open}
                           onNavigate={onNavigate}
+                          notificacao={caminhoTemNotificacao(notificacaoPaths, item.to)}
+                          resumo={resumoDe((path) => path === item.to || path.startsWith(`${item.to}/`))}
                         />
                       ))}
                     </div>
@@ -777,6 +888,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="pdv"
             />
           </SidebarSection>
@@ -803,6 +916,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="loja"
             />
           </SidebarSection>
@@ -838,6 +953,24 @@ export default function Sidebar({
             onExpand={onExpand}
             accordionOpen={accordionOpen}
             toggleAccordion={toggleAccordion}
+            temNotificacao={arvoreTemNotificacao(
+              notificacaoPaths,
+              RH_MENU.filter((entry) =>
+                entry.kind === 'link' && entry.to === '/rh/configuracoes'
+                  ? hasPermission(PERMISSOES.RH_CONFIGURAR)
+                  : true,
+              ),
+            )}
+            resumoNotificacao={resumoDe((path) =>
+              arvoreTemNotificacao(
+                new Set([path]),
+                RH_MENU.filter((entry) =>
+                  entry.kind === 'link' && entry.to === '/rh/configuracoes'
+                    ? hasPermission(PERMISSOES.RH_CONFIGURAR)
+                    : true,
+                ),
+              ),
+            )}
           >
             <NavMenuTree
               entries={RH_MENU.filter((entry) =>
@@ -851,6 +984,8 @@ export default function Sidebar({
               toggleAccordion={toggleAccordion}
               onNavigate={onNavigate}
               hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
               prefix="rh"
             />
           </SidebarSection>
