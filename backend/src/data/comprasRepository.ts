@@ -8,6 +8,8 @@ import { diasPermitidosNomus } from './regraParcelasNomus.js';
 import { termoParaPadraoLikeSql } from '../utils/textoLivreBusca.js';
 import {
   buildSqlRegistroColetaComEmpenho,
+  buildSqlRegistroColetaPorProdutos,
+  buildEmpenhoLiquidoBatchSql,
   buildEmpenhoRessupDetalheSql,
   buildRessupOpenPorPaPedidoSql,
   buildRessupDiretoPorPedidoSql,
@@ -656,12 +658,33 @@ export function agregarLinhasRessupPorProduto(
   return result;
 }
 
+async function buscarEmpenhoColetaPorProdutos(
+  pool: NonNullable<ReturnType<typeof getNomusPool>>,
+  idsProduto: number[]
+): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  const CHUNK = 300;
+  for (let off = 0; off < idsProduto.length; off += CHUNK) {
+    const chunk = idsProduto.slice(off, off + CHUNK);
+    const { sql, params } = buildEmpenhoLiquidoBatchSql(true, chunk);
+    const [rows] = await pool.query<Record<string, unknown>[]>(sql, params);
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const id = Number(r.idProduto ?? r.idproduto ?? 0);
+      if (id <= 0) continue;
+      map.set(id, Math.round(Number(r.empenho ?? 0) * 100) / 100);
+    }
+  }
+  return map;
+}
+
 /**
  * Executa o SQL de registro da coleta no Nomus.
  * Aceita itens com idProduto e opcional idSolicitacao; retorna exatamente uma linha por item
  * (a linha da solicitação escolhida, evitando múltiplos registros para o mesmo produto).
  *
- * Empenho: SQL completo do Ressup Almox, com `considerarRequisicoes` sempre ativo nas coletas.
+ * Não usa o SQL completo com BOM: o join global de saldo/empenho estoura o timeout da tela.
+ * Saldo fica restrito aos IDs da coleta; Qtde Empenhada vem do mesmo lote do Ressup
+ * (`considerarRequisicoes` sempre ativo nas coletas).
  */
 export async function buscarRegistroColetaNomus(itens: ItemRegistroColeta[]): Promise<{
   rows: Record<string, unknown>[];
@@ -671,16 +694,26 @@ export async function buscarRegistroColetaNomus(itens: ItemRegistroColeta[]): Pr
   const pool = getNomusPool();
   if (!pool) return { rows: [], erro: 'NOMUS_DB_URL não configurado' };
   const idProdutosUnicos = [...new Set(itens.map((i) => i.idProduto))];
-  const base = buildSqlRegistroColetaComEmpenho(true, false);
   const BATCH = 30;
   try {
-    const list: Record<string, unknown>[] = [];
-    for (let off = 0; off < idProdutosUnicos.length; off += BATCH) {
-      const batchIds = idProdutosUnicos.slice(off, off + BATCH);
-      const placeholders = batchIds.map(() => '?').join(', ');
-      const sql = `${base} AND p.id IN (${placeholders})`;
-      const [rows] = await pool.query<Record<string, unknown>[]>(sql, batchIds);
-      if (Array.isArray(rows)) list.push(...rows);
+    const fetchRows = async (): Promise<Record<string, unknown>[]> => {
+      const list: Record<string, unknown>[] = [];
+      for (let off = 0; off < idProdutosUnicos.length; off += BATCH) {
+        const batchIds = idProdutosUnicos.slice(off, off + BATCH);
+        const placeholders = batchIds.map(() => '?').join(', ');
+        const sql = `${buildSqlRegistroColetaPorProdutos(batchIds)} AND p.id IN (${placeholders})`;
+        const [rows] = await pool.query<Record<string, unknown>[]>(sql, batchIds);
+        if (Array.isArray(rows)) list.push(...rows);
+      }
+      return list;
+    };
+    const [list, empenhoPorProduto] = await Promise.all([
+      fetchRows(),
+      buscarEmpenhoColetaPorProdutos(pool, idProdutosUnicos),
+    ]);
+    for (const row of list) {
+      const id = keyIdProduto(row);
+      row['Qtde Empenhada'] = empenhoPorProduto.get(id) ?? 0;
     }
     const result: Record<string, unknown>[] = [];
     const usedIndex = new Set<number>();

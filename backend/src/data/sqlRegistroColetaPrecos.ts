@@ -3,6 +3,7 @@ import {
   NOMUS_ATRIBUTO_ITEM_CRITICO,
   SQL_JOIN_SALDO_CONSULTA,
   sqlFiltroRequisicoesEmpenho,
+  sqlJoinSaldoConsultaPorProdutos,
 } from './sql/sqlComprasEstoqueFragments.js';
 import {
   sqlFundiveisMapSubquery,
@@ -766,6 +767,20 @@ function sqlRegistroColetaLeveFromBase(base: string): string {
 }
 
 export const SQL_REGISTRO_COLETA_LEVE = sqlRegistroColetaLeveFromBase(SQL_REGISTRO_COLETA_BASE);
+
+/**
+ * SQL da grade da coleta de preços para uma lista fechada de produtos.
+ * Sem o join BOM de empenho (preenchido depois em lote) e com saldo restrito aos IDs.
+ */
+export function buildSqlRegistroColetaPorProdutos(idsProduto: number[]): string {
+  if (!SQL_REGISTRO_COLETA_LEVE.includes(SQL_JOIN_SALDO_CONSULTA)) {
+    throw new Error('[sqlRegistroColetaPrecos] SQL leve sem SQL_JOIN_SALDO_CONSULTA.');
+  }
+  return SQL_REGISTRO_COLETA_LEVE.replace(
+    SQL_JOIN_SALDO_CONSULTA,
+    sqlJoinSaldoConsultaPorProdutos(idsProduto)
+  );
+}
 
 const EMP_JOIN_START = '\n  Left Join\n  (Select pq.idProdutoComponente As idprod,';
 const EMP_JOIN_END = '  Group By p.id) empd On empd.idprod = p.id\n';

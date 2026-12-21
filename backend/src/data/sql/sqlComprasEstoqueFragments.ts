@@ -305,6 +305,37 @@ Left Join (
   Group By idProduto
 ) saldo_agg On saldo_agg.idProduto = p.id`;
 
+const SQL_SALDO_WHERE_ULTIMO = 'Where se.idEmpresa = 1 And p.ativo = 1';
+const SQL_SALDO_WHERE_VINCULO_SETOR2 = 'Where pe.idEmpresa = 1 And pese.idSetorEstoque = 2';
+
+function idsProdutoSqlIn(ids: number[]): number[] {
+  return [...new Set(ids.map((id) => Math.trunc(Number(id))).filter((id) => Number.isFinite(id) && id > 0))];
+}
+
+/**
+ * Mesma regra de `SQL_JOIN_SALDO_CONSULTA`, restrita aos produtos informados.
+ * Sem o filtro, a window em `saldoestoque_produto` varre o estoque inteiro (~40s)
+ * mesmo quando a consulta externa pede um único item.
+ */
+export function sqlJoinSaldoConsultaPorProdutos(idsProduto: number[]): string {
+  const ids = idsProdutoSqlIn(idsProduto);
+  if (ids.length === 0) return SQL_JOIN_SALDO_CONSULTA;
+  const inList = ids.join(', ');
+  if (
+    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_SALDO_WHERE_ULTIMO) ||
+    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_SALDO_WHERE_VINCULO_SETOR2)
+  ) {
+    throw new Error('[sqlComprasEstoqueFragments] Falha ao restringir SQL_JOIN_SALDO_CONSULTA por produto.');
+  }
+  return SQL_JOIN_SALDO_CONSULTA.replace(
+    SQL_SALDO_WHERE_ULTIMO,
+    `${SQL_SALDO_WHERE_ULTIMO} And sep.idProduto In (${inList})`
+  ).replace(
+    SQL_SALDO_WHERE_VINCULO_SETOR2,
+    `${SQL_SALDO_WHERE_VINCULO_SETOR2} And pe.idProduto In (${inList})`
+  );
+}
+
 /**
  * Empenho agregado leve (somente itens de pedido de venda diretos — sem explosão BOM).
  * Usado na grade; detalhe de empenho usa BOM completo sob demanda.
