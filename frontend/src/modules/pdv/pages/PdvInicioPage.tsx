@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { ClipboardList, Clock3, LogOut, Moon, Settings, Sun } from 'lucide-react';
 import { logout } from '@/api/auth';
 import { abrirCupomImpressao, abrirPropostaPdf, baixarXmlVenda, pdvJson } from '@pdv/pdvApi';
 
@@ -1173,23 +1174,52 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" onClick={alternarTema} className={botaoContorno}>
+          <button
+            type="button"
+            onClick={alternarTema}
+            title={claro ? 'Modo escuro' : 'Modo claro'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFAD00]/50 bg-[#FFAD00]/12 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-[#FFAD00]/22"
+          >
+            {claro ? <Moon className="h-4 w-4 text-[#FFAD00]" /> : <Sun className="h-4 w-4 text-[#FFAD00]" />}
             {claro ? 'Modo escuro' : 'Modo claro'}
           </button>
-          <button type="button" onClick={() => void abrirEsperas()} className={botaoContorno}>
+          <button
+            type="button"
+            onClick={() => void abrirEsperas()}
+            title="Em espera"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-sky-500/20"
+          >
+            <Clock3 className="h-4 w-4 text-sky-500" />
             Em espera
           </button>
           {modo === 'ambos' ? (
-            <button type="button" onClick={() => void abrirOrcamentos()} className={botaoContorno}>
+            <button
+              type="button"
+              onClick={() => void abrirOrcamentos()}
+              title="Orçamentos"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/50 bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-violet-500/20"
+            >
+              <ClipboardList className="h-4 w-4 text-violet-500" />
               Orçamentos
             </button>
           ) : null}
           {sessao.podeConfigurar ? (
-            <Link to="/pdv/configuracao" className={botaoContorno}>
+            <Link
+              to="/pdv/configuracao"
+              title="Configuração"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-emerald-500/20"
+            >
+              <Settings className="h-4 w-4 text-emerald-500" />
               Configuração
             </Link>
           ) : null}
-          <button type="button" onClick={() => void sair()} className={botaoContorno}>
+          <button
+            type="button"
+            onClick={() => void sair()}
+            title="Sair"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-400/50 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--pdv-text)] hover:bg-red-500/20"
+          >
+            <LogOut className="h-4 w-4 text-red-500" />
             Sair
           </button>
         </div>
