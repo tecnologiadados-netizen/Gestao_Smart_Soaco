@@ -4,6 +4,9 @@
 import { queryNomus } from '../config/nomusDb.js';
 import { comoLista, idDe, nomusRest } from './nomusRest.js';
 import { PdvErro } from './pdvErro.js';
+import { criarDocumentoSaidaEmpresa5Sql } from './pdvDocumentoSaidaSql.js';
+
+const EMPRESA_VENDA_SQL = 5;
 
 export type ModoOperacaoPdv = 'pedido' | 'orcamento' | 'ambos';
 export type DestinoVendaPdv = 'pedido' | 'orcamento';
@@ -401,6 +404,79 @@ export async function criarPropostaNomus(input: {
   }
 }
 
+export async function vendedorNomusAtivo(idVendedor: number): Promise<boolean> {
+  if (!idVendedor) return false;
+  const [rows] = await queryNomus<Array<{ id: number }>>(
+    `SELECT id FROM pessoa WHERE id = ? AND vendedor = 1 AND ativo = 1 LIMIT 1`,
+    [idVendedor],
+  );
+  return Boolean(rows[0]?.id);
+}
+
+export async function garantirVendedorPedidoEmpresa5(idPedido: number, idVendedor: number): Promise<void> {
+  if (!idPedido || !idVendedor) {
+    throw new PdvErro('Selecione o vendedor no PDV antes de gravar o pedido da empresa 5.', 409);
+  }
+  if (!(await vendedorNomusAtivo(idVendedor))) {
+    throw new PdvErro('O vendedor selecionado no PDV não está ativo no Nomus.', 409);
+  }
+  const [rows] = await queryNomus<Array<{ id: number; idEmpresa: number; idVendedor: number | null }>>(
+    `SELECT id, idEmpresa, idVendedor FROM pedido WHERE id = ? LIMIT 1`,
+    [idPedido],
+  );
+  const pedido = rows[0];
+  if (!pedido || Number(pedido.idEmpresa) !== EMPRESA_VENDA_SQL) {
+    throw new PdvErro('O pedido da venda não está na empresa 5.', 409);
+  }
+  if (Number(pedido.idVendedor || 0) !== idVendedor) {
+    await queryNomus(`UPDATE pedido SET idVendedor = ? WHERE id = ? AND idEmpresa = ?`, [
+      idVendedor,
+      idPedido,
+      EMPRESA_VENDA_SQL,
+    ]);
+  }
+}
+
+export async function lerVendedorPedidoNomus(idPedido: number): Promise<number | null> {
+  if (!idPedido) return null;
+  const [rows] = await queryNomus<Array<{ idVendedor: number | null }>>(
+    `SELECT idVendedor FROM pedido WHERE id = ? LIMIT 1`,
+    [idPedido],
+  );
+  const id = Number(rows[0]?.idVendedor || 0);
+  return id > 0 ? id : null;
+}
+
+async function pagamentoAceitoNoDocumentoSaida(
+  idCondicao: number | null,
+  idForma: number | null,
+): Promise<boolean> {
+  if (!idCondicao || !idForma) return false;
+  const [condRows] = await queryNomus<Array<{ restringirFormaPagamento: number | null; idFormaPagamento: number | null }>>(
+    `SELECT restringirFormaPagamento, idFormaPagamento FROM condicaopagamento WHERE id = ? LIMIT 1`,
+    [idCondicao],
+  );
+  const cond = condRows[0];
+  if (!cond) return false;
+  if (Number(cond.restringirFormaPagamento) !== 1) return true;
+  if (Number(cond.idFormaPagamento || 0) === idForma) return true;
+  const [formaRows] = await queryNomus<Array<{ idFormaPagamento: number }>>(
+    `SELECT idFormaPagamento FROM condicaopagamento_formapagamento
+     WHERE idCondicaoPagamento = ? AND idFormaPagamento = ? LIMIT 1`,
+    [idCondicao, idForma],
+  );
+  return Boolean(formaRows[0]);
+}
+
+async function condicaoDocumentoEmpresa5(
+  idCondicao: number | null,
+  idForma: number | null,
+): Promise<number | null> {
+  if (await pagamentoAceitoNoDocumentoSaida(idCondicao, idForma)) return idCondicao;
+  if (await pagamentoAceitoNoDocumentoSaida(82, idForma)) return 82;
+  throw new PdvErro('A forma de pagamento desta venda não entra na condição à vista da empresa 5.', 409);
+}
+
 export async function criarPedidoNomus(input: {
   config: ConfigNomusPdv;
   idCliente: number;
@@ -600,9 +676,35 @@ export async function criarDocumentoSaidaNomus(input: {
   numeroNFe?: number | null;
   serieNFe?: number | null;
   modeloDocumentoFiscal?: string | null;
+  xmlNota?: string | null;
+  chave?: string | null;
+  protocolo?: string | null;
+  idPessoaVendedor?: number | null;
+  idCondicaoPagamento?: number | null;
 }): Promise<number> {
   const { config } = input;
   const idTipoMov = input.idTipoMovimentacao || config.idTipoMovimentacao;
+  if (config.idEmpresa === EMPRESA_VENDA_SQL) {
+    const idForma = input.idFormaPagamento || config.idFormaPagamento;
+    const idCondicao = await condicaoDocumentoEmpresa5(
+      input.idCondicaoPagamento || config.idCondicaoPagamento,
+      idForma,
+    );
+    const idVendedor = Number(input.idPessoaVendedor || config.idPessoaVendedor || 0) || null;
+    return criarDocumentoSaidaEmpresa5Sql({
+      config: { ...config, idPessoaVendedor: idVendedor },
+      idCliente: input.idCliente,
+      observacao: input.observacao,
+      itens: input.itens,
+      idFormaPagamento: idForma,
+      idCondicaoPagamento: idCondicao,
+      idPedido: Number(input.idPedido || 0),
+      xmlNota: String(input.xmlNota || ''),
+      chave: String(input.chave || ''),
+      protocolo: String(input.protocolo || ''),
+      idPessoaVendedor: idVendedor,
+    });
+  }
   try {
     const doc = await nomusRest<Record<string, unknown>>('/documentosSaida', {
       method: 'POST',

@@ -3322,6 +3322,7 @@ model PdvVenda {
   idEmpresa        Int       @map("id_empresa")
   status           String    @default("aberta")
   idPessoaCliente  Int?      @map("id_pessoa_cliente")
+  idPessoaVendedor Int?      @map("id_pessoa_vendedor")
   clienteNome      String    @default("") @map("cliente_nome")
   observacao       String    @default("")
   fiscalTipo       String    @default("nenhuma") @map("fiscal_tipo")

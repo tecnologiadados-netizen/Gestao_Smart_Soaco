@@ -9,11 +9,14 @@ import {
   criarPropostaNomus,
   destinoPermitido,
   emissaoFiscalPermitida,
+  garantirVendedorPedidoEmpresa5,
   itensPropostaNomus,
   lerEmitenteNomusSql,
+  lerVendedorPedidoNomus,
   normalizarDestino,
   normalizarModoOperacao,
   normalizarTipoEmissaoFiscal,
+  vendedorNomusAtivo,
   type ConfigNomusPdv,
   type DadosPropostaPdv,
   type DestinoVendaPdv,
@@ -225,6 +228,14 @@ export async function confirmarVenda(input: {
   }
   const troco = destino === 'pedido' ? round2(Math.max(0, pago - total)) : 0;
 
+  const idVendedor = input.idPessoaVendedor || config.idPessoaVendedor || null;
+  if (input.idEmpresa === 5) {
+    if (!idVendedor) throw new PdvErro('Selecione o vendedor da venda.', 409);
+    if (!(await vendedorNomusAtivo(idVendedor))) {
+      throw new PdvErro('O vendedor selecionado no PDV não está ativo no Nomus.', 409);
+    }
+  }
+
   const formas = await listarFormas().catch(() => []);
   const venda = await prisma.pdvVenda.create({
     data: {
@@ -233,6 +244,7 @@ export async function confirmarVenda(input: {
       idEmpresa: input.idEmpresa,
       status: input.espera ? 'espera' : 'aberta',
       idPessoaCliente: input.idPessoaCliente,
+      idPessoaVendedor: input.idEmpresa === 5 ? idVendedor : input.idPessoaVendedor || config.idPessoaVendedor,
       clienteNome: input.clienteNome,
       observacao: input.observacao,
       fiscalTipo: destino === 'orcamento' ? 'nenhuma' : input.fiscal,
@@ -283,7 +295,6 @@ export async function confirmarVenda(input: {
 
   if (input.espera) return venda;
 
-  const idVendedor = input.idPessoaVendedor || config.idPessoaVendedor;
   const nomusCfg = configNomusDe({
     ...config,
     idEmpresa: input.idEmpresa,
@@ -371,6 +382,9 @@ export async function confirmarVenda(input: {
       idTipoMovimentacao: idTipoMov,
       idCondicaoPagamento: idCondicao,
     });
+    if (input.idEmpresa === 5 && idPedido && idVendedor) {
+      await garantirVendedorPedidoEmpresa5(idPedido, idVendedor);
+    }
   } catch (err) {
     await prisma.pdvVenda.update({
       where: { id: venda.id },
@@ -731,7 +745,21 @@ export async function emitirFiscalVendaPdv(input: {
     throw new PdvErro('Esta venda já tem nota autorizada e documento de saída no Nomus.', 409);
   }
 
-  const nomusCfg = configNomusDe(config);
+  const idVendedor =
+    input.idEmpresa === 5
+      ? venda.idPessoaVendedor || (venda.idPedidoNomus ? await lerVendedorPedidoNomus(venda.idPedidoNomus) : null) || config.idPessoaVendedor
+      : config.idPessoaVendedor;
+  if (input.idEmpresa === 5) {
+    if (!idVendedor) throw new PdvErro('Selecione o vendedor no PDV antes de emitir a nota.', 409);
+    if (!(await vendedorNomusAtivo(idVendedor))) {
+      throw new PdvErro('O vendedor selecionado no PDV não está ativo no Nomus.', 409);
+    }
+    if (venda.idPedidoNomus) await garantirVendedorPedidoEmpresa5(venda.idPedidoNomus, idVendedor);
+    if (!venda.idPessoaVendedor) {
+      await prisma.pdvVenda.update({ where: { id: venda.id }, data: { idPessoaVendedor: idVendedor } });
+    }
+  }
+  const nomusCfg = configNomusDe({ ...config, idPessoaVendedor: idVendedor });
   const idCliente = venda.idPessoaCliente || config.idPessoaConsumidor;
   const idForma = venda.pagamentos[0]?.idFormaPagamento ?? config.idFormaPagamento;
   const itensNomus = venda.itens.map((item) => ({
@@ -827,6 +855,11 @@ export async function emitirFiscalVendaPdv(input: {
         numeroNFe: numeroNotaEmitida,
         serieNFe: serieNotaEmitida,
         modeloDocumentoFiscal: modelo,
+        xmlNota: vendaComNota.xmlNota,
+        chave: vendaComNota.chave,
+        protocolo: vendaComNota.protocolo,
+        idPessoaVendedor: idVendedor,
+        idCondicaoPagamento: config.idCondicaoPagamento,
       });
       vendaComNota = await prisma.pdvVenda.update({
         where: { id: venda.id },

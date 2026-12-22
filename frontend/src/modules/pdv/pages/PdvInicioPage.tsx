@@ -137,6 +137,7 @@ type VendaResposta = {
   qrCode: string;
   clienteNome: string;
   observacao?: string;
+  idPessoaVendedor?: number | null;
   createdAt?: string;
   itens: {
     idProduto: number;
@@ -364,7 +365,8 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         setVendedores(lista);
         setVendedor((atual) => {
           if (atual) return atual;
-          const padrao = lista.find((v) => v.id === idPadrao) || lista[0] || null;
+          const empresa5 = sessao.idEmpresa === 5;
+          const padrao = lista.find((v) => v.id === idPadrao) || (empresa5 ? null : lista[0]) || null;
           if (padrao) setVendedorBusca(padrao.nome);
           return padrao;
         });
@@ -693,6 +695,12 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         setAviso('Inclua ao menos um produto.');
         return;
       }
+      if (sessao?.idEmpresa === 5 && !vendedor?.id) {
+        setMostrarVendedor(true);
+        setAviso('Selecione o vendedor.');
+        window.setTimeout(() => vendedorRef.current?.focus(), 0);
+        return;
+      }
       if (!espera) {
         if (pendenciasDadosNomus.length) {
           setModalDadosNomus(true);
@@ -842,6 +850,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
       pagamentosLista,
       pendenciasDadosNomus,
       recarregarSessao,
+      sessao?.idEmpresa,
       total,
       ufCliente,
       vendedor,
@@ -1112,6 +1121,14 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         })),
       );
       setPainelEspera(false);
+      if (venda.idPessoaVendedor) {
+        const listaVend = await pdvJson<{ vendedores: Vendedor[] }>(`/api/pdv/vendedores?id=${venda.idPessoaVendedor}`).catch(() => ({ vendedores: [] as Vendedor[] }));
+        const atual = listaVend.vendedores.find((v) => v.id === venda.idPessoaVendedor) || null;
+        if (atual) {
+          setVendedor(atual);
+          setVendedorBusca(atual.nome);
+        }
+      }
       setAviso('Venda retomada no carrinho. Confira o estoque antes de concluir.');
     } catch (e) {
       setAviso(e instanceof Error ? e.message : 'Não foi possível retomar.');
@@ -1445,7 +1462,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   <UserRound className="h-4 w-4 text-[#7c3aed]" />
                   Vendedor · Shift+V
                 </div>
-                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || sessao.operador}</div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || (sessao.idEmpresa === 5 ? 'Selecione' : sessao.operador)}</div>
               </button>
             </div>
             {mostrarCliente ? (
@@ -1698,7 +1715,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   <UserRound className="h-4 w-4 text-[#7c3aed]" />
                   Vendedor
                 </div>
-                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || sessao.operador}</div>
+                <div className="mt-0.5 truncate text-sm font-semibold">{vendedor?.nome || (sessao.idEmpresa === 5 ? 'Selecione' : sessao.operador)}</div>
               </button>
             </div>
 
