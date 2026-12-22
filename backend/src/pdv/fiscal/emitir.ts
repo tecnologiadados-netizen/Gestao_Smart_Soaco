@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import https from 'https';
 import QRCode from 'qrcode';
 import { assinarInfNfe, type CertificadoAberto } from './certificado.js';
+import { casParaSefaz } from './icpBrasilCas.js';
 import { codigoUf, urlAutorizacao, urlQrCode } from './sefaz.js';
 
 export type ItemNota = {
@@ -309,7 +310,12 @@ export async function emitirNota(input: {
 
 function postSefaz(url: string, soap: string, certPem: string, keyPem: string): Promise<string> {
   const alvo = new URL(url);
-  const agent = new https.Agent({ cert: certPem, key: keyPem, rejectUnauthorized: true });
+  const agent = new https.Agent({
+    cert: certPem,
+    key: keyPem,
+    ca: casParaSefaz(),
+    rejectUnauthorized: true,
+  });
   return new Promise((resolve, reject) => {
     const req = https.request(
       {

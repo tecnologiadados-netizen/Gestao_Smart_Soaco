@@ -797,7 +797,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         if (espera) {
           setAviso(`Venda ${venda.id} ficou pendente.`);
           setEtapa('balcao');
-        } else if (destinoEscolhido === 'pedido' && venda.idPedidoNomus) {
+        } else if (destinoEscolhido === 'pedido' && (venda.idPedidoNomus || sessao?.idEmpresa === 5)) {
           setFiscal('nenhuma');
           setErroModalFiscal('');
           setDocFiscalModal(documento);
@@ -1029,7 +1029,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
         },
       });
       setPainelOrcamentos(false);
-      if (venda.idPedidoNomus) {
+      if (venda.idPedidoNomus || sessao?.idEmpresa === 5) {
         setFiscal('nenhuma');
         setErroModalFiscal('');
         setDocFiscalModal(documento);
@@ -1045,9 +1045,26 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
     }
   }
 
-  function fecharModalFiscalSemNota() {
+  async function fecharModalFiscalSemNota() {
     if (!modalFiscal || emitindoFiscal) return;
-    const vendaFechada = modalFiscal;
+    let vendaFechada = modalFiscal;
+    if (sessao?.idEmpresa === 5 && !vendaFechada.idPedidoNomus) {
+      setEmitindoFiscal(true);
+      setErroModalFiscal('');
+      try {
+        vendaFechada = await pdvJson<VendaResposta>(`/api/pdv/vendas/${modalFiscal.id}/emitir-fiscal`, {
+          method: 'POST',
+          body: { fiscal: 'nenhuma' },
+        });
+      } catch (e) {
+        const msgErro = e instanceof Error ? e.message : 'Não foi possível gravar o pedido no Nomus.';
+        setErroModalFiscal(msgErro);
+        setAviso(msgErro);
+        setEmitindoFiscal(false);
+        return;
+      }
+      setEmitindoFiscal(false);
+    }
     setComprovante(vendaFechada);
     setModalFiscal(null);
     setErroModalFiscal('');
@@ -1059,7 +1076,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
 
   async function confirmarEmissaoFiscal() {
     if (!modalFiscal || fiscal === 'nenhuma') {
-      fecharModalFiscalSemNota();
+      void fecharModalFiscalSemNota();
       return;
     }
     const docEnviar = (docFiscalModal || documento).trim();
@@ -1968,7 +1985,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
               </div>
               {destinoEfetivo === 'pedido' ? (
                 <p className="mt-4 text-sm text-slate-500">
-                  Após gravar o pedido no Nomus, você poderá escolher Cupom Não Fiscal
+                  Depois de concluir a venda, você poderá escolher Cupom Não Fiscal
                   {sessao.tipoEmissaoFiscal === 'nfce'
                     ? ' ou NFC-e.'
                     : sessao.tipoEmissaoFiscal === 'nfe'
@@ -2538,9 +2555,13 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
             <div className="pdv-modal w-full max-w-3xl text-sm">
               <div className="pdv-modal-h">
                 <div>
-                  <h2 className="text-base font-semibold">Pedido gravado · emitir documento</h2>
+                  <h2 className="text-base font-semibold">
+                    {modalFiscal.idPedidoNomus ? 'Pedido gravado · emitir documento' : 'Venda concluída · emitir documento'}
+                  </h2>
                   <p className="mt-1 text-xs">
-                    Pedido Nomus {modalFiscal.idPedidoNomus ?? '—'} · venda {modalFiscal.id} · {brl(modalFiscal.total)}
+                    {modalFiscal.idPedidoNomus
+                      ? `Pedido Nomus ${modalFiscal.idPedidoNomus} · venda ${modalFiscal.id} · ${brl(modalFiscal.total)}`
+                      : `Venda ${modalFiscal.id} · ${brl(modalFiscal.total)} · o pedido no Nomus só é gravado depois da nota autorizada ou do cupom não fiscal`}
                   </p>
                 </div>
                 {sessao.certificado?.ambiente === 'homologacao' ? (
@@ -2566,7 +2587,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                 >
                   <Receipt className={`h-14 w-14 ${fiscal === 'nenhuma' ? 'text-[#0b1f44]' : 'text-[var(--pdv-muted)]'}`} />
                   <span className="text-sm font-semibold">Cupom Não Fiscal</span>
-                  <span className="text-xs text-[var(--pdv-muted)]">Mantém só o pedido no Nomus</span>
+                  <span className="text-xs text-[var(--pdv-muted)]">Grava só o pedido no Nomus</span>
                 </button>
                 {permiteNfce ? (
                   <button
@@ -2634,7 +2655,7 @@ export default function PdvInicioPage({ onSair }: { onSair?: () => void }) {
                   type="button"
                   className={botaoContorno}
                   disabled={emitindoFiscal}
-                  onClick={fecharModalFiscalSemNota}
+                  onClick={() => void fecharModalFiscalSemNota()}
                 >
                   Cupom Não Fiscal
                 </button>

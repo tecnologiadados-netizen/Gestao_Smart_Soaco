@@ -468,13 +468,52 @@ async function pagamentoAceitoNoDocumentoSaida(
   return Boolean(formaRows[0]);
 }
 
-async function condicaoDocumentoEmpresa5(
+async function condicaoQueAceitaForma(idForma: number): Promise<number | null> {
+  const [rows] = await queryNomus<
+    Array<{ id: number; prazoMedioPagamentoDias: number | null; restringirFormaPagamento: number | null }>
+  >(
+    `SELECT c.id, c.prazoMedioPagamentoDias, c.restringirFormaPagamento
+     FROM condicaopagamento c
+     WHERE c.ativo = 1 AND (
+       IFNULL(c.restringirFormaPagamento, 0) <> 1
+       OR c.idFormaPagamento = ?
+       OR EXISTS (
+         SELECT 1 FROM condicaopagamento_formapagamento f
+         WHERE f.idCondicaoPagamento = c.id AND f.idFormaPagamento = ?
+       )
+     )
+     ORDER BY
+       CASE WHEN c.idFormaPagamento = ? THEN 0 ELSE 1 END,
+       CASE
+         WHEN IFNULL(c.restringirFormaPagamento, 0) = 1 AND (
+           c.idFormaPagamento = ?
+           OR EXISTS (
+             SELECT 1 FROM condicaopagamento_formapagamento f
+             WHERE f.idCondicaoPagamento = c.id AND f.idFormaPagamento = ?
+           )
+         ) THEN 0
+         ELSE 1
+       END,
+       IFNULL(c.prazoMedioPagamentoDias, 9999),
+       c.id
+     LIMIT 1`,
+    [idForma, idForma, idForma, idForma, idForma],
+  );
+  const id = Number(rows[0]?.id || 0);
+  return id > 0 ? id : null;
+}
+
+export async function condicaoDocumentoEmpresa5(
   idCondicao: number | null,
   idForma: number | null,
 ): Promise<number | null> {
   if (await pagamentoAceitoNoDocumentoSaida(idCondicao, idForma)) return idCondicao;
   if (await pagamentoAceitoNoDocumentoSaida(82, idForma)) return 82;
-  throw new PdvErro('A forma de pagamento desta venda não entra na condição à vista da empresa 5.', 409);
+  if (idForma) {
+    const alternativa = await condicaoQueAceitaForma(idForma);
+    if (alternativa && (await pagamentoAceitoNoDocumentoSaida(alternativa, idForma))) return alternativa;
+  }
+  throw new PdvErro('A forma de pagamento desta venda não entra em nenhuma condição ativa da empresa 5.', 409);
 }
 
 export async function criarPedidoNomus(input: {

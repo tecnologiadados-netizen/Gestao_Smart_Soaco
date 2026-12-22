@@ -53,6 +53,7 @@ function copyDirRecursive(srcDir, destDir) {
 }
 
 copyDirRecursive(path.join(root, 'scripts', 'sgq'), path.join(root, 'dist', 'scripts', 'sgq'));
+copyDirRecursive(path.join(root, 'src', 'pdv', 'fiscal', 'certs'), path.join(root, 'dist', 'pdv', 'fiscal', 'certs'));
 
 // Planilha base de gôndolas/porta-paletes: o tsc não copia JSON lido por fs.
 fs.mkdirSync(path.join(root, 'dist', 'pcp', 'gondolas'), { recursive: true });

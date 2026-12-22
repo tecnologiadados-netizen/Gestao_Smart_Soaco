@@ -24,6 +24,7 @@ import { contextoPdv, exigirEmpresa } from './pdvContext.js';
 import {
   abrirCaixa,
   caixaAberto,
+  confirmarCupomNaoFiscalPdv,
   confirmarVenda,
   emitirFiscalVendaPdv,
   fecharCaixa,
@@ -481,8 +482,16 @@ export async function postEmitirFiscal(req: Request, res: Response): Promise<voi
     const ctx = await contextoPdv(req);
     const idEmpresa = exigirEmpresa(ctx);
     const fiscalRaw = String(req.body?.fiscal ?? '');
+    if (fiscalRaw === 'nenhuma') {
+      const venda = await confirmarCupomNaoFiscalPdv({
+        idEmpresa,
+        vendaId: Number(req.params.id),
+      });
+      res.json(venda);
+      return;
+    }
     if (fiscalRaw !== 'nfce' && fiscalRaw !== 'nfe') {
-      res.status(400).json({ error: 'Informe fiscal=nfce ou fiscal=nfe.' });
+      res.status(400).json({ error: 'Informe fiscal=nfce, fiscal=nfe ou fiscal=nenhuma.' });
       return;
     }
     const venda = await emitirFiscalVendaPdv({
