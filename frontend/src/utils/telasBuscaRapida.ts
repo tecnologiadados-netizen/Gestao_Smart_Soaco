@@ -155,7 +155,7 @@ export function buildTelasBuscaRapidaForUser(ctx: BuildTelasBuscaRapidaCtx): Tel
   const recebimentoMenu = buildRecebimentoMenuForUser(hasPermission, {
     recebeEmailQualidade: ctx.recebeEmailQualidade,
   });
-  if ((podeVerMenuRecebimento(hasPermission) || ctx.recebeEmailQualidade) && recebimentoMenu.length > 0) {
+  if (podeVerMenuRecebimento(hasPermission, ctx.recebeEmailQualidade) && recebimentoMenu.length > 0) {
     telas.push(...flattenNavMenu(recebimentoMenu, hasPermission, 'Recebimento'));
   }
 

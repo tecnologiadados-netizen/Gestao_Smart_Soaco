@@ -26,9 +26,11 @@ const COPY: Record<
 };
 
 export default function RecebimentoPlaceholderPage({ variante }: { variante: Variante }) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, recebeEmailQualidade } = useAuth();
   const permitido =
-    variante === 'mesa' ? podeAcessarGestaoMesa(hasPermission) : podeAcessarDigitacaoConferencia(hasPermission);
+    variante === 'mesa'
+      ? podeAcessarGestaoMesa(hasPermission) || recebeEmailQualidade
+      : podeAcessarDigitacaoConferencia(hasPermission, recebeEmailQualidade);
 
   if (!permitido) return <Navigate to="/sem-acesso" replace />;
 

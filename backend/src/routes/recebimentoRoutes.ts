@@ -24,6 +24,7 @@ import {
   postRecebimentoDigitacaoItem,
   postRecebimentoMesaAcao,
   postRecebimentoMesaCancelar,
+  postRecebimentoHistoricoCancelarConferencia,
   postRecebimentoMesaDeliberar,
   getRecebimentoTratativa,
   putRecebimentoTratativa,
@@ -72,6 +73,36 @@ const verMesa: RequestHandler = async (req: Request, res: Response, next: NextFu
 const verConferente = requirePermission(PERMISSOES.RECEBIMENTO_CONFERENTE, PERMISSOES.RECEBIMENTO_TOTAL);
 const verHistorico = requirePermission(PERMISSOES.RECEBIMENTO_HISTORICO);
 
+const verDigitacaoOuQualidade: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const login = req.user?.login;
+    if (!login) {
+      res.status(401).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const perms = await getPermissoesUsuario(login);
+    if (
+      perms.includes(PERMISSOES.RECEBIMENTO_CONFERENTE) ||
+      perms.includes(PERMISSOES.RECEBIMENTO_TOTAL)
+    ) {
+      next();
+      return;
+    }
+    const usuario = await prisma.usuario.findUnique({ where: { login }, select: { id: true } });
+    if (usuario && (await usuarioNaListaEmailQualidade(usuario.id))) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'Sem permissão para esta ação.', code: 'permission_denied' });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : String(err);
+    console.error('[recebimentoRoutes]', cause);
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Serviço temporariamente indisponível. Tente novamente.', cause });
+    }
+  }
+};
+
 function async503(handler: RequestHandler): RequestHandler {
   return (req, res, next) => {
     Promise.resolve(handler(req, res, next)).catch((err) => {
@@ -111,6 +142,39 @@ router.post(
   validateCsrf,
   verMesa,
   async503(postRecebimentoMesaCancelar)
+);
+
+const podeCancelarConferenciaHistorico: RequestHandler = async (req, res, next) => {
+  try {
+    const login = req.user?.login;
+    if (!login) {
+      res.status(401).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const perms = await getPermissoesUsuario(login);
+    if (
+      perms.includes(PERMISSOES.RECEBIMENTO_MESA) ||
+      perms.includes(PERMISSOES.RECEBIMENTO_TOTAL) ||
+      perms.includes(PERMISSOES.RECEBIMENTO_HISTORICO)
+    ) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'Sem permissão para cancelar a conferência.', code: 'permission_denied' });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : String(err);
+    console.error('[recebimentoRoutes]', cause);
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Serviço temporariamente indisponível. Tente novamente.', cause });
+    }
+  }
+};
+
+router.post(
+  '/historico/documentos/:id/cancelar-conferencia',
+  validateCsrf,
+  podeCancelarConferenciaHistorico,
+  async503(postRecebimentoHistoricoCancelarConferencia)
 );
 router.get('/mesa/rncs-disponiveis', verMesa, async503(getRecebimentoRncsDisponiveis));
 router.post(
@@ -184,8 +248,8 @@ router.put(
   verEmailQualidade,
   async503(putRecebimentoQualidadeEmail)
 );
-router.get('/digitacao/pendencias', verConferente, async503(getRecebimentoDigitacaoPendencias));
-router.get('/digitacao/documentos/:id', verConferente, async503(getRecebimentoDigitacaoDocumento));
+router.get('/digitacao/pendencias', verDigitacaoOuQualidade, async503(getRecebimentoDigitacaoPendencias));
+router.get('/digitacao/documentos/:id', verDigitacaoOuQualidade, async503(getRecebimentoDigitacaoDocumento));
 router.post(
   '/digitacao/documentos/:id/itens',
   validateCsrf,

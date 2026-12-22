@@ -194,6 +194,7 @@ export interface SidebarProps {
   isMaster: boolean;
   logisticaMenu: NavMenuEntry[];
   recebimentoMenu: NavMenuEntry[];
+  recebeEmailQualidade?: boolean;
   comprasMenu: NavMenuEntry[];
   integracaoItems: { to: string; label: string }[];
   financeiroMenu: FinanceiroMenuEntry[];
@@ -453,6 +454,7 @@ export default function Sidebar({
   isMaster,
   logisticaMenu,
   recebimentoMenu,
+  recebeEmailQualidade = false,
   comprasMenu,
   integracaoItems,
   financeiroMenu,
@@ -709,7 +711,7 @@ export default function Sidebar({
           </SidebarSection>
         )}
 
-        {podeVerMenuRecebimento(hasPermission) && recebimentoMenu.length > 0 && (
+        {podeVerMenuRecebimento(hasPermission, recebeEmailQualidade) && recebimentoMenu.length > 0 && (
           <SidebarSection
             id="recebimento"
             label="Recebimento"

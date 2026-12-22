@@ -732,6 +732,27 @@ export async function fetchRecebimentoDigitacaoHistoricoDocumento(
   return apiJson<RecebimentoHistoricoEnvioDetalhe>(`/api/recebimento/digitacao/historico/${idDocumento}`);
 }
 
+export async function postRecebimentoHistoricoCancelarConferencia(
+  idDocumento: number
+): Promise<{ status: RecebimentoStatusCodigo; statusLabel: string }> {
+  const res = await apiFetch(`/api/recebimento/historico/documentos/${idDocumento}/cancelar-conferencia`, {
+    method: 'POST',
+    body: {},
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    status?: RecebimentoStatusCodigo;
+    statusLabel?: string;
+  };
+  if (!res.ok) {
+    throw new Error(body.error ?? res.statusText);
+  }
+  return {
+    status: body.status ?? 'AGUARDANDO_CONFERENTE',
+    statusLabel: body.statusLabel ?? 'Aguardando deliberar conferente',
+  };
+}
+
 export async function postRecebimentoMesaCancelar(params: {
   idDocumento: number;
   motivo: string;

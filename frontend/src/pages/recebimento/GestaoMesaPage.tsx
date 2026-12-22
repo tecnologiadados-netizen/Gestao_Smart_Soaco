@@ -783,9 +783,9 @@ export default function GestaoMesaPage() {
           </div>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {aba === 'historico'
-              ? 'Deliberações já feitas: conferente escolhido, data e quem deliberou. O detalhe mostra as voltas da contagem, como no histórico do conferente.'
+              ? 'Deliberações já feitas: conferente escolhido, data e quem deliberou. O detalhe mostra as voltas da contagem, como no histórico do conferente. Nas conferências em andamento, Cancelar conferência retira a tarefa do conferente e devolve o documento à Mesa.'
               : somenteQualidade
-                ? 'Aqui aparecem só os documentos em contato com a qualidade. Vincule a RNC em aberto ou em andamento e leve o caso ao setor de compras.'
+                ? 'Aqui aparecem só os documentos em contato com a qualidade, inclusive os que a Mesa já tirou da pré-entrada. Vincule a RNC em aberto ou em andamento e leve o caso ao setor de compras.'
                 : 'Só entra o documento de pré-entrada da SÓ AÇO INDUSTRIAL cuja conferência no Double Check já foi concluída, com ou sem divergência. Qualquer diferença de quantidade na conferência às cegas fica em contato com a qualidade. Quem recebe o e-mail dessa notificação vincula a RNC. Os demais veem a linha e só consultam. O master continua vendo a fila inteira.'}
           </p>
         </div>

@@ -10,6 +10,7 @@ import { getPermissoesUsuario } from '../middleware/requirePermission.js';
 import {
   queryCabecalhosDocumentosNomus,
   queryDevolucaoCompraPorNfeNomus,
+  queryDocumentosNomusPorIds,
   queryDocumentosPreEntradaNomus,
   queryItensDocumentoPreEntradaNomus,
   queryPedidosCompraDoDocumento,
@@ -28,10 +29,12 @@ import { enviarNotificacaoPorTipo } from '../services/whatsappNotificacaoService
 import { listarIdsConferenciaDoubleCheckConcluida } from './doubleCheckInController.js';
 import {
   cancelarConferencia,
+  retirarConferenciaEmAndamento,
   concluirConferenciaPorMovimentacaoAlterada,
   deliberarConferente,
   concluirRncInspecaoConferencia,
   devolverConferenciaParaMesa,
+  listarConferenciasAbertasMesa,
   listarConferenciasPorDocumentos,
   listarConferenciasPorStatus,
   listarConferentesRecebimento,
@@ -243,8 +246,8 @@ export async function getRecebimentoMesaDocumentos(req: Request, res: Response):
     return;
   }
 
-  const { documentos, tipos, erro } = await queryDocumentosPreEntradaNomus();
-  if (erro && documentos.length === 0) {
+  const { documentos: documentosPreEntrada, tipos, erro } = await queryDocumentosPreEntradaNomus();
+  if (erro && documentosPreEntrada.length === 0) {
     res.status(503).json({ error: erro, documentos: [], tipos });
     return;
   }
@@ -252,6 +255,21 @@ export async function getRecebimentoMesaDocumentos(req: Request, res: Response):
   const concluidos = await concluirConferidosComMovimentacaoAlterada(
     new Set(tipos.map((tipo) => tipo.id).filter((id) => id > 0))
   );
+
+  const documentos = [...documentosPreEntrada];
+  const idsNaFila = new Set(documentos.map((d) => d.idDocumento));
+  const abertas = await listarConferenciasAbertasMesa();
+  const idsForaDaPreEntrada = abertas
+    .map((item) => item.idDocumentoEstoque)
+    .filter((id) => !idsNaFila.has(id));
+  if (idsForaDaPreEntrada.length > 0) {
+    const extra = await queryDocumentosNomusPorIds(idsForaDaPreEntrada);
+    for (const doc of extra.documentos) {
+      if (idsNaFila.has(doc.idDocumento)) continue;
+      documentos.push(doc);
+      idsNaFila.add(doc.idDocumento);
+    }
+  }
 
   const locais = await listarConferenciasPorDocumentos(documentos.map((d) => d.idDocumento));
   await Promise.all(
@@ -883,6 +901,21 @@ function conferenciaVisivelAoConferente(
   );
 }
 
+function conferenciaVisivelNaDigitacao(
+  local: RecebimentoConferenciaLocal | null,
+  usuarioId: number,
+  qualidade: boolean
+): local is RecebimentoConferenciaLocal {
+  if (!local) return false;
+  const doConferente =
+    local.conferenteUsuarioId === usuarioId &&
+    (local.status === RECEBIMENTO_STATUS.EM_CONFERENCIA ||
+      local.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE ||
+      local.status === RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS);
+  if (doConferente) return true;
+  return qualidade && local.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE;
+}
+
 type ProdutoConferenteDto = {
   idItem: number;
   idProduto: number;
@@ -995,7 +1028,17 @@ export async function getRecebimentoDigitacaoPendencias(req: Request, res: Respo
     return;
   }
 
-  const locais = await listarPendenciasConferente(usuario.id);
+  const qualidade = await usuarioNaListaEmailQualidade(usuario.id);
+  const proprias = await listarPendenciasConferente(usuario.id);
+  const daQualidade = qualidade
+    ? await listarConferenciasPorStatus(RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE)
+    : [];
+  const vistos = new Set<number>();
+  const locais = [...proprias, ...daQualidade].filter((item) => {
+    if (vistos.has(item.idDocumentoEstoque)) return false;
+    vistos.add(item.idDocumentoEstoque);
+    return true;
+  });
   const ids = locais.map((l) => l.idDocumentoEstoque);
   const { documentos: cabecalhos, erro } = await queryCabecalhosDocumentosNomus(ids);
   const porId = new Map(cabecalhos.map((d) => [d.idDocumento, d]));
@@ -1038,7 +1081,8 @@ export async function getRecebimentoDigitacaoDocumento(req: Request, res: Respon
   }
 
   const local = await obterConferenciaPorDocumento(idDocumento);
-  if (!conferenciaVisivelAoConferente(local, usuario.id)) {
+  const qualidade = await usuarioNaListaEmailQualidade(usuario.id);
+  if (!conferenciaVisivelNaDigitacao(local, usuario.id, qualidade)) {
     res.status(403).json({ error: 'Esta conferência não está atribuída a você.' });
     return;
   }
@@ -1552,6 +1596,55 @@ export async function postRecebimentoDigitacaoInspecaoRnc(req: Request, res: Res
       login: usuario.login,
     });
     res.json({ ok: true, ...vinculo });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(400).json({ error: msg });
+  }
+}
+
+/**
+ * POST /api/recebimento/historico/documentos/:id/cancelar-conferencia
+ * Tira a tarefa do conferente e devolve o documento à Mesa, como estava antes do envio.
+ */
+export async function postRecebimentoHistoricoCancelarConferencia(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const login = req.user?.login;
+  if (!login) {
+    res.status(401).json({ error: 'Não autorizado.' });
+    return;
+  }
+  const master = await usuarioTemAcessoMaster(login);
+  const permissoes = master ? [] : await getPermissoesUsuario(login);
+  const podeCancelar =
+    master ||
+    permissoes.includes(PERMISSOES.RECEBIMENTO_MESA) ||
+    permissoes.includes(PERMISSOES.RECEBIMENTO_TOTAL) ||
+    permissoes.includes(PERMISSOES.RECEBIMENTO_HISTORICO);
+  if (!podeCancelar) {
+    res.status(403).json({ error: 'Sem permissão para cancelar a conferência.' });
+    return;
+  }
+  const visao = await visaoMesa(login);
+  if (visao?.somenteQualidade) {
+    res.status(403).json({
+      error: 'Esta visão só consulta os documentos em contato com a qualidade e vincula a RNC.',
+    });
+    return;
+  }
+  const idDocumento = Math.trunc(Number(req.params.id));
+  if (!Number.isFinite(idDocumento) || idDocumento <= 0) {
+    res.status(400).json({ error: 'idDocumento inválido.' });
+    return;
+  }
+  try {
+    const atualizado = await retirarConferenciaEmAndamento(idDocumento);
+    res.json({
+      ok: true,
+      status: atualizado.status,
+      statusLabel: RECEBIMENTO_STATUS_LABEL[atualizado.status],
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     res.status(400).json({ error: msg });

@@ -7,9 +7,11 @@ import {
 
 /** Abre a primeira tela de Recebimento permitida ao usuário. */
 export default function RecebimentoRedirectPage() {
-  const { hasPermission } = useAuth();
-  if (podeAcessarGestaoMesa(hasPermission)) return <Navigate to="/recebimento/mesa" replace />;
-  if (podeAcessarDigitacaoConferencia(hasPermission)) {
+  const { hasPermission, recebeEmailQualidade } = useAuth();
+  if (podeAcessarGestaoMesa(hasPermission) || recebeEmailQualidade) {
+    return <Navigate to="/recebimento/mesa" replace />;
+  }
+  if (podeAcessarDigitacaoConferencia(hasPermission, recebeEmailQualidade)) {
     return <Navigate to="/recebimento/digitacao" replace />;
   }
   return <Navigate to="/sem-acesso" replace />;

@@ -30,6 +30,7 @@ import {
   postRecebimentoDigitacaoInspecaoAnexoExcluir,
   postRecebimentoDigitacaoInspecaoRnc,
   postRecebimentoDigitacaoItem,
+  postRecebimentoMesaVincularRnc,
   saveRecebimentoQualidadeEmail,
   type RecebimentoDigitacaoDetalhe,
   type RecebimentoPendenciaConferente,
@@ -130,8 +131,9 @@ function produtoLabel(p: RecebimentoProdutoConferente): string {
 }
 
 export default function DigitacaoConferenciaPage() {
-  const { hasPermission } = useAuth();
-  const podePendencias = podeAcessarDigitacaoConferencia(hasPermission);
+  const { hasPermission, recebeEmailQualidade } = useAuth();
+  const podePendencias = podeAcessarDigitacaoConferencia(hasPermission, recebeEmailQualidade);
+  const podeConfigurarEmail = podeAcessarDigitacaoConferencia(hasPermission);
   const podeHistorico = podeVerHistoricoDigitacaoConferencia(hasPermission);
   const [aba, setAba] = useState<'pendencias' | 'historico'>(
     podePendencias ? 'pendencias' : 'historico'
@@ -164,6 +166,8 @@ export default function DigitacaoConferenciaPage() {
   const [motivoQualidade, setMotivoQualidade] = useState<'quantidade' | 'inspecao' | null>(null);
   const [modalQualidade, setModalQualidade] = useState(false);
   const [rncsInspecao, setRncsInspecao] = useState<RecebimentoRncDisponivel[]>([]);
+  const [rncQualidadeId, setRncQualidadeId] = useState<number | ''>('');
+  const [vinculandoRnc, setVinculandoRnc] = useState(false);
   const [emailAberto, setEmailAberto] = useState(false);
   const [emailUsuarios, setEmailUsuarios] = useState<
     { id: number; nome: string | null; login: string; email: string | null }[]
@@ -307,6 +311,7 @@ export default function DigitacaoConferenciaPage() {
     setDetalheErro(null);
     setAcaoOk(null);
     setQtde('');
+    setRncQualidadeId('');
     const cached = detalheCacheRef.current.get(doc.idDocumento);
     if (cached) {
       setDetalhe(cached);
@@ -692,7 +697,36 @@ export default function DigitacaoConferenciaPage() {
     void devolver();
   };
 
-  if (!podeAbrirTelaDigitacaoConferencia(hasPermission)) return <Navigate to="/sem-acesso" replace />;
+  const vincularRncQualidade = async () => {
+    if (!modalDoc || rncQualidadeId === '') return;
+    setVinculandoRnc(true);
+    setDetalheErro(null);
+    try {
+      await postRecebimentoMesaVincularRnc({
+        idDocumento: modalDoc.idDocumento,
+        registroId: rncQualidadeId,
+      });
+      detalheCacheRef.current.delete(modalDoc.idDocumento);
+      setPendencias((prev) => prev.filter((p) => p.idDocumento !== modalDoc.idDocumento));
+      setModalDoc(null);
+      setDetalhe(null);
+      setFeedbackMsg('RNC vinculada. O documento segue para o tratamento do setor de compras.');
+      setFeedbackRetorno('ok');
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = setTimeout(() => {
+        setFeedbackRetorno('off');
+        feedbackTimerRef.current = null;
+      }, 1400);
+    } catch (e) {
+      setDetalheErro(e instanceof Error ? e.message : 'Não foi possível vincular a RNC.');
+    } finally {
+      setVinculandoRnc(false);
+    }
+  };
+
+  if (!podeAbrirTelaDigitacaoConferencia(hasPermission, recebeEmailQualidade)) {
+    return <Navigate to="/sem-acesso" replace />;
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
@@ -706,7 +740,7 @@ export default function DigitacaoConferenciaPage() {
           <h1 className="mt-1 text-xl font-semibold text-slate-800 dark:text-slate-100">
             Digitação conferência
           </h1>
-          {podePendencias && (
+          {podeConfigurarEmail && (
             <button
               type="button"
               className={`${btnSecondary} mt-3`}
@@ -757,8 +791,12 @@ export default function DigitacaoConferenciaPage() {
           )}
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {aba === 'historico'
-              ? 'Conferências já enviadas à Mesa, com o conferente, as voltas e a contagem de cada item.'
-              : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. Depois da quantidade, a inspeção do produto aparece nesta mesma tela. A devolução à Mesa é o passo seguinte.'}
+              ? 'Conferências já enviadas à Mesa, com o conferente, as voltas e a contagem de cada item. Nas que estão em andamento de novo, Cancelar conferência retira a tarefa do conferente e devolve o documento à Mesa.'
+              : recebeEmailQualidade && !podeConfigurarEmail
+                ? 'Documentos em contato com a qualidade. Vincule uma RNC em aberto ou em andamento para levar o caso ao setor de compras.'
+                : recebeEmailQualidade
+                  ? 'Pendências deliberadas pela Mesa para você e documentos em contato com a qualidade. Na conferência, informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances. Nos documentos da qualidade, vincule a RNC.'
+                  : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. Depois da quantidade, a inspeção do produto aparece nesta mesma tela. A devolução à Mesa é o passo seguinte.'}
           </p>
         </div>
         {aba === 'pendencias' && (
@@ -825,7 +863,9 @@ export default function DigitacaoConferenciaPage() {
                   {loading
                     ? 'Carregando…'
                     : pendencias.length === 0
-                      ? 'Nenhuma conferência atribuída a você. Quando a Mesa deliberar, a pendência aparece aqui.'
+                      ? recebeEmailQualidade
+                        ? 'Nenhum documento em contato com a qualidade e nenhuma conferência atribuída a você.'
+                        : 'Nenhuma conferência atribuída a você. Quando a Mesa deliberar, a pendência aparece aqui.'
                       : 'Nenhuma pendência com os filtros da grade.'}
                 </td>
               </tr>
@@ -1013,7 +1053,39 @@ export default function DigitacaoConferenciaPage() {
                 }`}
                 aria-busy={detalheLoading}
               >
-                {(modalDoc.status === 'AGUARDANDO_QUALIDADE' ||
+                {modalDoc.status === 'AGUARDANDO_QUALIDADE' && recebeEmailQualidade && detalhe?.podeVincularRnc ? (
+                  <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+                    <p className="font-semibold">Em contato com a qualidade</p>
+                    <p>
+                      Vincule uma RNC em aberto ou em andamento. Depois o caso segue para o setor de compras.
+                    </p>
+                    <select
+                      className={`${inputClass} w-full`}
+                      value={rncQualidadeId === '' ? '' : String(rncQualidadeId)}
+                      onChange={(e) => setRncQualidadeId(e.target.value ? Number(e.target.value) : '')}
+                    >
+                      <option value="">Selecione a RNC…</option>
+                      {rncsInspecao.map((rnc) => (
+                        <option key={rnc.id} value={rnc.id}>
+                          {rnc.numero} · {rnc.statusLabel}
+                        </option>
+                      ))}
+                    </select>
+                    {rncsInspecao.length === 0 ? (
+                      <p className="text-xs">Não há RNC em aberto ou em andamento.</p>
+                    ) : null}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        className={btnPrimary}
+                        disabled={vinculandoRnc || rncQualidadeId === ''}
+                        onClick={() => void vincularRncQualidade()}
+                      >
+                        {vinculandoRnc ? 'Vinculando…' : 'Vincular RNC'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (modalDoc.status === 'AGUARDANDO_QUALIDADE' ||
                   modalDoc.status === 'AGUARDANDO_COMPRAS') && (
                   <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
                     <p className="font-semibold">
@@ -1029,13 +1101,16 @@ export default function DigitacaoConferenciaPage() {
                     {avisoQualidade ? <p className="mt-1 text-xs">{avisoQualidade}</p> : null}
                   </div>
                 )}
-                {todosConferidos ? (
+                {modalDoc.status === 'EM_CONFERENCIA' ? (
+                  todosConferidos ? (
                   <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
                     Quantidade conferida. Siga na inspeção.
                   </p>
                 ) : (
                   <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Incluir contagem</p>
-                )}
+                )
+                ) : null}
+                {modalDoc.status === 'EM_CONFERENCIA' ? (
                 <form
                   className="flex flex-wrap items-end gap-3"
                   onSubmit={(e) => {
@@ -1115,7 +1190,8 @@ export default function DigitacaoConferenciaPage() {
                     Devolver à Mesa
                   </button>
                 </form>
-                {todosConferidos && !inspecaoPendente && temReprovacaoInspecao && (
+                ) : null}
+                {modalDoc.status === 'EM_CONFERENCIA' && todosConferidos && !inspecaoPendente && temReprovacaoInspecao && (
                   <p className="text-sm text-rose-700 dark:text-rose-300">
                     A inspeção reprovou parte do material.{' '}
                     {reprovacaoSemRnc
@@ -1123,12 +1199,12 @@ export default function DigitacaoConferenciaPage() {
                       : 'Ao devolver, o documento segue para o tratamento do setor de compras.'}
                   </p>
                 )}
-                {todosConferidos && !inspecaoPendente && !temReprovacaoInspecao && (
+                {modalDoc.status === 'EM_CONFERENCIA' && todosConferidos && !inspecaoPendente && !temReprovacaoInspecao && (
                   <p className="text-sm text-emerald-700 dark:text-emerald-300">
                     Todos os itens conferidos. Devolva à Mesa para ela alterar a movimentação no Nomus.
                   </p>
                 )}
-                {todosConferidos && inspecaoPendente && (
+                {modalDoc.status === 'EM_CONFERENCIA' && todosConferidos && inspecaoPendente && (
                   <p className="text-sm text-amber-800 dark:text-amber-200">
                     Quantidade conferida. Conclua a inspeção do material para devolver à Mesa.
                   </p>

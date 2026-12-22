@@ -236,6 +236,7 @@ function LayoutInner() {
           isMaster={isMaster}
           logisticaMenu={logisticaMenu}
           recebimentoMenu={recebimentoMenu}
+          recebeEmailQualidade={recebeEmailQualidade}
           comprasMenu={comprasMenu}
           integracaoItems={integracaoItems}
           financeiroMenu={financeiroMenu}

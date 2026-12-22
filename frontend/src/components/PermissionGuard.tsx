@@ -13,8 +13,12 @@ export default function PermissionGuard({ children }: { children: ReactNode }) {
   if (!profileLoaded) return <>{children}</>;
 
   const permsNecessarias = resolverPermissoesRota(pathname);
-  const mesaPelaQualidade = pathname === '/recebimento/mesa' && recebeEmailQualidade;
-  if (permsNecessarias && !mesaPelaQualidade && !permsNecessarias.some((p) => hasPermission(p))) {
+  const qualidadeNoRecebimento =
+    recebeEmailQualidade &&
+    (pathname === '/recebimento' ||
+      pathname === '/recebimento/mesa' ||
+      pathname === '/recebimento/digitacao');
+  if (permsNecessarias && !qualidadeNoRecebimento && !permsNecessarias.some((p) => hasPermission(p))) {
     const redirect = primeiraRotaPermitida(hasPermission, isMaster);
     if (redirect != null && redirect !== pathname) return <Navigate to={redirect} replace />;
     if (pathname !== '/sem-acesso') return <Navigate to="/sem-acesso" replace />;

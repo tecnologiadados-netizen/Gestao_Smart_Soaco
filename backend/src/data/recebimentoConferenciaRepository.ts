@@ -399,6 +399,19 @@ export async function deliberarConferente(params: {
   return mapRow(row);
 }
 
+/** Conferências ainda na fila da Mesa, inclusive as que o Nomus já tirou da pré-entrada. */
+export async function listarConferenciasAbertasMesa(): Promise<RecebimentoConferenciaLocal[]> {
+  const rows = await prisma.recebimentoConferencia.findMany({
+    where: {
+      status: {
+        notIn: [RECEBIMENTO_STATUS.FINALIZADO, RECEBIMENTO_STATUS.CANCELADO],
+      },
+    },
+    orderBy: [{ atribuidoEm: 'desc' }, { id: 'desc' }],
+  });
+  return rows.map(mapRow);
+}
+
 export async function listarPendenciasConferente(
   conferenteUsuarioId: number
 ): Promise<RecebimentoConferenciaLocal[]> {
@@ -640,6 +653,227 @@ export function normalizarMotivoCancelamento(
     return { ok: false, erro: 'O motivo pode ter no máximo 1000 caracteres.' };
   }
   return { ok: true, texto };
+}
+
+function mesaAcaoDoStatusRestaurado(status: RecebimentoStatus): string | null {
+  if (status === RECEBIMENTO_STATUS.TRATAMENTO_COMPRAS) return 'TRATAMENTO_COMPRAS';
+  if (
+    status === RECEBIMENTO_STATUS.AGUARDANDO_DEVOLUCAO ||
+    status === RECEBIMENTO_STATUS.DEVOLUCAO_VINCULADA
+  ) {
+    return 'DEVOLVER_MATERIAL';
+  }
+  if (status === RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS) return 'RNC_INSPECAO';
+  return null;
+}
+
+function qualidadeMotivoRestaurado(
+  status: RecebimentoStatus,
+  inspecoes: InspecaoCicloArquivada[]
+): string | null {
+  if (status === RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS) return 'inspecao';
+  if (status !== RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE) return null;
+  const reprovadaSemRnc = inspecoes.some(
+    (inspecao) => inspecao.avaliacao === 'reprovado' && !inspecao.rncNumero
+  );
+  return reprovadaSemRnc ? 'inspecao' : 'quantidade';
+}
+
+async function idsCaracteristicaPorProduto(
+  itens: RecebimentoContagemLinha[]
+): Promise<Map<number, Map<string, number>>> {
+  const idsProduto = [
+    ...new Set(
+      itens
+        .map((item) => item.idProduto)
+        .filter((id): id is number => id != null && Number.isInteger(id) && id > 0)
+    ),
+  ];
+  const porProduto = new Map<number, Map<string, number>>();
+  if (idsProduto.length === 0) return porProduto;
+  try {
+    const { carregarPlanosInspecao } = await import('./recebimentoInspecaoNomus.js');
+    const planos = await carregarPlanosInspecao(idsProduto);
+    for (const [idProduto, criterios] of planos) {
+      const porNome = new Map<string, number>();
+      for (const criterio of criterios) {
+        porNome.set(criterio.nome.trim().toLocaleLowerCase('pt-BR'), criterio.idCaracteristica);
+      }
+      porProduto.set(idProduto, porNome);
+    }
+  } catch {
+    /* o histórico da volta restaurada usa o nome do critério */
+  }
+  return porProduto;
+}
+
+/**
+ * Desfaz o envio ao conferente enquanto a contagem está em andamento.
+ * No primeiro envio o documento volta a aguardar a Mesa. No reenvio, restaura a volta anterior.
+ */
+export async function retirarConferenciaEmAndamento(
+  idDocumentoEstoque: number
+): Promise<RecebimentoConferenciaLocal> {
+  const existente = await prisma.recebimentoConferencia.findUnique({
+    where: { idDocumentoEstoque },
+  });
+  if (!existente || asStatus(existente.status) !== RECEBIMENTO_STATUS.EM_CONFERENCIA) {
+    throw new Error('Só é possível cancelar a conferência enquanto ela está em andamento.');
+  }
+
+  const ultimoCiclo = await prisma.recebimentoConferenciaCiclo.findFirst({
+    where: { conferenciaId: existente.id },
+    orderBy: [{ finalizadoEm: 'desc' }, { id: 'desc' }],
+  });
+  const snapshot = ultimoCiclo ? mapCicloArquivado(ultimoCiclo) : null;
+  const idsPorProduto = snapshot
+    ? await idsCaracteristicaPorProduto(snapshot.itens)
+    : new Map<number, Map<string, number>>();
+
+  const row = await prisma.$transaction(async (tx) => {
+    const atual = await tx.recebimentoConferencia.findUnique({ where: { id: existente.id } });
+    if (!atual || asStatus(atual.status) !== RECEBIMENTO_STATUS.EM_CONFERENCIA) {
+      throw new Error('Só é possível cancelar a conferência enquanto ela está em andamento.');
+    }
+
+    await tx.recebimentoInspecaoResultado.deleteMany({ where: { conferenciaId: atual.id } });
+    await tx.recebimentoInspecaoAvaliacao.deleteMany({ where: { conferenciaId: atual.id } });
+    await tx.recebimentoConferenciaItem.deleteMany({ where: { conferenciaId: atual.id } });
+
+    if (!ultimoCiclo || !snapshot) {
+      return tx.recebimentoConferencia.update({
+        where: { id: atual.id },
+        data: {
+          status: RECEBIMENTO_STATUS.AGUARDANDO_CONFERENTE,
+          conferenteUsuarioId: null,
+          conferenteLogin: null,
+          conferenteNome: null,
+          atribuidoEm: null,
+          atribuidoPorUsuarioId: null,
+          atribuidoPorLogin: null,
+          iniciadoEm: null,
+          finalizadoEm: null,
+          mesaUltimaAcao: null,
+          mesaAcaoEm: null,
+          mesaAcaoPorUsuarioId: null,
+          mesaAcaoPorLogin: null,
+          mesaAceiteJustificativa: null,
+          cancelamentoMotivo: null,
+          idDocumentoDevolucaoNomus: null,
+          numeroDocumentoDevolucao: null,
+          numeroNfeDevolucao: null,
+          devolucaoVinculadaEm: null,
+          rncNomeArquivo: null,
+          rncCaminhoArquivo: null,
+          rncMimeType: null,
+          rncAnexadoEm: null,
+          rncAnexadoPorLogin: null,
+          rncRegistroId: null,
+          rncNumero: null,
+          rncVinculadoEm: null,
+          rncVinculadoPorLogin: null,
+          qualidadeAvisadaEm: null,
+          qualidadeMotivo: null,
+        },
+      });
+    }
+
+    const produtoPorItem = new Map<number, number>();
+    for (const item of snapshot.itens) {
+      if (item.idItemDocumento == null) continue;
+      await tx.recebimentoConferenciaItem.create({
+        data: {
+          conferenciaId: atual.id,
+          codigoInformado: item.codigoInformado,
+          qtdeInformada: item.qtdeInformada,
+          idItemDocumento: item.idItemDocumento,
+          idProduto: item.idProduto,
+          descricaoProduto: item.descricaoProduto,
+          unidadeMedida: item.unidadeMedida,
+          tentativas: item.tentativas,
+          conferido: item.conferido,
+        },
+      });
+      if (item.idProduto != null) produtoPorItem.set(item.idItemDocumento, item.idProduto);
+    }
+
+    for (const inspecao of snapshot.inspecoes) {
+      const idProduto = produtoPorItem.get(inspecao.idItem) ?? 0;
+      const idsDoProduto = idsPorProduto.get(idProduto);
+      const usados = new Set<number>();
+      for (const [indice, criterio] of inspecao.criterios.entries()) {
+        const nomeChave = criterio.nome.trim().toLocaleLowerCase('pt-BR');
+        let idCaracteristica = idsDoProduto?.get(nomeChave) ?? -(indice + 1);
+        while (usados.has(idCaracteristica)) idCaracteristica -= 1;
+        usados.add(idCaracteristica);
+        await tx.recebimentoInspecaoResultado.create({
+          data: {
+            conferenciaId: atual.id,
+            idItemDocumento: inspecao.idItem,
+            idProduto,
+            idCaracteristicaNomus: idCaracteristica,
+            nomeCaracteristica: criterio.nome,
+            valorEncontrado: criterio.valorEncontrado,
+            conforme: criterio.conforme,
+          },
+        });
+      }
+      if (!inspecao.avaliacao) continue;
+      const avaliacao = await tx.recebimentoInspecaoAvaliacao.create({
+        data: {
+          conferenciaId: atual.id,
+          idItemDocumento: inspecao.idItem,
+          idProduto,
+          avaliacao: inspecao.avaliacao,
+          observacao: inspecao.observacao,
+          qtdeReprovada: inspecao.qtdeReprovada ?? null,
+          tratativa: inspecao.tratativa ?? null,
+          anexoNome: inspecao.anexoNome ?? null,
+          rncNumero: inspecao.rncNumero ?? null,
+        },
+      });
+      for (const anexo of inspecao.anexos ?? []) {
+        if (!anexo.caminho || !anexo.nome) continue;
+        await tx.recebimentoInspecaoAnexo.create({
+          data: {
+            avaliacaoId: avaliacao.id,
+            nome: anexo.nome,
+            caminho: anexo.caminho,
+            mime: anexo.mime || 'application/octet-stream',
+          },
+        });
+      }
+    }
+
+    await tx.recebimentoConferenciaCiclo.delete({ where: { id: ultimoCiclo.id } });
+    const statusRestaurado = snapshot.status;
+    return tx.recebimentoConferencia.update({
+      where: { id: atual.id },
+      data: {
+        status: statusRestaurado,
+        conferenteUsuarioId: snapshot.conferenteUsuarioId,
+        conferenteLogin: snapshot.conferenteLogin,
+        conferenteNome: snapshot.conferenteNome,
+        atribuidoEm: snapshot.atribuidoEm,
+        iniciadoEm: null,
+        finalizadoEm: snapshot.finalizadoEm,
+        mesaUltimaAcao: mesaAcaoDoStatusRestaurado(statusRestaurado),
+        mesaAcaoEm: snapshot.finalizadoEm,
+        mesaAcaoPorUsuarioId: null,
+        mesaAcaoPorLogin: null,
+        mesaAceiteJustificativa: null,
+        cancelamentoMotivo: null,
+        rncRegistroId: snapshot.rncRegistroId,
+        rncNumero: snapshot.rncNumero,
+        rncVinculadoEm: snapshot.rncVinculadoEm,
+        rncVinculadoPorLogin: snapshot.rncVinculadoPorLogin,
+        qualidadeAvisadaEm: null,
+        qualidadeMotivo: qualidadeMotivoRestaurado(statusRestaurado, snapshot.inspecoes),
+      },
+    });
+  });
+
+  return mapRow(row);
 }
 
 /** Tira o documento da fila da Mesa e registra o cancelamento no histórico. */

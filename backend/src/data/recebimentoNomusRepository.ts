@@ -149,6 +149,23 @@ function strOrNull(v: unknown): string | null {
   return s || null;
 }
 
+function mapDocumentoGrade(r: Record<string, unknown>): RecebimentoDocumentoGrade {
+  return {
+    idDocumento: toInt(r.idDocumento),
+    numeroDocumentoFiscal: strOrNull(r.numeroDocumentoFiscal),
+    numeroNfe: strOrNull(r.numeroNfe),
+    dataEmissao: formatSqlDateYmd(r.dataEmissao),
+    dataEntrada: formatSqlDateYmd(r.dataEntrada),
+    idParceiro: r.idParceiro != null ? toInt(r.idParceiro) : null,
+    nomeParceiro: strOrNull(r.nomeParceiro),
+    idTipoMovimentacao: toInt(r.idTipoMovimentacao),
+    tipoMovimentacao: strOrNull(r.tipoMovimentacao),
+    qtdeItens: toInt(r.qtdeItens),
+    qtdeTotal: toNum(r.qtdeTotal),
+    valorTotal: toNum(r.valorTotal),
+  };
+}
+
 const SQL_TIPOS = `
 SELECT tm.id, tm.nome
 FROM tipomovimentacao tm
@@ -192,6 +209,42 @@ GROUP BY
   tm.nome
 ORDER BY DATE(COALESCE(de.dataEntrada, de.dataEmissao)) DESC, de.id DESC
 LIMIT 2000
+`.trim();
+
+/** Mesma grade da pré-entrada, pelo id. Usado quando a conferência segue aberta depois da troca de movimentação. */
+const SQL_DOCUMENTOS_GRADE_POR_IDS = `
+SELECT
+  de.id AS idDocumento,
+  de.numeroDocumentoFiscal AS numeroDocumentoFiscal,
+  nfe.numero AS numeroNfe,
+  DATE(de.dataEmissao) AS dataEmissao,
+  DATE(de.dataEntrada) AS dataEntrada,
+  de.idParceiro AS idParceiro,
+  pe.nome AS nomeParceiro,
+  tm.id AS idTipoMovimentacao,
+  tm.nome AS tipoMovimentacao,
+  COUNT(ide.id) AS qtdeItens,
+  COALESCE(SUM(ide.qtde), 0) AS qtdeTotal,
+  COALESCE(SUM(ide.valorTotal), 0) AS valorTotal
+FROM documentoestoque de
+INNER JOIN tipomovimentacao tm ON tm.id = de.idTipoMovimentacao
+LEFT JOIN pessoa pe ON pe.id = de.idParceiro
+LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
+LEFT JOIN itemdocumentoestoque ide
+  ON ide.idDocumentoEstoque = de.id
+ AND ide.discriminador = 'ItemDocumentoEntrada'
+WHERE de.idEmpresaEntrada = ${RECEBIMENTO_ID_EMPRESA_SO_ACO}
+  AND de.id IN (__IDS__)
+GROUP BY
+  de.id,
+  de.numeroDocumentoFiscal,
+  nfe.numero,
+  DATE(de.dataEmissao),
+  DATE(de.dataEntrada),
+  de.idParceiro,
+  pe.nome,
+  tm.id,
+  tm.nome
 `.trim();
 
 const SQL_ITENS = `
@@ -386,24 +439,30 @@ export async function queryDocumentosPreEntradaNomus(): Promise<{
     const sql = SQL_DOCUMENTOS.replace('__TIPOS__', ids.join(', '));
     const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, sql);
     const list = Array.isArray(rows) ? rows : [];
-    const documentos: RecebimentoDocumentoGrade[] = list.map((r) => ({
-      idDocumento: toInt(r.idDocumento),
-      numeroDocumentoFiscal: strOrNull(r.numeroDocumentoFiscal),
-      numeroNfe: strOrNull(r.numeroNfe),
-      dataEmissao: formatSqlDateYmd(r.dataEmissao),
-      dataEntrada: formatSqlDateYmd(r.dataEntrada),
-      idParceiro: r.idParceiro != null ? toInt(r.idParceiro) : null,
-      nomeParceiro: strOrNull(r.nomeParceiro),
-      idTipoMovimentacao: toInt(r.idTipoMovimentacao),
-      tipoMovimentacao: strOrNull(r.tipoMovimentacao),
-      qtdeItens: toInt(r.qtdeItens),
-      qtdeTotal: toNum(r.qtdeTotal),
-      valorTotal: toNum(r.valorTotal),
-    }));
-    return { documentos, tipos: tiposRes.tipos };
+    return { documentos: list.map(mapDocumentoGrade), tipos: tiposRes.tipos };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { documentos: [], tipos: tiposRes.tipos, erro: msg };
+  }
+}
+
+export async function queryDocumentosNomusPorIds(
+  idsDocumento: number[]
+): Promise<{ documentos: RecebimentoDocumentoGrade[]; erro?: string }> {
+  const ids = [...new Set(idsDocumento.map((n) => Math.trunc(Number(n))).filter((n) => n > 0))];
+  if (ids.length === 0) return { documentos: [] };
+  if (!isNomusEnabled()) return { documentos: [], erro: 'NOMUS_DB_URL não configurado' };
+  const pool = getNomusPool();
+  if (!pool) return { documentos: [], erro: 'NOMUS_DB_URL não configurado' };
+
+  try {
+    const sql = SQL_DOCUMENTOS_GRADE_POR_IDS.replace('__IDS__', ids.join(', '));
+    const [rows] = await nomusQueryWithRetry<Record<string, unknown>[]>(pool, sql);
+    const list = Array.isArray(rows) ? rows : [];
+    return { documentos: list.map(mapDocumentoGrade) };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { documentos: [], erro: msg };
   }
 }
 

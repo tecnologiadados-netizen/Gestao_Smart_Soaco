@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, RefreshCw } from 'lucide-react';
+import { Ban, Eye, RefreshCw } from 'lucide-react';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
 import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalhoBtn';
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
@@ -8,6 +8,7 @@ import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 import {
   fetchRecebimentoMesaHistorico,
   fetchRecebimentoMesaHistoricoDocumento,
+  postRecebimentoHistoricoCancelarConferencia,
   type RecebimentoHistoricoEnvioDetalhe,
   type RecebimentoMesaDeliberacao,
 } from '../../api/recebimento';
@@ -80,6 +81,7 @@ export default function GestaoMesaHistorico() {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [modalDoc, setModalDoc] = useState<RecebimentoMesaDeliberacao | null>(null);
+  const [cancelandoId, setCancelandoId] = useState<number | null>(null);
   const detalheCacheRef = useRef(new Map<number, RecebimentoHistoricoEnvioDetalhe>());
 
   const carregar = useCallback(async () => {
@@ -113,6 +115,25 @@ export default function GestaoMesaHistorico() {
   });
 
   const filtrados = grade.rowsExibidas;
+
+  const cancelarConferencia = async (d: RecebimentoMesaDeliberacao) => {
+    if (d.status !== 'EM_CONFERENCIA' || cancelandoId != null) return;
+    const numero = d.numeroDocumentoFiscal ?? d.idDocumento;
+    const confirmou = window.confirm(
+      `Cancelar a conferência de ${numero}? A tarefa sai do conferente e o documento volta para a Mesa, como estava antes do envio.`
+    );
+    if (!confirmou) return;
+    setCancelandoId(d.idDocumento);
+    setErro(null);
+    try {
+      await postRecebimentoHistoricoCancelarConferencia(d.idDocumento);
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível cancelar a conferência.');
+    } finally {
+      setCancelandoId(null);
+    }
+  };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
@@ -194,13 +215,25 @@ export default function GestaoMesaHistorico() {
                   <td className="px-3 py-2">{d.deliberadoPor ?? '—'}</td>
                   <td className="px-3 py-2">{badgeStatus(d.status, d.statusLabel)}</td>
                   <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
-                    <GradeCelulaModalBtn
-                      align="center"
-                      title="Ver histórico da deliberação"
-                      onClick={() => setModalDoc(d)}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </GradeCelulaModalBtn>
+                    <div className="inline-flex items-center justify-center gap-1">
+                      <GradeCelulaModalBtn
+                        align="center"
+                        title="Ver histórico da deliberação"
+                        onClick={() => setModalDoc(d)}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </GradeCelulaModalBtn>
+                      {d.status === 'EM_CONFERENCIA' && (
+                        <GradeCelulaModalBtn
+                          align="center"
+                          title="Cancelar conferência"
+                          variant="laranja"
+                          onClick={() => void cancelarConferencia(d)}
+                        >
+                          <Ban className="h-4 w-4" />
+                        </GradeCelulaModalBtn>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -246,6 +279,8 @@ export default function GestaoMesaHistorico() {
           resumoInicial={modalDoc}
           cacheRef={detalheCacheRef}
           carregar={fetchRecebimentoMesaHistoricoDocumento}
+          podeCancelar
+          onCancelado={() => void carregar()}
           onClose={() => setModalDoc(null)}
         />
       )}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, RefreshCw } from 'lucide-react';
+import { Ban, Eye, RefreshCw } from 'lucide-react';
 import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoesOverlay';
 import GradeFiltroCabecalhoBtn from '../../components/grade/GradeFiltroCabecalhoBtn';
 import GradeFiltroExcelPortal from '../../components/grade/GradeFiltroExcelPortal';
@@ -7,6 +7,7 @@ import GradeCelulaModalBtn from '../../components/pcp/GradeCelulaModalBtn';
 import { useGradeFiltrosExcel } from '../../hooks/useGradeFiltrosExcel';
 import {
   fetchRecebimentoDigitacaoHistorico,
+  postRecebimentoHistoricoCancelarConferencia,
   type RecebimentoHistoricoEnvio,
   type RecebimentoHistoricoEnvioDetalhe,
 } from '../../api/recebimento';
@@ -82,6 +83,7 @@ export default function DigitacaoConferenciaHistorico() {
   const [erro, setErro] = useState<string | null>(null);
 
   const [modalDoc, setModalDoc] = useState<RecebimentoHistoricoEnvio | null>(null);
+  const [cancelandoId, setCancelandoId] = useState<number | null>(null);
   const detalheCacheRef = useRef(new Map<number, RecebimentoHistoricoEnvioDetalhe>());
 
   const carregar = useCallback(async () => {
@@ -115,6 +117,25 @@ export default function DigitacaoConferenciaHistorico() {
   });
 
   const filtrados = grade.rowsExibidas;
+
+  const cancelarConferencia = async (d: RecebimentoHistoricoEnvio) => {
+    if (d.status !== 'EM_CONFERENCIA' || cancelandoId != null) return;
+    const numero = d.numeroDocumentoFiscal ?? d.idDocumento;
+    const confirmou = window.confirm(
+      `Cancelar a conferência de ${numero}? A tarefa sai do conferente e o documento volta para a Mesa, como estava antes do envio.`
+    );
+    if (!confirmou) return;
+    setCancelandoId(d.idDocumento);
+    setErro(null);
+    try {
+      await postRecebimentoHistoricoCancelarConferencia(d.idDocumento);
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível cancelar a conferência.');
+    } finally {
+      setCancelandoId(null);
+    }
+  };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
@@ -196,13 +217,25 @@ export default function DigitacaoConferenciaHistorico() {
                   <td className="px-3 py-2">{fmtDateTimeBr(d.enviadoEm)}</td>
                   <td className="px-3 py-2 text-center tabular-nums">{d.qtdeVoltas}</td>
                   <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
-                    <GradeCelulaModalBtn
-                      align="center"
-                      title="Ver histórico da conferência"
-                      onClick={() => setModalDoc(d)}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </GradeCelulaModalBtn>
+                    <div className="inline-flex items-center justify-center gap-1">
+                      <GradeCelulaModalBtn
+                        align="center"
+                        title="Ver histórico da conferência"
+                        onClick={() => setModalDoc(d)}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </GradeCelulaModalBtn>
+                      {d.status === 'EM_CONFERENCIA' && (
+                        <GradeCelulaModalBtn
+                          align="center"
+                          title="Cancelar conferência"
+                          variant="laranja"
+                          onClick={() => void cancelarConferencia(d)}
+                        >
+                          <Ban className="h-4 w-4" />
+                        </GradeCelulaModalBtn>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -247,6 +280,8 @@ export default function DigitacaoConferenciaHistorico() {
           idDocumento={modalDoc.idDocumento}
           resumoInicial={modalDoc}
           cacheRef={detalheCacheRef}
+          podeCancelar
+          onCancelado={() => void carregar()}
           onClose={() => setModalDoc(null)}
         />
       )}

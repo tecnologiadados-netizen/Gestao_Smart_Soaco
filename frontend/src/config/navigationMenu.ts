@@ -453,7 +453,10 @@ export function buildRecebimentoMenuForUser(
     ) {
       filtered.push(entry);
     }
-    if (entry.to === '/recebimento/digitacao' && podeAbrirTelaDigitacaoConferencia(hasPermission)) {
+    if (
+      entry.to === '/recebimento/digitacao' &&
+      podeAbrirTelaDigitacaoConferencia(hasPermission, opts?.recebeEmailQualidade)
+    ) {
       filtered.push(entry);
     }
   }

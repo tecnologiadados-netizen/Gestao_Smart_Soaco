@@ -4,6 +4,7 @@ import CarregandoInformacoesOverlay from '../../components/CarregandoInformacoes
 import {
   fetchRecebimentoDigitacaoHistoricoDocumento,
   obterRecebimentoInspecaoAnexo,
+  postRecebimentoHistoricoCancelarConferencia,
   type RecebimentoHistoricoConferencia,
   type RecebimentoHistoricoEnvio,
   type RecebimentoHistoricoEnvioDetalhe,
@@ -13,6 +14,9 @@ import {
 
 const btnSecondary =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50';
+
+const btnDanger =
+  'inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-700 dark:bg-slate-800 dark:text-rose-300 dark:hover:bg-rose-950/40';
 
 const nfNum = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
 
@@ -436,6 +440,8 @@ export default function HistoricoConferenciaResumoModal({
   resumoInicial,
   cacheRef,
   carregar = fetchRecebimentoDigitacaoHistoricoDocumento,
+  podeCancelar = false,
+  onCancelado,
   onClose,
 }: {
   idDocumento: number;
@@ -447,11 +453,15 @@ export default function HistoricoConferenciaResumoModal({
   > | null;
   cacheRef?: MutableRefObject<Map<number, RecebimentoHistoricoEnvioDetalhe>>;
   carregar?: (idDocumento: number) => Promise<RecebimentoHistoricoEnvioDetalhe>;
+  podeCancelar?: boolean;
+  onCancelado?: () => void;
   onClose: () => void;
 }) {
   const [detalhe, setDetalhe] = useState<RecebimentoHistoricoEnvioDetalhe | null>(null);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [erroCancelar, setErroCancelar] = useState<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -487,13 +497,37 @@ export default function HistoricoConferenciaResumoModal({
   const cabecalho = detalhe ?? resumoInicial ?? null;
   const voltas = detalhe ? [...detalhe.historicosConferencia].reverse() : [];
   const numero = cabecalho?.numeroDocumentoFiscal ?? idDocumento;
+  const statusAtual = detalhe?.status ?? resumoInicial?.status ?? null;
+  const mostrarCancelar = podeCancelar && statusAtual === 'EM_CONFERENCIA';
+
+  const cancelarConferencia = async () => {
+    if (!mostrarCancelar || cancelando) return;
+    const confirmou = window.confirm(
+      `Cancelar a conferência de ${numero}? A tarefa sai do conferente e o documento volta para a Mesa, como estava antes do envio.`
+    );
+    if (!confirmou) return;
+    setCancelando(true);
+    setErroCancelar(null);
+    try {
+      await postRecebimentoHistoricoCancelarConferencia(idDocumento);
+      cacheRef?.current.delete(idDocumento);
+      onCancelado?.();
+      onClose();
+    } catch (e: unknown) {
+      setErroCancelar(e instanceof Error ? e.message : 'Não foi possível cancelar a conferência.');
+    } finally {
+      setCancelando(false);
+    }
+  };
 
   return createPortal(
     <div
       className="fixed inset-0 z-[20000] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
+      onClick={() => {
+        if (!cancelando) onClose();
+      }}
     >
       <div
         className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-600 dark:bg-slate-800"
@@ -512,15 +546,38 @@ export default function HistoricoConferenciaResumoModal({
               <div className="mt-2">{badgeStatus(cabecalho.status, cabecalho.statusLabel)}</div>
             )}
           </div>
-          <button type="button" className={btnSecondary} onClick={onClose}>
-            Fechar
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {mostrarCancelar && (
+              <button
+                type="button"
+                className={btnDanger}
+                disabled={cancelando || loading}
+                onClick={() => void cancelarConferencia()}
+              >
+                {cancelando ? 'Cancelando…' : 'Cancelar conferência'}
+              </button>
+            )}
+            <button type="button" className={btnSecondary} onClick={onClose} disabled={cancelando}>
+              Fechar
+            </button>
+          </div>
         </div>
         <div className="relative min-h-[12rem] flex-1 space-y-4 overflow-auto p-4">
           <CarregandoInformacoesOverlay show={loading} mode="contained" />
           {erro && (
             <p className="text-sm text-rose-600" role="alert">
               {erro}
+            </p>
+          )}
+          {erroCancelar && (
+            <p className="text-sm text-rose-600" role="alert">
+              {erroCancelar}
+            </p>
+          )}
+          {mostrarCancelar && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-200">
+              Cancelar conferência retira a tarefa do conferente e deixa o documento somente na Mesa, como
+              estava antes do envio.
             </p>
           )}
           {detalhe && (
