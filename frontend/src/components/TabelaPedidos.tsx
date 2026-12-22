@@ -45,6 +45,7 @@ const COLUMNS: Array<{
   { id: 'stauts', label: 'Status (ERP)', keys: ['Stauts', 'Status'] },
   { id: 'uf', label: 'UF', keys: ['UF'] },
   { id: 'municipio', label: 'Município de entrega', keys: ['Municipio de entrega'] },
+  { id: 'observacao_pd', label: 'Observações do PD', keys: ['observacaoPedido', 'ObservacaoPedido'] },
   { id: 'qtde_pendente_real', label: 'Qtde Pendente Real', keys: ['Qtde Pendente Real'] },
   { id: 'valor_pendente_real', label: 'Saldo a Faturar Real', keys: ['Saldo a Faturar Real', 'Valor Pendente Real'] },
   { id: 'emissao', label: 'Emissão', keys: ['Emissao', 'emissao'] },
@@ -80,7 +81,7 @@ const COLUMNS: Array<{
 const SUBTOTAL_COLUMN_IDS = ['valor_pendente_real', 'qtde_pendente_real'];
 
 /** Texto longo: limita altura da linha e mostra completo no tooltip. */
-const COLUNAS_TEXTO_LONGO = new Set(['descricao', 'cliente', 'municipio']);
+const COLUNAS_TEXTO_LONGO = new Set(['descricao', 'cliente', 'municipio', 'observacao_pd']);
 
 function CelulaDataProducao({
   pedido: p,

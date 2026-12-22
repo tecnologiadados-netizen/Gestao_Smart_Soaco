@@ -121,6 +121,7 @@ const EXPORT_COLUMNS_CONFIG: { key: string; hidden: boolean }[] = [
   { key: 'Requisicao de loja do grupo?', hidden: true },
   { key: 'UF', hidden: false },
   { key: 'Municipio de entrega', hidden: false },
+  { key: 'Observações do PD', hidden: false },
   { key: 'Forma de Pagamento', hidden: true },
   { key: 'Condicao de pagamento do pedido de venda', hidden: true },
   { key: 'regra', hidden: true },
@@ -196,6 +197,7 @@ export const GRADE_EXPORT_COLUMNS = [
   'Requisicao de loja do grupo?',
   'UF',
   'Municipio de entrega',
+  'Observações do PD',
   'Qtde Pendente Real',
   'tipoF',
   'Emissao',
@@ -257,6 +259,9 @@ export function pedidosToSheetRows(pedidos: Pedido[]): Record<string, ExportCell
       } else if (key === 'Card') {
         const card = String(p.Card ?? '').trim();
         row[key] = card === 'Card' || card === 'Disponível' ? card : null;
+      } else if (key === 'Observações do PD') {
+        const val = String(getField(p, ['observacaoPedido', 'ObservacaoPedido']) ?? '').trim();
+        row[key] = val ? val : null;
       } else if (DATE_COLUMN_KEYS.has(key)) {
         const val = p[key as keyof Pedido] ?? getField(p, [key]);
         row[key] = toExcelDateSerial(val);
@@ -331,6 +336,9 @@ export function pedidosToGradeRows(pedidos: Pedido[]): Record<string, ExportCell
       } else if (key === 'Card') {
         const card = String(p.Card ?? '').trim();
         row[key] = card === 'Card' || card === 'Disponível' ? card : null;
+      } else if (key === 'Observações do PD') {
+        const val = String(getField(p, ['observacaoPedido', 'ObservacaoPedido']) ?? '').trim();
+        row[key] = val ? val : null;
       } else {
         const val = p[key as keyof Pedido] ?? getField(p, [key]);
         row[key] = normalizeNumValue(key, val);
@@ -393,6 +401,7 @@ export const DIR_FINANCEIRA_EXPORT_COLUMNS = [
   'Cliente',
   'UF',
   'Municipio de entrega',
+  'Observações do PD',
   'Forma de Pagamento',
   'Condicao de pagamento do pedido de venda',
   'Valor Unitario com desconto + IPI do item PD',
@@ -488,6 +497,9 @@ function linhaDirFinanceiraItem(p: Pedido, dataFormacao: string): Record<string,
       row[key] = textoFaturadoExport(p);
     } else if (key === 'Valor Pedido Total') {
       row[key] = normalizeNumValue(key, valorPedidoTotalDirFinanceira(p));
+    } else if (key === 'Observações do PD') {
+      const val = String(getField(p, ['observacaoPedido', 'ObservacaoPedido']) ?? '').trim();
+      row[key] = val ? val : null;
     } else if (DIR_FIN_DATE_KEYS.has(key)) {
       const val = p[key as keyof Pedido] ?? getField(p, [key]);
       row[key] = toExcelDateSerial(val);
@@ -691,6 +703,8 @@ export async function downloadPedidosDirFinanceiraXlsx(
       }
     } else if (key === 'NF vinculada') {
       ws.getColumn(colNum).width = 22;
+    } else if (key === 'Observações do PD') {
+      ws.getColumn(colNum).width = 42;
     } else if (isValorColumn(key)) {
       ws.getColumn(colNum).width = Math.max(18, key.length + 2);
       for (let r = 2; r <= lastRow; r++) {

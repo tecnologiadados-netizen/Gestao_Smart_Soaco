@@ -150,6 +150,14 @@ const SECOES: SecaoAjuda[] = [
       'Se a data de produção estiver vazia, a interface pode exibir a previsão de entrega como referência visual — isso não grava produção automaticamente; é só apoio à leitura.',
   },
   {
+    id: 'observacoes-pd',
+    titulo: 'Observações do PD',
+    oQueE:
+      'Texto livre do pedido no Nomus, distinto da coluna Rota. A mesma observação vale para todos os itens daquele PD.',
+    comoLe:
+      'A coluna fica logo depois de Município de entrega. Texto longo aparece em até duas linhas; o conteúdo completo fica no tooltip. O mesmo texto entra no Exportar Grade, na planilha completa e na exportação da Diretoria Financeira, também depois do município.',
+  },
+  {
     id: 'produto-padrao',
     titulo: 'Produto padrão',
     oQueE:
@@ -179,7 +187,7 @@ const SECOES: SecaoAjuda[] = [
     oQueE:
       'O botão Exportar reúne as planilhas do gerenciador: a grade visível, a planilha completa e o recorte da Diretoria Financeira.',
     comoLe:
-      'Exportar Grade e Exportar Dir. Financeira usam só as linhas que passaram nos filtros da grade (cabeçalho e filtros da tela), não a página atual. A Diretoria Financeira ainda junta essas linhas em uma por PD: soma os valores de item (total, pendente, romaneado, faturado de entrega futura, rateio do adiantamento, à vista e saldo a faturar) e repete uma vez o adiantamento e o Valor Pedido Total — neste arquivo, o total é o valor original do PD (soma de todos os itens com IPI, exceto cancelados), no mesmo critério da Carteira Financeira, e não só o saldo ainda aberto na grade. Entre Saldo a faturar real e Emissão entra o Saldo a receber da Carteira Financeira, somado pelas rotas que ficaram no filtro. Valor unitário só entra quando o PD filtrado tem um único item. Se a previsão divergir entre os itens filtrados, fica a data mais próxima; se alguma não for confiável, a linha fica NÃO. As colunas Atrasado, Disponível e Faturado repetem os badges da coluna Status da grade, em SIM ou NÃO. Se algum item filtrado do PD estiver atrasado ou com o sinal Disponível, a linha do PD fica SIM naquela coluna. Faturado fica SIM só quando algum item tem NF vinculada. A coluna NF vinculada lista esses números, sem repetir. Exportar XLSX baixa a planilha completa da consulta, no formato usado para reimportar previsão.',
+      'Exportar Grade e Exportar Dir. Financeira usam só as linhas que passaram nos filtros da grade (cabeçalho e filtros da tela), não a página atual. A Diretoria Financeira ainda junta essas linhas em uma por PD: soma os valores de item (total, pendente, romaneado, faturado de entrega futura, rateio do adiantamento, à vista e saldo a faturar) e repete uma vez o adiantamento e o Valor Pedido Total — neste arquivo, o total é o valor original do PD (soma de todos os itens com IPI, exceto cancelados), no mesmo critério da Carteira Financeira, e não só o saldo ainda aberto na grade. Entre Saldo a faturar real e Emissão entra o Saldo a receber da Carteira Financeira, somado pelas rotas que ficaram no filtro. Valor unitário só entra quando o PD filtrado tem um único item. Se a previsão divergir entre os itens filtrados, fica a data mais próxima; se alguma não for confiável, a linha fica NÃO. As colunas Atrasado, Disponível e Faturado repetem os badges da coluna Status da grade, em SIM ou NÃO. Se algum item filtrado do PD estiver atrasado ou com o sinal Disponível, a linha do PD fica SIM naquela coluna. Faturado fica SIM só quando algum item tem NF vinculada. A coluna NF vinculada lista esses números, sem repetir. Observações do PD entra depois de Município de entrega e, na linha única do PD, repete o texto uma vez. Exportar XLSX baixa a planilha completa da consulta, no formato usado para reimportar previsão.',
   },
 ];
 

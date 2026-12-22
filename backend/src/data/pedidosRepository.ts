@@ -612,6 +612,7 @@ const SORT_COLUMN_KEYS: Record<string, string[]> = {
   stauts: ['Stauts', 'Status'],
   uf: ['UF'],
   municipio: ['Municipio de entrega'],
+  observacao_pd: ['observacaoPedido', 'ObservacaoPedido'],
   qtde_pendente_real: ['Qtde Pendente Real'],
   valor_pendente_real: ['Saldo a Faturar Real', 'Valor Pendente Real'],
   emissao: ['Emissao', 'emissao'],
