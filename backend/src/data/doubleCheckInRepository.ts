@@ -28,6 +28,10 @@ import { normalizarNumeroNf } from '../utils/doubleCheckInTarefaNf.js';
 import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
 import { resolverPagamentoPreEntradaLote } from './doubleCheckInPagamentoXmlRepository.js';
 import type { PagamentoPreEntradaResolvido } from './nfeXmlParcelas.js';
+import {
+  documentoOcultoNoDoubleCheckIn,
+  SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN,
+} from './doubleCheckInDocumentosOcultos.js';
 
 /** Tipos de movimentação do SQL de negócio (entradas a conferir). */
 export const DOUBLE_CHECKIN_TIPOS_MOV = [11, 35, 111, 112, 113, 114, 115, 116] as const;
@@ -127,6 +131,7 @@ WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND tp.id IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 GROUP BY
   de.id,
   de.numeroDocumentoFiscal,
@@ -282,24 +287,26 @@ export async function queryDoubleCheckInNotas(params: {
       [params.dataInicio, params.dataFim]
     );
     const list = Array.isArray(rows) ? rows : [];
-    const notas: DoubleCheckInNota[] = list.map((r) => ({
-      idDocumento: toInt(r.idDocumento ?? r['idDocumento']),
-      numeroDocumentoFiscal: strOrNull(r.numeroDocumentoFiscal ?? r['numeroDocumentoFiscal']),
-      numeroNfe: strOrNull(r.numeroNfe ?? r['numeroNfe']),
-      dataEntrada: formatSqlDateYmd(r.dataEntrada ?? r['dataEntrada']),
-      dataEmissao: formatSqlDateYmd(r.dataEmissao ?? r['dataEmissao']),
-      idParceiro: r.idParceiro != null ? toInt(r.idParceiro) : null,
-      nomeParceiro: strOrNull(r.nomeParceiro ?? r['nomeParceiro']),
-      nomeCriador: strOrNull(r.nomeCriador ?? r['nomeCriador']),
-      tipoMovimentacao: strOrNull(r.tipoMovimentacao ?? r['tipoMovimentacao']),
-      idTipoMovimentacao:
-        r.idTipoMovimentacao != null ? toInt(r.idTipoMovimentacao ?? r['idTipoMovimentacao']) : null,
-      geraAgendamentoFinanceiro: toInt(
-        r.geraAgendamentoFinanceiro ?? r['geraAgendamentoFinanceiro'] ?? 1
-      ),
-      pedidosVinculados: [],
-      qtdeItens: toInt(r.qtdeItens ?? r['qtdeItens']),
-    }));
+    const notas: DoubleCheckInNota[] = list
+      .filter((r) => !documentoOcultoNoDoubleCheckIn(toInt(r.idDocumento ?? r['idDocumento'])))
+      .map((r) => ({
+        idDocumento: toInt(r.idDocumento ?? r['idDocumento']),
+        numeroDocumentoFiscal: strOrNull(r.numeroDocumentoFiscal ?? r['numeroDocumentoFiscal']),
+        numeroNfe: strOrNull(r.numeroNfe ?? r['numeroNfe']),
+        dataEntrada: formatSqlDateYmd(r.dataEntrada ?? r['dataEntrada']),
+        dataEmissao: formatSqlDateYmd(r.dataEmissao ?? r['dataEmissao']),
+        idParceiro: r.idParceiro != null ? toInt(r.idParceiro) : null,
+        nomeParceiro: strOrNull(r.nomeParceiro ?? r['nomeParceiro']),
+        nomeCriador: strOrNull(r.nomeCriador ?? r['nomeCriador']),
+        tipoMovimentacao: strOrNull(r.tipoMovimentacao ?? r['tipoMovimentacao']),
+        idTipoMovimentacao:
+          r.idTipoMovimentacao != null ? toInt(r.idTipoMovimentacao ?? r['idTipoMovimentacao']) : null,
+        geraAgendamentoFinanceiro: toInt(
+          r.geraAgendamentoFinanceiro ?? r['geraAgendamentoFinanceiro'] ?? 1
+        ),
+        pedidosVinculados: [],
+        qtdeItens: toInt(r.qtdeItens ?? r['qtdeItens']),
+      }));
     const pedidos = await carregarPedidosVinculados(
       pool,
       notas.map((nota) => nota.idDocumento)
@@ -357,6 +364,7 @@ INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
 WHERE de.id <> ?
   AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
   AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
   AND nfe.numero IS NOT NULL
   AND (
     nfe.numero = ?
@@ -437,6 +445,7 @@ FROM documentoestoque de
 INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
 WHERE de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
   AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
   AND nfe.numero IS NOT NULL
   AND (${clausulas})
 LIMIT 80
@@ -731,6 +740,7 @@ INNER JOIN tipomovimentacao tp ON tp.id = de.idTipoMovimentacao
 WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 GROUP BY DATE(de.dataEntrada)
 ORDER BY DATE(de.dataEntrada) ASC
 `.trim();
@@ -746,6 +756,7 @@ INNER JOIN tipomovimentacao tp ON tp.id = de.idTipoMovimentacao
 WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 GROUP BY tp.id, tp.nome
 ORDER BY notas DESC
 `.trim();
@@ -762,6 +773,7 @@ LEFT JOIN pessoa pe ON pe.id = de.idParceiro
 WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 GROUP BY de.idParceiro, pe.nome
 ORDER BY notas DESC
 LIMIT 5
@@ -776,6 +788,7 @@ INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
 WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 `.trim();
 
 export async function queryDoubleCheckInDashboard(params: {
@@ -836,7 +849,7 @@ export async function queryDoubleCheckInDashboard(params: {
     for (const r of idsList) {
       const id = toInt(r.idDocumento ?? r['idDocumento']);
       const d = formatSqlDateYmd(r.dataEntrada ?? r['dataEntrada']);
-      if (id > 0 && d) dataPorDoc.set(id, d);
+      if (id > 0 && d && !documentoOcultoNoDoubleCheckIn(id)) dataPorDoc.set(id, d);
     }
 
     const qtdeNotas = dataPorDoc.size;
@@ -1982,6 +1995,7 @@ WHERE DATE(de.dataEntrada) BETWEEN ? AND ?
   AND de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
   AND ide.discriminador = 'ItemDocumentoEntrada'
   AND de.idTipoMovimentacao IN (${TIPOS_GRADE})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
 GROUP BY de.id
 ORDER BY MAX(DATE(de.dataEntrada)) DESC, de.id DESC
 `.trim();
@@ -1991,7 +2005,7 @@ ORDER BY MAX(DATE(de.dataEntrada)) DESC, de.id DESC
     const vistos = new Set<number>();
     for (const row of Array.isArray(rows) ? rows : []) {
       const id = toInt(row.idDocumento);
-      if (id <= 0 || vistos.has(id)) continue;
+      if (id <= 0 || vistos.has(id) || documentoOcultoNoDoubleCheckIn(id)) continue;
       vistos.add(id);
       ids.push(id);
     }

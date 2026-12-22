@@ -9,6 +9,7 @@ import {
   RECEBIMENTO_IDS_TIPOS_ENTRADA_EFETIVA_SQL,
 } from './recebimentoNomusRepository.js';
 import { PCP_ID_EMPRESA_SO_ACO } from './sql/sqlComprasEstoqueFragments.js';
+import { SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN } from './doubleCheckInDocumentosOcultos.js';
 import {
   documentoCarregaTarefaFinanceira,
   flagConfereComOrientacao,
@@ -212,6 +213,7 @@ FROM documentoestoque de
 INNER JOIN nfe ON nfe.idDocumentoEstoque = de.id
 WHERE de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
   AND de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL}, ${RECEBIMENTO_IDS_TIPOS_ENTRADA_EFETIVA_SQL})
+  ${SQL_EXCLUIR_DOCUMENTOS_OCULTOS_DOUBLE_CHECKIN}
   AND nfe.numero IS NOT NULL
   AND TRIM(LEADING '0' FROM TRIM(nfe.numero)) IN (${marcas})
 `.trim();
