@@ -32,6 +32,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SQL_SHOP9 = readFileSync(join(__dirname, 'sql', 'diarioContasPagarShop9.sql'), 'utf-8');
 const SQL_SHOP9_ABERTOS = readFileSync(join(__dirname, 'sql', 'diarioContasPagarShop9Abertos.sql'), 'utf-8');
+const SQL_SHOP9_ITENS_ABERTOS = readFileSync(join(__dirname, 'sql', 'diarioContasPagarShop9ItensAbertos.sql'), 'utf-8');
 
 /** Só Aço (1) e Só Móveis (2), como no recorte do diário. */
 const NOMUS_EMPRESAS = [1, 2];
@@ -247,6 +248,54 @@ WHERE af.idEmpresa IN (?, ?)
   AND af.idPedidoCompra IS NULL
   AND COALESCE(td.comentarios, af.comentarios, '') NOT LIKE '%DESCONTADO ANTECI%'
   AND af.idDocumentoEntrada IS NOT NULL
+`.trim();
+
+/** Documentos dos agendamentos P em aberto, sem recorte de vencimento. */
+const SQL_NOMUS_DOCUMENTO_ABERTOS = `
+SELECT
+  af.id AS idAgendamento,
+  pc.nome AS pedidoCompra,
+  u.nome AS usuarioLiberacao,
+  COALESCE(nfe.numero, de.numeroNFe, de.numeroDocumentoFiscal) AS notaFiscal,
+  ide.id AS idItem,
+  COALESCE(p.nome, ide.cProdXml, ide.nomeItem) AS codigoProduto,
+  COALESCE(p.descricao, ide.xProdXml, ide.nomeItem, p.nome) AS produtoDescricao,
+  ide.qtde AS qtde,
+  ide.valorUnitario AS valorUnitario,
+  ide.valorTotal AS valorTotal,
+  ide.valorDesconto AS valorDesconto,
+  ide.valorTotalComDesconto AS valorTotalComDesconto
+FROM agendamentofinanceiro af
+LEFT JOIN (
+  SELECT DISTINCT
+    idAgendamentoRecebimento,
+    CASE
+      WHEN comentarios LIKE '%DESCONTADO%' THEN 'DESCONTADO ANTECI'
+      ELSE NULL
+    END AS comentarios
+  FROM lancamentofinanceiro
+  WHERE idAgendamentoRecebimento IS NOT NULL
+    AND comentarios LIKE '%DESCONTADO%'
+) td ON td.idAgendamentoRecebimento = af.id
+LEFT JOIN documentoestoque de ON de.id = af.idDocumentoEntrada
+LEFT JOIN nfe ON nfe.idDocumentoEstoque = de.id
+LEFT JOIN itemdocumentoestoque ide ON ide.idDocumentoEstoque = de.id
+LEFT JOIN itemdocumentoestoque_itempedidocompra ideipc ON ideipc.idItemDocumentoEstoque = ide.id
+LEFT JOIN itempedidocompra ipc ON ipc.id = ideipc.idItemPedidoCompra
+LEFT JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
+LEFT JOIN usuario u ON u.id = ipc.idUsuarioLiberacao
+LEFT JOIN produto p ON p.id = COALESCE(ide.idProduto, ipc.idProduto)
+WHERE af.idEmpresa IN (?, ?)
+  AND af.discriminador = 'P'
+  AND af.idPedidoCompra IS NULL
+  AND COALESCE(td.comentarios, af.comentarios, '') NOT LIKE '%DESCONTADO ANTECI%'
+  AND af.idDocumentoEntrada IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM lancamentofinanceiro lf2
+    WHERE COALESCE(lf2.idAgendamentoPagamento, lf2.idAgendamentoRecebimento) = af.id
+      AND lf2.dataLancamento IS NOT NULL
+  )
 `.trim();
 
 const SQL_SHOP9_ITENS = `
@@ -644,7 +693,22 @@ async function queryShop9Abertos(): Promise<{ linhas: DiarioContaPagarLinha[]; e
   try {
     const result = await pool.request().query(SQL_SHOP9_ABERTOS);
     const list = (Array.isArray(result.recordset) ? result.recordset : []) as Record<string, unknown>[];
-    return { linhas: list.map((r) => mapShop9(r)) };
+    const linhas = list.map((r) => mapShop9(r));
+    const docs = new Map<number, DocAcum>();
+    let erroItens: string | undefined;
+    try {
+      const itens = await pool.request().query(SQL_SHOP9_ITENS_ABERTOS);
+      const rows = (Array.isArray(itens.recordset) ? itens.recordset : []) as Record<string, unknown>[];
+      for (const row of rows) {
+        const item = mapItemShop9(row);
+        acumularDocumento(docs, toNum(row.ordemFinanceira), null, null, item, item ? chaveItemShop9(item) : null);
+      }
+    } catch (err) {
+      erroItens = err instanceof Error ? err.message : String(err);
+      console.error('[diarioContasPagar] Shop9 itens abertos:', erroItens);
+    }
+    for (const linha of linhas) aplicarDocumento(linha, docs.get(linha.codigo), linha.notaFiscal);
+    return { linhas, erro: erroItens ? `Itens da nota: ${erroItens}` : undefined };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[diarioContasPagar] Shop9 abertos:', msg);
@@ -656,7 +720,33 @@ async function queryNomusAbertos(): Promise<{ linhas: DiarioContaPagarLinha[]; e
   try {
     const [rows] = await executarQueryNomus<Record<string, unknown>[]>(SQL_NOMUS_ABERTOS, [...NOMUS_EMPRESAS]);
     const list = Array.isArray(rows) ? rows : [];
-    return { linhas: list.map((r) => mapNomus(r)) };
+    const linhas = list.map((r) => mapNomus(r));
+    const docs = new Map<number, DocAcum>();
+    let erroItens: string | undefined;
+    try {
+      const [docRows] = await executarQueryNomus<Record<string, unknown>[]>(SQL_NOMUS_DOCUMENTO_ABERTOS, [...NOMUS_EMPRESAS]);
+      for (const row of Array.isArray(docRows) ? docRows : []) {
+        const item = mapItemNomus(row);
+        const idItem = idPositivo(row.idItem);
+        acumularDocumento(
+          docs,
+          toNum(row.idAgendamento),
+          texto(row.pedidoCompra),
+          texto(row.notaFiscal),
+          item,
+          idItem != null ? `ide:${idItem}` : item ? [item.produto, item.descricao, item.qtde, item.valorTotal].join('|') : null,
+          texto(row.usuarioLiberacao),
+        );
+      }
+    } catch (err) {
+      erroItens = err instanceof Error ? err.message : String(err);
+      console.error('[diarioContasPagar] Nomus documento abertos:', erroItens);
+    }
+    for (const linha of linhas) {
+      if (linha.idAgendamento == null) continue;
+      aplicarDocumento(linha, docs.get(linha.idAgendamento), null);
+    }
+    return { linhas, erro: erroItens ? `Itens da nota: ${erroItens}` : undefined };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[diarioContasPagar] Nomus abertos:', msg);
@@ -750,7 +840,7 @@ async function queryNomus(
 export async function queryDiarioContasPagar(params: {
   dataInicio: string;
   dataFim: string;
-  /** A grade de contas a pagar precisa dos itens. O painel de vencidos não. */
+  /** A grade de contas a pagar e a de vencidos precisam dos itens da nota. */
   incluirItens?: boolean;
 }): Promise<{
   linhas: DiarioContaPagarLinha[];

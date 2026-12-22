@@ -1175,8 +1175,11 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
   const aplicarCorLote = async (corHex: string | null) => {
     if (!editavel || aplicandoCor) return;
     const vistos = new Set<string>();
-    const itens = linhas.flatMap((l) => {
-      if (!selecionadas.has(chaveLinha(l)) || !(l.codigo > 0)) return [];
+    const fonte = aba === 'vencidos'
+      ? (vencidosRef.current?.linhasSelecionadas() ?? [])
+      : linhas.filter((l) => selecionadas.has(chaveLinha(l)));
+    const itens = fonte.flatMap((l) => {
+      if (!(l.codigo > 0)) return [];
       const chave = `${l.origem}:${l.codigo}`;
       if (vistos.has(chave)) return [];
       vistos.add(chave);
@@ -1193,6 +1196,7 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
       setLinhas((prev) =>
         prev.map((item) => (vistos.has(`${item.origem}:${item.codigo}`) ? { ...item, anotacaoCor: res.cor } : item)),
       );
+      vencidosRef.current?.aplicarAnotacaoCor(itens, res.cor);
       setAviso(
         res.cor
           ? `${res.atualizados.toLocaleString('pt-BR')} observação(ões) coloridas.`
@@ -1787,7 +1791,16 @@ export default function DiarioFinanceiroPage({ modo }: { modo?: DiarioFinanceiro
             ativo={aba === 'vencidos'}
             filtrosVisivel={filtrosVencidosVisivel}
             aprovacao={Boolean(modo?.aprovacao)}
+            resultadoAprovacao={Boolean(modo?.resultadoAprovacao)}
+            processoId={modo?.processoId}
             somenteLeitura={Boolean(modo && !modo.editavel && !modo.aprovacao)}
+            editavel={editavel}
+            dataProcesso={dataProcesso}
+            prioridadeDaLinha={prioridadeDaLinha}
+            rotuloPrioridade={rotuloPrioridade}
+            salvandoPrioridade={salvandoPrioridade}
+            onAlterarPrioridade={(linha, prioridade) => void alterarPrioridade(linha, prioridade)}
+            onAbrirItens={setItensModal}
             onAprovacaoChange={setAprovacaoVencidos}
             onResumo={onResumoVencidos}
           />

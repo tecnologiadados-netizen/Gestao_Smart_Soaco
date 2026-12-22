@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BarChart3, CalendarRange, ChartPie, Clock3, ListOrdered, Medal, RefreshCw, Wallet } from 'lucide-react';
@@ -19,17 +19,31 @@ import {
 } from 'recharts';
 import MultiSelectWithSearch from '../../../components/MultiSelectWithSearch';
 import {
+  aplicarCorAnotacoesDiario,
   fetchDiarioSubclassificacoes,
   fetchDiarioVencidosReprogramados,
+  obterResultadoAprovacaoDiario,
   type DiarioContaPagarLinha,
   type DiarioSubclassificacaoItem,
 } from '../../../api/diarioFinanceiro';
-import { useGradeFiltrosExcel } from '../../../hooks/useGradeFiltrosExcel';
+import {
+  DFC_PRIORIDADE_CHIP,
+  DFC_PRIORIDADE_LABEL_CURTO,
+  DFC_PRIORIDADES,
+  type DfcPrioridade,
+} from '../../../api/dfcPrioridade';
+import { FILTRO_COR_QUALQUER } from '../../../components/grade/GradeFiltroExcelPortal';
+import { compareRowsBySortLevels, useGradeFiltrosExcel } from '../../../hooks/useGradeFiltrosExcel';
 import { criarMatcherTextoLivre } from '../../../utils/textoLivreBusca';
+import { randomUUID } from '../../../utils/randomUUID';
 import { DiarioCabecalhoTh, DiarioGradeFiltroPortal } from './DiarioGradeCabecalho';
 import { BadgeCartorio, textoCartorio } from './cartorioDiario';
 import { DescricaoReprogramadaGrade, temMarcadorReprogramado } from './descricaoReprogramada';
-import { atualizarBancoAprovacaoSalvo, lerBancosAprovacaoSalvos } from './bancosAprovacaoStorage';
+import { atualizarBancoAprovacaoSalvo, chaveBancoAprovacao, lerBancosAprovacaoSalvos } from './bancosAprovacaoStorage';
+import { DiarioAnotacaoCelula } from './DiarioAnotacaoCelula';
+import { DiarioClassificarCorDialog, type NivelClassificacaoCor } from './DiarioClassificarCorDialog';
+import { DiarioPaletaCorExcel } from './DiarioPaletaCorExcel';
+import { corObservacaoDiario } from './coresObservacaoDiario';
 import {
   GradeColunasMenu,
   useGradeColunasExcel,
@@ -128,11 +142,43 @@ const COLUNAS_TITULOS_VENCIDOS = [
   { id: 'cartorio', label: 'Cartório' },
   { id: 'dias', label: 'Dias' },
   { id: 'empresa', label: 'Empresa' },
+  { id: 'conta', label: 'Conta' },
+  { id: 'forma', label: 'Forma de pagamento' },
   { id: 'fornecedor', label: 'Pessoa' },
   { id: 'descricao', label: 'Descrição' },
   { id: 'observacao', label: 'Comentários' },
+  { id: 'anotacao', label: 'Observação' },
+  { id: 'pc', label: 'Pedido de compra' },
   { id: 'saldo', label: 'Saldo a pagar', align: 'right' as const },
+  { id: 'nfe', label: 'NF' },
+  { id: 'prioridade', label: 'Prioridade' },
+  { id: 'itens', label: 'Itens', align: 'center' as const },
 ] as const;
+
+const LARGURAS_TITULOS_VENCIDOS: Record<string, number> = {
+  codigo: 86,
+  situacao: 105,
+  plano: 180,
+  subclassificacao: 180,
+  vencimento: 112,
+  reprogramado: 118,
+  cartorio: 90,
+  dias: 72,
+  empresa: 160,
+  conta: 170,
+  forma: 165,
+  fornecedor: 190,
+  descricao: 260,
+  observacao: 190,
+  anotacao: 190,
+  pc: 210,
+  saldo: 130,
+  nfe: 110,
+  banco: 170,
+  statusAprovacao: 140,
+  prioridade: 170,
+  itens: 72,
+};
 
 const COLUNAS_DETALHE_VENCIDOS = [
   { id: 'situacao', label: 'Situação' },
@@ -177,12 +223,24 @@ function textoCelulaVencidos(
     }
     case 'empresa':
       return empresaExibida(l);
+    case 'conta':
+      return texto(l.contaBancaria);
+    case 'forma':
+      return texto(l.formaPagamento);
     case 'fornecedor':
       return texto(l.fornecedor);
     case 'descricao':
       return texto(l.descricao);
     case 'observacao':
       return texto(l.observacao);
+    case 'anotacao':
+      return texto(l.anotacao);
+    case 'pc':
+      return texto(l.pedidoCompra);
+    case 'nfe':
+      return texto(l.notaFiscal);
+    case 'itens':
+      return (l.itens?.length ?? 0) > 0 ? 'Com itens' : VAZIO_CELULA;
     case 'saldo':
       return formatMoeda(l.saldo);
     default:
@@ -288,6 +346,14 @@ export type DiarioVencidosPainelHandle = {
   recarregar: () => void;
   atualizarSubclassificacoes: () => void;
   aplicarCartorio: (itens: Array<{ origem: DiarioContaPagarLinha['origem']; codigo: number }>, emCartorio: boolean) => void;
+  aplicarAnotacaoCor: (itens: Array<{ origem: DiarioContaPagarLinha['origem']; codigo: number }>, cor: string | null) => void;
+};
+
+export type DiarioPrioridadeLinha = {
+  override: DfcPrioridade | null;
+  plano: DfcPrioridade | null;
+  efetiva: DfcPrioridade | null;
+  chave: string | null;
 };
 
 export type DiarioVencidosAprovacaoSelecao = {
@@ -299,10 +365,29 @@ type DiarioVencidosPainelProps = {
   filtrosVisivel: boolean;
   ativo?: boolean;
   aprovacao?: boolean;
+  resultadoAprovacao?: boolean;
+  processoId?: number;
   somenteLeitura?: boolean;
+  editavel?: boolean;
+  dataProcesso: string;
+  prioridadeDaLinha: (linha: DiarioContaPagarLinha) => DiarioPrioridadeLinha;
+  rotuloPrioridade: (linha: DiarioContaPagarLinha) => string;
+  salvandoPrioridade?: string | null;
+  onAlterarPrioridade?: (linha: DiarioContaPagarLinha, prioridade: DfcPrioridade | null) => void;
+  onAbrirItens?: (linha: DiarioContaPagarLinha) => void;
   onAprovacaoChange?: (itens: DiarioVencidosAprovacaoSelecao[]) => void;
   onResumo?: (resumo: { linhas: number; selecionadas: number; loading: boolean }) => void;
 };
+
+function podeAprovarTitulo(l: DiarioContaPagarLinha): boolean {
+  return l.status === 'Em aberto' && l.codigo > 0 && Number(l.saldo) > 0;
+}
+
+function bancoDaLinha(bancos: Record<string, string>, l: DiarioContaPagarLinha): string {
+  return bancos[chaveSelecao(l)]?.trim()
+    || bancos[chaveBancoAprovacao(l.origem, l.codigo)]?.trim()
+    || '';
+}
 
 function ehVencido(l: DiarioContaPagarLinha, hoje: string): boolean {
   return l.status === 'Em aberto' && !!l.dataVencimento && l.dataVencimento.slice(0, 10) < hoje;
@@ -482,7 +567,16 @@ export const DiarioVencidosPainel = forwardRef<
   filtrosVisivel,
   ativo = true,
   aprovacao = false,
+  resultadoAprovacao = false,
+  processoId,
   somenteLeitura = false,
+  editavel = true,
+  dataProcesso,
+  prioridadeDaLinha,
+  rotuloPrioridade,
+  salvandoPrioridade = null,
+  onAlterarPrioridade,
+  onAbrirItens,
   onAprovacaoChange,
   onResumo,
 }, ref) {
@@ -494,7 +588,13 @@ export const DiarioVencidosPainel = forwardRef<
   const [origens, setOrigens] = useState('');
   const [situacoes, setSituacoes] = useState('');
   const [cartorioFiltro, setCartorioFiltro] = useState('');
+  const [statusAprovacaoFiltro, setStatusAprovacaoFiltro] = useState('');
   const [observacao, setObservacao] = useState('');
+  const [corObservacao, setCorObservacao] = useState('');
+  const [filtroCorHex, setFiltroCorHex] = useState<string | null>(null);
+  const [niveisCor, setNiveisCor] = useState<NivelClassificacaoCor[]>([]);
+  const [classificarCorAberto, setClassificarCorAberto] = useState(false);
+  const [aplicandoCor, setAplicandoCor] = useState(false);
   const [linhas, setLinhas] = useState<DiarioContaPagarLinha[]>([]);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -506,35 +606,36 @@ export const DiarioVencidosPainel = forwardRef<
   const [detalhe, setDetalhe] = useState<{ titulo: string; linhas: DiarioContaPagarLinha[] } | null>(null);
   const [dinamicoSubAberto, setDinamicoSubAberto] = useState(false);
   const [colunasAberto, setColunasAberto] = useState(false);
+  const headerCheckRef = useRef<HTMLInputElement>(null);
   const hoje = hojeYmd();
   const configuracaoColunasTitulos = useMemo(() => {
     const colunas: GradeColunaConfiguravel[] = COLUNAS_TITULOS_VENCIDOS.map((coluna) => ({
       ...coluna,
-      largura: {
-        codigo: 86,
-        situacao: 105,
-        plano: 180,
-        subclassificacao: 180,
-        vencimento: 112,
-        reprogramado: 118,
-        cartorio: 90,
-        dias: 72,
-        empresa: 160,
-        fornecedor: 190,
-        descricao: 260,
-        observacao: 190,
-        saldo: 130,
-        banco: 170,
-      }[coluna.id] ?? 140,
-      larguraMinima: 68,
+      largura: LARGURAS_TITULOS_VENCIDOS[coluna.id] ?? 140,
+      larguraMinima: coluna.id === 'itens' ? 60 : 68,
     }));
-    if (aprovacao) {
-      colunas.push({ id: 'banco', label: 'BANCO', largura: 170, larguraMinima: 110 });
+    if (!aprovacao && !resultadoAprovacao) return colunas;
+    const posicao = colunas.findIndex((coluna) => coluna.id === 'prioridade');
+    const extras: GradeColunaConfiguravel[] = [];
+    if (resultadoAprovacao) {
+      extras.push({
+        id: 'statusAprovacao',
+        label: 'STATUS DA APROVAÇÃO',
+        largura: LARGURAS_TITULOS_VENCIDOS.statusAprovacao,
+        larguraMinima: 110,
+      });
     }
+    extras.push({
+      id: 'banco',
+      label: 'BANCO',
+      largura: LARGURAS_TITULOS_VENCIDOS.banco,
+      larguraMinima: 110,
+    });
+    colunas.splice(posicao < 0 ? colunas.length : posicao, 0, ...extras);
     return colunas;
-  }, [aprovacao]);
+  }, [aprovacao, resultadoAprovacao]);
   const colunasTitulos = useGradeColunasExcel(
-    'financeiro.diario.vencidos.colunas.v1',
+    'financeiro.diario.vencidos.colunas.v2',
     configuracaoColunasTitulos,
   );
 
@@ -542,8 +643,26 @@ export const DiarioVencidosPainel = forwardRef<
     setLoading(true);
     setErro(null);
     try {
-      const res = await fetchDiarioVencidosReprogramados();
-      setLinhas(res.linhas);
+      const [res, resultado] = await Promise.all([
+        fetchDiarioVencidosReprogramados(),
+        resultadoAprovacao && processoId
+          ? obterResultadoAprovacaoDiario(processoId)
+          : Promise.resolve(null),
+      ]);
+      const aprovados = resultado == null
+        ? null
+        : new Map(resultado.map((item) => [`${item.origem}:${item.codigo}`, item]));
+      setLinhas(
+        res.linhas.map((linha) => {
+          if (!aprovados) return linha;
+          const resultadoLinha = aprovados.get(`${linha.origem}:${linha.codigo}`);
+          return {
+            ...linha,
+            statusAprovacao: resultadoLinha?.status ?? 'Reprogramado',
+            bancoAprovacao: resultadoLinha?.banco ?? '',
+          };
+        }),
+      );
       setSelecionadas(new Set());
       setBancosAprovacao(aprovacao ? lerBancosAprovacaoSalvos() : {});
       const partes = [res.erroShop9, res.erroNomus].filter(Boolean);
@@ -571,7 +690,7 @@ export const DiarioVencidosPainel = forwardRef<
         setErro((prev) => prev ?? (e instanceof Error ? e.message : String(e)));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [aprovacao, resultadoAprovacao, processoId]);
 
   const mapaSub = useMemo(() => montarMapaSubclassificacao(grupos), [grupos]);
 
@@ -593,27 +712,89 @@ export const DiarioVencidosPainel = forwardRef<
       if (fPlano.size > 0 && !fPlano.has(l.planoContas ?? '')) return false;
       if (fSub.size > 0 && !fSub.has(nomeSubclassificacao(l, mapaSub))) return false;
       if (fCartorio.size > 0 && !fCartorio.has(l.emCartorio ? 'Sim' : 'Não')) return false;
-      if (observacao.trim() && !casaObs(`${l.observacao ?? ''} ${l.descricao ?? ''}`)) return false;
+      if (statusAprovacaoFiltro && l.statusAprovacao !== statusAprovacaoFiltro) return false;
+      if (observacao.trim()) {
+        const texto = `${l.observacao ?? ''} ${l.descricao ?? ''} ${l.anotacao ?? ''}`;
+        if (!casaObs(texto)) return false;
+      }
+      if (corObservacao === 'sem' && l.anotacaoCor) return false;
+      if (corObservacao === 'com' && !l.anotacaoCor) return false;
       return true;
     });
-  }, [linhas, fornecedores, empresas, planos, subclassificacoes, origens, situacoes, cartorioFiltro, observacao, hoje, mapaSub]);
+  }, [linhas, fornecedores, empresas, planos, subclassificacoes, origens, situacoes, cartorioFiltro, statusAprovacaoFiltro, observacao, corObservacao, hoje, mapaSub]);
+
+  const coresCabecalho = useMemo(() => {
+    const usadas = new Set<string>();
+    let temSem = false;
+    for (const l of base) {
+      const cor = corObservacaoDiario(l.anotacaoCor);
+      if (cor) usadas.add(cor);
+      else temSem = true;
+    }
+    const lista: Array<{ id: string; hex: string | null }> = [...usadas].sort().map((hex) => ({ id: hex, hex }));
+    if (temSem) lista.push({ id: '', hex: null });
+    return lista;
+  }, [base]);
+
+  const linhasComCor = useMemo(() => {
+    if (filtroCorHex == null) return base;
+    if (filtroCorHex === FILTRO_COR_QUALQUER) {
+      return base.filter((l) => corObservacaoDiario(l.anotacaoCor) != null);
+    }
+    return base.filter((l) => (corObservacaoDiario(l.anotacaoCor) ?? '') === filtroCorHex);
+  }, [base, filtroCorHex]);
 
   const getCellTextTitulos = useCallback(
     (row: DiarioContaPagarLinha, colId: string) =>
-      colId === 'banco'
-        ? bancosAprovacao[chaveSelecao(row)] || VAZIO_CELULA
-        : textoCelulaVencidos(row, colId, mapaSub, hoje),
-    [bancosAprovacao, mapaSub, hoje],
+      colId === 'prioridade'
+        ? rotuloPrioridade(row) || VAZIO_CELULA
+        : colId === 'statusAprovacao'
+          ? row.statusAprovacao || VAZIO_CELULA
+        : colId === 'banco'
+          ? row.bancoAprovacao || bancoDaLinha(bancosAprovacao, row) || VAZIO_CELULA
+          : textoCelulaVencidos(row, colId, mapaSub, hoje),
+    [bancosAprovacao, mapaSub, hoje, rotuloPrioridade],
   );
   const valueForSortTitulos = useCallback(
-    (row: DiarioContaPagarLinha, colId: string) => valorOrdenacaoVencidos(row, colId, mapaSub, hoje),
-    [mapaSub, hoje],
+    (row: DiarioContaPagarLinha, colId: string) =>
+      colId === 'prioridade'
+        ? prioridadeDaLinha(row).efetiva ?? -1
+        : colId === 'statusAprovacao'
+          ? row.statusAprovacao || ''
+        : colId === 'banco'
+          ? row.bancoAprovacao || bancoDaLinha(bancosAprovacao, row) || ''
+          : valorOrdenacaoVencidos(row, colId, mapaSub, hoje),
+    [bancosAprovacao, mapaSub, hoje, prioridadeDaLinha],
+  );
+  const compareRowsTitulos = useCallback(
+    (
+      a: DiarioContaPagarLinha,
+      b: DiarioContaPagarLinha,
+      levels: { id: string; dir: 'asc' | 'desc' }[],
+      getSortValue: (row: DiarioContaPagarLinha, columnId: string) => string | number,
+    ) => {
+      if (niveisCor.length > 0 && levels.some((nivel) => nivel.id === 'anotacao')) {
+        const corA = corObservacaoDiario(a.anotacaoCor) ?? '';
+        const corB = corObservacaoDiario(b.anotacaoCor) ?? '';
+        for (const nivel of niveisCor) {
+          const aCombina = corA === nivel.corId;
+          const bCombina = corB === nivel.corId;
+          if (aCombina === bCombina) continue;
+          if (nivel.posicao === 'superior') return aCombina ? -1 : 1;
+          return aCombina ? 1 : -1;
+        }
+        return 0;
+      }
+      return compareRowsBySortLevels(a, b, levels, getSortValue);
+    },
+    [niveisCor],
   );
   const gradeTitulos = useGradeFiltrosExcel({
-    rows: base,
+    rows: linhasComCor,
     columnIds: configuracaoColunasTitulos.map((c) => c.id),
     getCellText: getCellTextTitulos,
     valueForSort: valueForSortTitulos,
+    compareRows: compareRowsTitulos,
     dateColumnIds: ['vencimento'],
   });
   const titulosExibidos = gradeTitulos.rowsExibidas;
@@ -710,7 +891,7 @@ export const DiarioVencidosPainel = forwardRef<
       ? []
       : titulosExibidos.filter((linha) =>
           aprovacao
-            ? linha.status === 'Em aberto' && linha.codigo > 0 && Number(linha.saldo) > 0
+            ? podeAprovarTitulo(linha)
             : podeAlterar(linha))),
     [aprovacao, somenteLeitura, titulosExibidos],
   );
@@ -739,7 +920,7 @@ export const DiarioVencidosPainel = forwardRef<
     }
     onAprovacaoChange(marcadasAprovacao.map((linha) => ({
       linha,
-      banco: bancosAprovacao[chaveSelecao(linha)]?.trim() ?? '',
+      banco: bancoDaLinha(bancosAprovacao, linha),
     })));
   }, [aprovacao, bancosAprovacao, marcadasAprovacao, onAprovacaoChange]);
 
@@ -752,7 +933,12 @@ export const DiarioVencidosPainel = forwardRef<
       setOrigens('');
       setSituacoes('');
       setCartorioFiltro('');
+      setStatusAprovacaoFiltro('');
       setObservacao('');
+      setCorObservacao('');
+      setFiltroCorHex(null);
+      setNiveisCor([]);
+      setClassificarCorAberto(false);
       gradeTitulos.limparFiltrosGrade();
     },
     linhasVisiveis: () => titulosExibidos,
@@ -799,6 +985,12 @@ export const DiarioVencidosPainel = forwardRef<
           : prev,
       );
     },
+    aplicarAnotacaoCor: (itens, cor) => {
+      const chaves = new Set(itens.map((it) => `${it.origem}:${it.codigo}`));
+      setLinhas((prev) =>
+        prev.map((item) => (chaves.has(`${item.origem}:${item.codigo}`) ? { ...item, anotacaoCor: cor } : item)),
+      );
+    },
   }), [base, titulosExibidos, marcadas, hoje, onResumo, gradeTitulos.limparFiltrosGrade]);
 
   const abrirDetalhe = (titulo: string, linhasDetalhe: DiarioContaPagarLinha[]) => {
@@ -812,11 +1004,48 @@ export const DiarioVencidosPainel = forwardRef<
     );
   };
 
+  const qtdSelecionadaVisivel = marcadas.length;
+  const todosVisiveisMarcados = elegiveis.length > 0 && qtdSelecionadaVisivel === elegiveis.length;
+
+  useEffect(() => {
+    const el = headerCheckRef.current;
+    if (!el) return;
+    el.indeterminate = qtdSelecionadaVisivel > 0 && !todosVisiveisMarcados;
+  }, [qtdSelecionadaVisivel, todosVisiveisMarcados]);
+
+  const aplicarCorLote = async (corHex: string | null) => {
+    if (!editavel || aplicandoCor) return;
+    const vistos = new Set<string>();
+    const itens = marcadas.flatMap((l) => {
+      if (!(l.codigo > 0)) return [];
+      const chave = `${l.origem}:${l.codigo}`;
+      if (vistos.has(chave)) return [];
+      vistos.add(chave);
+      return [{ origem: l.origem, codigo: l.codigo }];
+    });
+    if (itens.length === 0) {
+      setErro('Marque ao menos um título na grade para aplicar a cor.');
+      return;
+    }
+    setAplicandoCor(true);
+    setErro(null);
+    try {
+      const res = await aplicarCorAnotacoesDiario({ itens, cor: corHex, dataProcesso });
+      setLinhas((prev) =>
+        prev.map((item) => (vistos.has(`${item.origem}:${item.codigo}`) ? { ...item, anotacaoCor: res.cor } : item)),
+      );
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAplicandoCor(false);
+    }
+  };
+
   const renderCelulaTitulo = (colId: string, l: DiarioContaPagarLinha, dias: number | null) => {
     const style = colunasTitulos.estiloColuna(colId);
     switch (colId) {
       case 'codigo':
-        return <td key={colId} style={style} className="px-2 py-1.5 tabular-nums">{l.codigoClassificacao ?? '—'}</td>;
+        return <td key={colId} style={style} className="px-2 py-1.5 whitespace-nowrap tabular-nums">{l.codigoClassificacao != null && l.codigoClassificacao > 0 ? l.codigoClassificacao : '—'}</td>;
       case 'situacao':
         return <td key={colId} style={style} className="px-2 py-1.5 whitespace-nowrap normal-case"><BadgeSituacao status={l.status} /></td>;
       case 'plano':
@@ -833,35 +1062,112 @@ export const DiarioVencidosPainel = forwardRef<
         return <td key={colId} style={style} className="px-2 py-1.5 tabular-nums">{dias ?? '—'}</td>;
       case 'empresa':
         return <td key={colId} style={style} className="truncate px-2 py-1.5" title={empresaExibida(l)}>{empresaExibida(l)}</td>;
+      case 'conta':
+        return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.contaBancaria ?? ''}>{l.contaBancaria ?? '—'}</td>;
+      case 'forma':
+        return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.formaPagamento ?? ''}>{l.formaPagamento ?? '—'}</td>;
       case 'fornecedor':
         return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.fornecedor ?? ''}>{l.fornecedor ?? '—'}</td>;
       case 'descricao':
         return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.descricao ?? ''}><DescricaoReprogramadaGrade texto={l.descricao} /></td>;
       case 'observacao':
         return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.observacao ?? ''}>{l.observacao ?? '—'}</td>;
+      case 'anotacao':
+        return (
+          <td key={colId} style={style} className="px-1 py-1 align-top normal-case">
+            <DiarioAnotacaoCelula
+              linha={l}
+              dataProcesso={dataProcesso}
+              somenteLeitura={!editavel}
+              onGravada={(gravado) => {
+                setLinhas((prev) => prev.map((item) => item.origem === l.origem && item.codigo === l.codigo ? { ...item, anotacao: gravado.texto, anotacaoCor: gravado.cor } : item));
+              }}
+            />
+          </td>
+        );
+      case 'pc':
+        return <td key={colId} style={style} className="truncate px-2 py-1.5" title={l.pedidoCompra ?? ''}>{l.pedidoCompra ?? '—'}</td>;
       case 'saldo':
         return <td key={colId} style={style} className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatMoeda(l.saldo)}</td>;
+      case 'nfe':
+        return <td key={colId} style={style} className="truncate px-2 py-1.5 whitespace-nowrap" title={l.notaFiscal ?? ''}>{l.notaFiscal ?? '—'}</td>;
+      case 'statusAprovacao':
+        return (
+          <td key={colId} style={style} className="px-2 py-1.5 whitespace-nowrap">
+            <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              l.statusAprovacao === 'Aprovado'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                : 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200'
+            }`}>
+              {l.statusAprovacao ?? '—'}
+            </span>
+          </td>
+        );
       case 'banco': {
+        if (resultadoAprovacao) {
+          return (
+            <td key={colId} style={style} className="px-2 py-1.5 font-medium normal-case">
+              {l.bancoAprovacao?.toLocaleUpperCase('pt-BR') || '—'}
+            </td>
+          );
+        }
         const chave = chaveSelecao(l);
         return (
           <td key={colId} style={style} className="px-1 py-1 normal-case">
             <input
               type="text"
-              value={bancosAprovacao[chave] ?? ''}
+              value={bancoDaLinha(bancosAprovacao, l)}
               maxLength={100}
-              disabled={!selecionadas.has(chave)}
+              disabled={!podeAprovarTitulo(l)}
               onChange={(evento) => {
                 const banco = evento.target.value.toLocaleUpperCase('pt-BR');
                 atualizarBancoAprovacaoSalvo(chave, banco);
-                setBancosAprovacao((atual) => ({ ...atual, [chave]: banco }));
+                atualizarBancoAprovacaoSalvo(chaveBancoAprovacao(l.origem, l.codigo), banco);
+                setBancosAprovacao((atual) => ({
+                  ...atual,
+                  [chave]: banco,
+                  [chaveBancoAprovacao(l.origem, l.codigo)]: banco,
+                }));
               }}
               placeholder="Digite o banco"
-              aria-label={`Banco da conta vencida ${l.codigo}`}
+              aria-label={`Banco da conta ${l.codigo}`}
               className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-xs uppercase text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-700"
             />
           </td>
         );
       }
+      case 'prioridade': {
+        const prio = prioridadeDaLinha(l);
+        const salvandoPrio = prio.chave != null && salvandoPrioridade === prio.chave;
+        return (
+          <td key={colId} style={style} className="px-2 py-1.5">
+            {prio.chave == null ? <span className="text-slate-400">—</span> : (
+              <select
+                value={prio.override ?? ''}
+                disabled={salvandoPrio || !editavel}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  onAlterarPrioridade?.(l, v === '' ? null : (Number(v) as DfcPrioridade));
+                }}
+                className={`w-full rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] dark:border-slate-600 dark:bg-slate-700 ${prio.efetiva != null ? `${DFC_PRIORIDADE_CHIP[prio.efetiva]} font-semibold` : ''}`}
+              >
+                <option value="">{prio.override == null && prio.plano != null ? `${prio.plano} — ${DFC_PRIORIDADE_LABEL_CURTO[prio.plano]}` : prio.override == null ? '— Sem prioridade —' : '— Remover —'}</option>
+                {DFC_PRIORIDADES.filter((p) => prio.override != null || prio.plano == null || p !== prio.plano).map((p) => <option key={p} value={p}>{p} — {DFC_PRIORIDADE_LABEL_CURTO[p]}</option>)}
+              </select>
+            )}
+          </td>
+        );
+      }
+      case 'itens':
+        return (
+          <td key={colId} style={style} className="px-2 py-1.5 text-center">
+            {(l.itens?.length ?? 0) > 0 ? (
+              <button type="button" onClick={() => onAbrirItens?.(l)} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-slate-700" title="Ver itens da nota" aria-label={`Ver itens da nota ${l.notaFiscal ?? l.codigo}`}>
+                <svg className="h-4 w-4 text-primary-700 dark:text-primary-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h10" /></svg>
+              </button>
+            ) : <span className="text-slate-300">—</span>}
+          </td>
+        );
       default:
         return null;
     }
@@ -909,8 +1215,36 @@ export const DiarioVencidosPainel = forwardRef<
           <FiltroMulti label="Cartório" placeholder="Todos" options={['Sim', 'Não']} value={cartorioFiltro} onChange={setCartorioFiltro} optionLabel="cartório" minWidth="110px" disabled={loading} />
           <div className="w-44">
             <label className={FILTRO_LABEL_CLASS}>Observações</label>
-            <input type="search" value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Descrição ou comentário" className={FILTRO_INPUT_CLASS} />
+            <input type="search" value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Descrição, comentário ou observação" className={FILTRO_INPUT_CLASS} />
           </div>
+          <div className="w-44">
+            <label className={FILTRO_LABEL_CLASS}>Cor da observação</label>
+            <select
+              value={corObservacao}
+              onChange={(e) => setCorObservacao(e.target.value)}
+              className={FILTRO_INPUT_CLASS}
+              disabled={loading}
+            >
+              <option value="">Todas</option>
+              <option value="sem">Sem cor</option>
+              <option value="com">Com cor</option>
+            </select>
+          </div>
+          {resultadoAprovacao ? (
+            <div className="w-40">
+              <label className={FILTRO_LABEL_CLASS}>Status da aprovação</label>
+              <select
+                value={statusAprovacaoFiltro}
+                onChange={(e) => setStatusAprovacaoFiltro(e.target.value)}
+                className={FILTRO_INPUT_CLASS}
+                disabled={loading}
+              >
+                <option value="">Todos</option>
+                <option value="Aprovado">Aprovados</option>
+                <option value="Reprogramado">Reprogramados</option>
+              </select>
+            </div>
+          ) : null}
           <button
             type="button"
             disabled={loading}
@@ -919,6 +1253,10 @@ export const DiarioVencidosPainel = forwardRef<
           >
             {loading ? 'Buscando…' : 'Buscar'}
           </button>
+          <DiarioPaletaCorExcel
+            disabled={!editavel || aplicandoCor || marcadas.length === 0}
+            onEscolher={(cor) => void aplicarCorLote(cor)}
+          />
         </div> : null}
       </div>
 
@@ -927,7 +1265,17 @@ export const DiarioVencidosPainel = forwardRef<
       ) : null}
 
       <p className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
-        {base.length.toLocaleString('pt-BR')} título(s) em aberto: vencidos (qualquer data) ou reprogramados (qualquer data). Contas já baixadas não entram.
+        {resultadoAprovacao
+          ? 'Consulta somente leitura. Use o filtro de status para separar aprovados e reprogramados.'
+          : `${selecionadas.size.toLocaleString('pt-BR')} selecionado(s). `}
+        {aprovacao
+          ? 'Apenas as contas marcadas serão aprovadas; informe o Banco em cada uma.'
+          : resultadoAprovacao
+            ? ''
+            : `${base.length.toLocaleString('pt-BR')} título(s) em aberto: vencidos (qualquer data) ou reprogramados (qualquer data). Contas já baixadas não entram.`}
+        {linhasComCor.length !== titulosExibidos.length
+          ? ` ${titulosExibidos.length.toLocaleString('pt-BR')} de ${linhasComCor.length.toLocaleString('pt-BR')} na grade.`
+          : ''}
       </p>
 
       <div className="min-h-0 flex-1 overflow-auto pb-4">
@@ -1129,14 +1477,15 @@ export const DiarioVencidosPainel = forwardRef<
               <tr>
                 <th className="sticky top-0 z-20 w-8 bg-primary-600 px-2 py-2">
                   <input
+                    ref={headerCheckRef}
                     type="checkbox"
-                    aria-label="Selecionar títulos em aberto"
-                    checked={elegiveis.length > 0 && marcadas.length === elegiveis.length}
+                    aria-label={aprovacao ? 'Selecionar todas as contas visíveis para aprovação' : 'Selecionar todos os títulos em aberto'}
+                    checked={todosVisiveisMarcados}
                     disabled={elegiveis.length === 0}
                     onChange={() => {
                       setSelecionadas((prev) => {
                         const next = new Set(prev);
-                        if (marcadas.length === elegiveis.length) {
+                        if (todosVisiveisMarcados) {
                           for (const l of elegiveis) next.delete(chaveSelecao(l));
                         } else {
                           for (const l of elegiveis) next.add(chaveSelecao(l));
@@ -1144,6 +1493,7 @@ export const DiarioVencidosPainel = forwardRef<
                         return next;
                       });
                     }}
+                    className="rounded border-white/70 text-primary-600 focus:ring-primary-500 disabled:opacity-40"
                   />
                 </th>
                 {colunasTitulos.colunasVisiveis.map((col) => (
@@ -1154,6 +1504,7 @@ export const DiarioVencidosPainel = forwardRef<
                     grade={gradeTitulos}
                     colunas={colunasTitulos}
                     align={col.align ?? 'left'}
+                    filtroExtraAtivo={col.id === 'anotacao' && (filtroCorHex != null || niveisCor.length > 0)}
                     className="sticky top-0 bg-primary-600"
                   />
                 ))}
@@ -1171,17 +1522,19 @@ export const DiarioVencidosPainel = forwardRef<
               ) : titulosExibidos.map((l, i) => {
                 const dias = diasAtrasoTitulo(l, hoje);
                 const chave = chaveSelecao(l);
-                const alteravel = !somenteLeitura && (
-                  aprovacao
-                    ? l.status === 'Em aberto' && l.codigo > 0 && Number(l.saldo) > 0
-                    : podeAlterar(l)
-                );
+                const bloqueio = somenteLeitura
+                  ? 'Processo aprovado disponível somente para consulta.'
+                  : aprovacao
+                    ? (podeAprovarTitulo(l) ? null : 'Somente contas em aberto com saldo podem ser aprovadas.')
+                    : (podeAlterar(l) ? null : 'Título baixado não pode ser reprogramado.');
+                const alteravel = bloqueio == null;
                 return (
                   <tr key={`${l.origem}-${l.codigo}-${i}`} className="border-t border-slate-100 text-slate-800 dark:border-slate-700/80 dark:text-slate-100">
                     <td className="px-2 py-1.5">
                       <input
                         type="checkbox"
-                        aria-label="Selecionar título"
+                        aria-label={bloqueio ? bloqueio : `Selecionar título ${l.codigo}`}
+                        title={bloqueio ?? `Selecionar título ${l.codigo}`}
                         checked={selecionadas.has(chave)}
                         disabled={!alteravel}
                         onChange={() => {
@@ -1193,6 +1546,7 @@ export const DiarioVencidosPainel = forwardRef<
                             return next;
                           });
                         }}
+                        className="rounded border-slate-400 text-primary-600 focus:ring-primary-500 disabled:opacity-40"
                       />
                     </td>
                     {colunasTitulos.colunasVisiveis.map((coluna) => renderCelulaTitulo(coluna.id, l, dias))}
@@ -1204,7 +1558,46 @@ export const DiarioVencidosPainel = forwardRef<
         </div>
       )}
       </div>
-      {subaba === 'titulos' ? <DiarioGradeFiltroPortal grade={gradeTitulos} zIndex={14000} /> : null}
+      {subaba === 'titulos' ? (
+        <DiarioGradeFiltroPortal
+          grade={gradeTitulos}
+          zIndex={14000}
+          onOrdenacaoTexto={() => setNiveisCor([])}
+          filtroCor={{
+            cores: coresCabecalho,
+            filtroId: filtroCorHex,
+            ordemId: niveisCor.length === 1 ? niveisCor[0].corId : null,
+            onClassificar: (id) => {
+              const desligar = niveisCor.length === 1 && niveisCor[0].corId === id && niveisCor[0].posicao === 'superior';
+              setNiveisCor(desligar ? [] : [{ id: randomUUID(), corId: id, posicao: 'superior' }]);
+              gradeTitulos.setSortState(desligar ? null : { key: 'anotacao', direction: 'asc' });
+              gradeTitulos.setSortLevels([]);
+              gradeTitulos.fecharFiltroExcel();
+            },
+            onAbrirClassificacao: () => {
+              gradeTitulos.fecharFiltroExcel();
+              setClassificarCorAberto(true);
+            },
+            onFiltrar: (id) => {
+              setFiltroCorHex(id);
+              gradeTitulos.fecharFiltroExcel();
+            },
+          }}
+        />
+      ) : null}
+      {classificarCorAberto ? (
+        <DiarioClassificarCorDialog
+          cores={coresCabecalho}
+          niveis={niveisCor}
+          onCancelar={() => setClassificarCorAberto(false)}
+          onConfirmar={(niveis) => {
+            setNiveisCor(niveis);
+            gradeTitulos.setSortState({ key: 'anotacao', direction: 'asc' });
+            gradeTitulos.setSortLevels([]);
+            setClassificarCorAberto(false);
+          }}
+        />
+      ) : null}
       {dinamicoSubAberto ? (
         <ModalDinamico
           tituloLinha="SubClassificação"
