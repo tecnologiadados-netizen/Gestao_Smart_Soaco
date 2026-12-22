@@ -55,7 +55,6 @@ export function MenuNotificacaoDot({
         onBlur={() => setAberto(false)}
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="menu-notif-dot__ping" aria-hidden />
         <span className="menu-notif-dot__core" aria-hidden />
       </span>
       {aberto &&
