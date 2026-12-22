@@ -13,7 +13,7 @@ import {
   type ProdutoTaxa,
 } from './conciliacaoCartoesTaxasPadrao.js';
 
-export type SituacaoTaxa = 'ok' | 'divergente' | 'sem_cadastro';
+export type SituacaoTaxa = 'ok' | 'positiva' | 'negativa' | 'sem_cadastro';
 
 export type ConferenciaTaxa = {
   taxaCadastradaPct: number | null;
@@ -48,6 +48,15 @@ export function pctTaxa(valorTaxa: number | null, valorBruto: number): number | 
 
 function perto(a: number, b: number, tol: number): boolean {
   return Math.abs(a - b) <= tol;
+}
+
+function absTaxa(v: number | null | undefined): number | null {
+  if (v == null || !Number.isFinite(v)) return null;
+  return Math.abs(v);
+}
+
+function sentidoCobranca(cobrado: number, esperado: number): 'positiva' | 'negativa' {
+  return cobrado < esperado ? 'positiva' : 'negativa';
 }
 
 function semAcento(v: string): string {
@@ -102,7 +111,8 @@ export function conferirTaxaTitulo(opts: {
   cieloValorBruto?: number | null;
   cieloValorLiquido?: number | null;
 }): ConferenciaTaxa {
-  const taxaShop9Pct = pctTaxa(opts.valorTaxaShop9, opts.valorBruto);
+  const valorTaxaShop9 = Math.abs(opts.valorTaxaShop9);
+  const taxaShop9Pct = pctTaxa(valorTaxaShop9, opts.valorBruto);
   const modalidade = identificarModalidadeTaxa(opts);
   const sem = (motivo: string): ConferenciaTaxa => ({
     taxaCadastradaPct: null,
@@ -125,44 +135,62 @@ export function conferirTaxaTitulo(opts: {
   }
 
   const esperado = valorTaxaEsperado(opts.valorBruto, taxaCadastradaPct);
-  const shop9Ok = perto(opts.valorTaxaShop9, esperado, TOLERANCIA_VALOR);
+  const shop9Ok = perto(valorTaxaShop9, esperado, TOLERANCIA_VALOR);
   const partes: string[] = [];
   if (!shop9Ok) {
     partes.push(
-      `Shop9 descontou ${opts.valorTaxaShop9.toFixed(2)} e o esperado é ${esperado.toFixed(2)} (${modalidade.rotulo} ${taxaCadastradaPct.toFixed(2)}%)`,
+      `Shop9 descontou ${valorTaxaShop9.toFixed(2)} e o esperado é ${esperado.toFixed(2)} (${modalidade.rotulo} ${taxaCadastradaPct.toFixed(2)}%)`,
     );
   }
 
-  const brutoCielo = opts.cieloValorBruto ?? null;
-  let taxaCielo = opts.cieloTaxaPct ?? null;
-  let valorTaxaCielo = opts.cieloValorTaxa ?? null;
-  if (valorTaxaCielo == null && brutoCielo != null && opts.cieloValorLiquido != null) {
-    valorTaxaCielo = round2(brutoCielo - opts.cieloValorLiquido);
+  const brutoCielo = absTaxa(opts.cieloValorBruto ?? null);
+  let taxaCielo = absTaxa(opts.cieloTaxaPct ?? null);
+  let valorTaxaCielo = absTaxa(opts.cieloValorTaxa ?? null);
+  const liquidoCielo = absTaxa(opts.cieloValorLiquido ?? null);
+  if (valorTaxaCielo == null && brutoCielo != null && liquidoCielo != null) {
+    valorTaxaCielo = round2(Math.abs(brutoCielo - liquidoCielo));
   }
   if (taxaCielo == null && valorTaxaCielo != null && brutoCielo != null && brutoCielo > 0) {
     taxaCielo = pctTaxa(valorTaxaCielo, brutoCielo);
   }
 
   let cieloOk = true;
-  if (taxaCielo != null && !perto(taxaCielo, taxaCadastradaPct, TOLERANCIA_PCT)) {
-    cieloOk = false;
-    partes.push(`Cielo aplicou ${taxaCielo.toFixed(2)}% e o cadastro é ${taxaCadastradaPct.toFixed(2)}%`);
-  } else if (valorTaxaCielo != null && brutoCielo != null) {
+  let cobradoCielo: number | null = null;
+  let esperadoCieloCmp: number | null = null;
+  let comparouPercentual = false;
+  if (valorTaxaCielo != null && brutoCielo != null && brutoCielo > 0) {
     const esperadoCielo = valorTaxaEsperado(brutoCielo, taxaCadastradaPct);
+    cobradoCielo = valorTaxaCielo;
+    esperadoCieloCmp = esperadoCielo;
     if (!perto(valorTaxaCielo, esperadoCielo, TOLERANCIA_VALOR)) {
       cieloOk = false;
       partes.push(
         `Cielo descontou ${valorTaxaCielo.toFixed(2)} e o esperado é ${esperadoCielo.toFixed(2)}`,
       );
     }
+  } else if (taxaCielo != null && !perto(taxaCielo, taxaCadastradaPct, TOLERANCIA_PCT)) {
+    cieloOk = false;
+    comparouPercentual = true;
+    cobradoCielo = taxaCielo;
+    esperadoCieloCmp = taxaCadastradaPct;
+    partes.push(`Cielo aplicou ${taxaCielo.toFixed(2)}% e o cadastro é ${taxaCadastradaPct.toFixed(2)}%`);
   }
 
   const ok = shop9Ok && cieloOk;
+  let situacaoTaxa: SituacaoTaxa = 'ok';
+  if (!ok) {
+    const tol = comparouPercentual ? TOLERANCIA_PCT : TOLERANCIA_VALOR;
+    if (cobradoCielo != null && esperadoCieloCmp != null && !perto(cobradoCielo, esperadoCieloCmp, tol)) {
+      situacaoTaxa = sentidoCobranca(cobradoCielo, esperadoCieloCmp);
+    } else {
+      situacaoTaxa = sentidoCobranca(valorTaxaShop9, esperado);
+    }
+  }
   return {
     taxaCadastradaPct,
     valorTaxaEsperado: esperado,
     taxaShop9Pct,
-    situacaoTaxa: ok ? 'ok' : 'divergente',
+    situacaoTaxa,
     motivoTaxa: ok
       ? `Desconto confere com ${modalidade.rotulo} ${taxaCadastradaPct.toFixed(2)}%`
       : partes.join('. '),

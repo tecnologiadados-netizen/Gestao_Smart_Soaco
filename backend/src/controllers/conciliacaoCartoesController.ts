@@ -13,6 +13,24 @@ import {
   salvarTaxasCartao,
   type TaxasCartao,
 } from '../data/conciliacaoCartoesTaxasRepository.js';
+import {
+  baixarTitulosCartaoShop9,
+  listarContasBaixaCartao,
+  type TituloParaBaixa,
+} from '../data/conciliacaoCartoesBaixa.js';
+
+function ymdQuery(v: unknown): string | null {
+  const s = String(v ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+function filtroDatas(req: Request): { dataDe: string | null; dataAte: string | null } {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return {
+    dataDe: ymdQuery(req.query.dataDe) ?? ymdQuery(body.dataDe),
+    dataAte: ymdQuery(req.query.dataAte) ?? ymdQuery(body.dataAte),
+  };
+}
 
 function aplicarTaxas(titulos: TituloCruzado[], taxas: TaxasCartao): TituloCruzado[] {
   return titulos.map((t) => {
@@ -44,6 +62,8 @@ function resumoDe(
   return {
     titulos: titulos.length,
     valorTitulos: titulos.reduce((s, t) => s + t.valor, 0),
+    conferidos: qtd('conferido'),
+    valorConferido: soma('conferido'),
     conciliados: qtd('conciliado'),
     valorConciliado: soma('conciliado'),
     divergentes: qtd('divergente'),
@@ -55,7 +75,9 @@ function resumoDe(
     credito: titulos.filter((t) => t.tipoCartao === 'C').length,
     debito: titulos.filter((t) => t.tipoCartao === 'D').length,
     taxaOk: titulos.filter((t) => t.situacaoTaxa === 'ok').length,
-    taxaDivergente: titulos.filter((t) => t.situacaoTaxa === 'divergente').length,
+    taxaPositiva: titulos.filter((t) => t.situacaoTaxa === 'positiva').length,
+    taxaNegativa: titulos.filter((t) => t.situacaoTaxa === 'negativa').length,
+    taxaDivergente: titulos.filter((t) => t.situacaoTaxa === 'positiva' || t.situacaoTaxa === 'negativa').length,
     taxas,
   };
 }
@@ -82,8 +104,8 @@ function payloadBase(
 }
 
 /** GET /api/financeiro/conciliacao-cartoes */
-export async function getConciliacaoCartoes(_req: Request, res: Response): Promise<void> {
-  const { titulos, erro } = await listarTitulosCartaoShop9Abertos();
+export async function getConciliacaoCartoes(req: Request, res: Response): Promise<void> {
+  const { titulos, erro } = await listarTitulosCartaoShop9Abertos(filtroDatas(req));
   if (erro && titulos.length === 0) {
     res.status(503).json({ error: erro });
     return;
@@ -112,6 +134,18 @@ export function putConciliacaoCartoesTaxas(req: Request, res: Response): void {
   }
 }
 
+/** GET /api/financeiro/conciliacao-cartoes/contas */
+export async function getConciliacaoCartoesContas(_req: Request, res: Response): Promise<void> {
+  try {
+    const contas = await listarContasBaixaCartao();
+    const sugerida = contas.find((c) => /cielo/i.test(c.nome)) ?? null;
+    res.json({ contas, sugerida });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    res.status(503).json({ error: msg });
+  }
+}
+
 /** POST /api/financeiro/conciliacao-cartoes/cruzar — multipart arquivo */
 export async function postConciliacaoCartoesCruzar(req: Request, res: Response): Promise<void> {
   const file = req.file;
@@ -119,7 +153,7 @@ export async function postConciliacaoCartoesCruzar(req: Request, res: Response):
     res.status(400).json({ error: 'Envie o arquivo de importação da Cielo.' });
     return;
   }
-  const { titulos, erro } = await listarTitulosCartaoShop9Abertos();
+  const { titulos, erro } = await listarTitulosCartaoShop9Abertos(filtroDatas(req));
   if (erro && titulos.length === 0) {
     res.status(503).json({ error: erro });
     return;
@@ -153,4 +187,38 @@ export async function postConciliacaoCartoesCruzar(req: Request, res: Response):
       avisos: [...(erro ? [erro] : []), ...lido.avisos],
     }),
   );
+}
+
+/** POST /api/financeiro/conciliacao-cartoes/conciliar */
+export async function postConciliacaoCartoesConciliar(req: Request, res: Response): Promise<void> {
+  const body = (req.body ?? {}) as {
+    dataQuitacao?: string;
+    ordemContaBancaria?: number | null;
+    titulos?: TituloParaBaixa[];
+  };
+  const dataQuitacao = ymdQuery(body.dataQuitacao);
+  if (!dataQuitacao) {
+    res.status(400).json({ error: 'Informe a data da baixa.' });
+    return;
+  }
+  const titulos = Array.isArray(body.titulos) ? body.titulos : [];
+  if (titulos.length === 0) {
+    res.status(400).json({ error: 'Selecione ao menos um título conferido ou divergente.' });
+    return;
+  }
+  try {
+    const resultado = await baixarTitulosCartaoShop9({
+      titulos: titulos.map((t) => ({
+        ordemFinanceira: Number(t.ordemFinanceira) || 0,
+        cieloValorLiquido: t.cieloValorLiquido ?? null,
+        cieloValorTaxa: t.cieloValorTaxa ?? null,
+      })),
+      dataQuitacao,
+      ordemContaBancaria: body.ordemContaBancaria != null ? Number(body.ordemContaBancaria) : null,
+    });
+    res.json(resultado);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    res.status(400).json({ error: msg });
+  }
 }

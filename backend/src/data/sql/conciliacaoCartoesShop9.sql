@@ -5,6 +5,9 @@
 SELECT
   fc.Ordem AS ordemFinanceira,
   fc.Ordem_Filial AS ordemFilial,
+  fc.Ordem_Caixa AS ordemCaixa,
+  fc.Ordem_Pai AS ordemPai,
+  fc.Ordem_Conta_Bancaria AS ordemContaBancaria,
   CASE
     WHEN cc.Nome = 'Não Cadastrado' THEN fl.Nome
     ELSE cc.Nome
@@ -42,4 +45,6 @@ WHERE
   AND pc.Codigo = 10003
   AND fc.Tipo_Conta IN ('C', 'D')
   AND ISNULL(fc.Valor_Total_Calculado, 0) > 0
-  AND (fc.Descricao IS NULL OR fc.Descricao NOT LIKE '%conta pai%');
+  AND (fc.Descricao IS NULL OR fc.Descricao NOT LIKE '%conta pai%')
+  AND (@dataDe IS NULL OR CAST(fc.Data_Emissao AS DATE) >= @dataDe)
+  AND (@dataAte IS NULL OR CAST(fc.Data_Emissao AS DATE) <= @dataAte);

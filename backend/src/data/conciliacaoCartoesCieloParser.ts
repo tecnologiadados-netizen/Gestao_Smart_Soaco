@@ -13,9 +13,11 @@ export type CieloLinhaImportada = {
   totalParcelas: number | null;
   valorBruto: number | null;
   valorLiquido: number | null;
+  valorTotalVenda: number | null;
   taxaPct: number | null;
   valorTaxa: number | null;
   dataVenda: string | null;
+  dataPagamento: string | null;
   cartaoFinal: string | null;
   bandeira: string | null;
   tipo: 'C' | 'D' | null;
@@ -56,6 +58,11 @@ function money13(raw: string): number | null {
   const d = soDigitos(raw);
   if (!d) return null;
   return Number(d) / 100;
+}
+
+function absOuNulo(v: number | null): number | null {
+  if (v == null || !Number.isFinite(v)) return null;
+  return Math.abs(v);
 }
 
 /** Taxa Cielo: 5 dígitos com 2 casas (00250 = 2,50%). */
@@ -108,8 +115,11 @@ function parseEdi15(texto: string): CieloArquivoLido {
 
     const dataVenda =
       line.length >= 573 ? ymdFromDdmmaaaa(slice1(line, 566, 573)) : null;
+    const dataPagamento =
+      line.length >= 637 ? ymdFromDdmmaaaa(slice1(line, 630, 637)) : null;
     const valorBruto = line.length >= 274 ? money13(slice1(line, 262, 274)) : null;
     const valorLiquido = line.length >= 288 ? money13(slice1(line, 276, 288)) : null;
+    const valorTotalVenda = line.length >= 260 ? money13(slice1(line, 248, 260)) : null;
     const valorTaxa =
       line.length >= 302
         ? money13(slice1(line, 290, 302))
@@ -125,9 +135,11 @@ function parseEdi15(texto: string): CieloArquivoLido {
       totalParcelas: Number.isFinite(totalRaw) && totalRaw > 0 ? totalRaw : null,
       valorBruto,
       valorLiquido,
+      valorTotalVenda,
       taxaPct: line.length >= 246 ? pct5(slice1(line, 242, 246)) : null,
       valorTaxa,
       dataVenda,
+      dataPagamento,
       cartaoFinal: slice1(line, 172, 175).trim() || null,
       bandeira: slice1(line, 12, 14).trim() || null,
       tipo: tipoLiquidacao(slice1(line, 15, 17).trim()),
@@ -298,6 +310,18 @@ function parseWorkbook(wb: XLSX.WorkBook): CieloArquivoLido {
       'data lancamento',
       'data',
     ]);
+    const colPag = acharColuna(headers, [
+      'data de pagamento',
+      'data pagamento',
+      'data do pagamento',
+      'previsao de pagamento',
+      'data de credito',
+    ]);
+    const colTotalVenda = acharColuna(headers, [
+      'valor total da venda',
+      'valor da venda',
+      'total da venda',
+    ]);
     const colCartao = acharColuna(headers, ['numero do cartao', 'cartao', 'final cartao']);
     const colBand = acharColuna(headers, ['bandeira']);
     const colTipo = acharColuna(headers, ['forma de pagamento', 'tipo de lancamento', 'produto', 'tipo']);
@@ -313,27 +337,41 @@ function parseWorkbook(wb: XLSX.WorkBook): CieloArquivoLido {
       const nsu = colNsu >= 0 ? String(row[colNsu] ?? '').trim() : '';
       const autorizacao = colAut >= 0 ? String(row[colAut] ?? '').trim() : '';
       if (!normalizarNsu(nsu) && !normalizarAutorizacao(autorizacao)) continue;
+      const parcBruto = colParc >= 0 ? String(row[colParc] ?? '') : '';
       const parcN = colParc >= 0 ? parseNumeroBr(row[colParc]) : null;
+      const parcDeTexto = /^(\d+)\s*\//.exec(parcBruto.trim());
       const totN = colTot >= 0 ? parseNumeroBr(row[colTot]) : null;
+      const totDeTexto = /\/\s*(\d+)/.exec(parcBruto.trim());
       const cartaoRaw = colCartao >= 0 ? soDigitos(row[colCartao]) : '';
-      const valorBruto = colBruto >= 0 ? parseNumeroBr(row[colBruto]) : null;
-      const valorLiquido = colLiq >= 0 ? parseNumeroBr(row[colLiq]) : null;
-      const taxaPct = colTaxaPct >= 0 ? parseNumeroBr(row[colTaxaPct]) : null;
-      let valorTaxa = colTaxaValor >= 0 ? parseNumeroBr(row[colTaxaValor]) : null;
+      const valorBruto = absOuNulo(colBruto >= 0 ? parseNumeroBr(row[colBruto]) : null);
+      const valorLiquido = absOuNulo(colLiq >= 0 ? parseNumeroBr(row[colLiq]) : null);
+      const valorTotalVenda = absOuNulo(colTotalVenda >= 0 ? parseNumeroBr(row[colTotalVenda]) : null);
+      const taxaPct = absOuNulo(colTaxaPct >= 0 ? parseNumeroBr(row[colTaxaPct]) : null);
+      let valorTaxa = absOuNulo(colTaxaValor >= 0 ? parseNumeroBr(row[colTaxaValor]) : null);
       if (valorTaxa == null && valorBruto != null && valorLiquido != null) {
-        valorTaxa = Math.round((valorBruto - valorLiquido) * 100) / 100;
+        valorTaxa = Math.round(Math.abs(valorBruto - valorLiquido) * 100) / 100;
       }
+      const parcela =
+        parcDeTexto ? Number(parcDeTexto[1]) : parcN != null && parcN > 0 ? Math.trunc(parcN) : null;
+      const totalParcelas =
+        totN != null && totN > 0
+          ? Math.trunc(totN)
+          : totDeTexto
+            ? Number(totDeTexto[1])
+            : null;
       linhas.push({
         linha: r + 1,
         nsu,
         autorizacao,
-        parcela: parcN != null && parcN > 0 ? Math.trunc(parcN) : null,
-        totalParcelas: totN != null && totN > 0 ? Math.trunc(totN) : null,
+        parcela: parcela != null && parcela > 0 ? parcela : null,
+        totalParcelas: totalParcelas != null && totalParcelas > 0 ? totalParcelas : null,
         valorBruto,
         valorLiquido,
+        valorTotalVenda,
         taxaPct,
         valorTaxa,
         dataVenda: colData >= 0 ? parseDataPlanilha(row[colData]) : null,
+        dataPagamento: colPag >= 0 ? parseDataPlanilha(row[colPag]) : null,
         cartaoFinal: cartaoRaw ? cartaoRaw.slice(-4) : null,
         bandeira: colBand >= 0 ? String(row[colBand] ?? '').trim() || null : null,
         tipo: colTipo >= 0 ? tipoPlanilha(row[colTipo]) : null,

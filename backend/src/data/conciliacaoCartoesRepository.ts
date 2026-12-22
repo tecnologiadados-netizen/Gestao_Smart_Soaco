@@ -6,6 +6,7 @@
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import sql from 'mssql';
 import { getShop9Pool, isShop9Enabled } from '../config/shop9Db.js';
 import { formatSqlDateYmd } from './dfcDateUtils.js';
 import { labelEmpresaDfc, resolverIdEmpresaDfc } from './dfcShop9Empresa.js';
@@ -38,7 +39,19 @@ function autorizacaoDoTitulo(r: Record<string, unknown>): string {
   return '';
 }
 
-export async function listarTitulosCartaoShop9Abertos(): Promise<{
+export type FiltroVendaCartao = {
+  dataDe?: string | null;
+  dataAte?: string | null;
+};
+
+function ymdOuNulo(v: string | null | undefined): string | null {
+  const s = String(v ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+export async function listarTitulosCartaoShop9Abertos(
+  filtro: FiltroVendaCartao = {},
+): Promise<{
   titulos: TituloCartaoShop9[];
   erro?: string;
 }> {
@@ -49,7 +62,10 @@ export async function listarTitulosCartaoShop9Abertos(): Promise<{
   if (!pool) return { titulos: [], erro: 'Shop9: falha ao conectar' };
 
   try {
-    const result = await pool.request().query(SQL);
+    const req = pool.request();
+    req.input('dataDe', sql.Date, ymdOuNulo(filtro.dataDe));
+    req.input('dataAte', sql.Date, ymdOuNulo(filtro.dataAte));
+    const result = await req.query(SQL);
     const list = Array.isArray(result.recordset) ? result.recordset : [];
     const titulos: TituloCartaoShop9[] = [];
     for (const raw of list) {
@@ -66,6 +82,13 @@ export async function listarTitulosCartaoShop9Abertos(): Promise<{
       });
       titulos.push({
         ordemFinanceira: Number(r.ordemFinanceira) || 0,
+        ordemFilial: r.ordemFilial != null ? Number(r.ordemFilial) : null,
+        ordemCaixa: r.ordemCaixa != null ? Number(r.ordemCaixa) : null,
+        ordemPai: r.ordemPai != null && Number(r.ordemPai) > 0 ? Number(r.ordemPai) : null,
+        ordemContaBancaria:
+          r.ordemContaBancaria != null && Number(r.ordemContaBancaria) > 0
+            ? Number(r.ordemContaBancaria)
+            : null,
         idEmpresa,
         empresa: idEmpresa != null ? labelEmpresaDfc(idEmpresa) : txt(r.empresa) ?? '—',
         tipoCartao: tipo,

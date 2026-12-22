@@ -23,7 +23,9 @@ import {
 import multer from 'multer';
 import {
   getConciliacaoCartoes,
+  getConciliacaoCartoesContas,
   getConciliacaoCartoesTaxas,
+  postConciliacaoCartoesConciliar,
   postConciliacaoCartoesCruzar,
   putConciliacaoCartoesTaxas,
 } from '../controllers/conciliacaoCartoesController.js';
@@ -250,12 +252,14 @@ router.get('/dfc/shop9-status', verFinanceiroDfc, getDfcShop9Status);
 router.get('/conciliacao-cartoes', verConciliacaoCartoes, getConciliacaoCartoes);
 router.get('/conciliacao-cartoes/taxas', verConciliacaoCartoes, getConciliacaoCartoesTaxas);
 router.put('/conciliacao-cartoes/taxas', verConciliacaoCartoes, putConciliacaoCartoesTaxas);
+router.get('/conciliacao-cartoes/contas', verConciliacaoCartoes, getConciliacaoCartoesContas);
 router.post(
   '/conciliacao-cartoes/cruzar',
   verConciliacaoCartoes,
   uploadCielo.single('arquivo'),
   postConciliacaoCartoesCruzar,
 );
+router.post('/conciliacao-cartoes/conciliar', verConciliacaoCartoes, postConciliacaoCartoesConciliar);
 
 router.get('/dre/receita-vendas-produtos/detalhe', verFinanceiroDre, getDreReceitaVendasDetalhe);
 router.get('/dre/receita-vendas-produtos', verFinanceiroDre, getDreReceitaVendasProdutos);

@@ -52,7 +52,7 @@ describe('taxa de cartão', () => {
     expect(r.taxaCadastradaPct).toBe(1.21);
   });
 
-  it('marca divergente quando o Shop9 descontou outro valor', () => {
+  it('marca divergência negativa quando o Shop9 descontou mais que o cadastro', () => {
     const r = conferirTaxaTitulo({
       tipoCartao: 'C',
       administradora: 'VISA 1X - CIELO',
@@ -61,11 +61,23 @@ describe('taxa de cartão', () => {
       valorTaxaShop9: 4.5,
       taxas,
     });
-    expect(r.situacaoTaxa).toBe('divergente');
+    expect(r.situacaoTaxa).toBe('negativa');
     expect(r.taxaCadastradaPct).toBe(2.9);
   });
 
-  it('marca divergente quando a Cielo aplicou outra taxa', () => {
+  it('marca divergência positiva quando o Shop9 descontou menos que o cadastro', () => {
+    const r = conferirTaxaTitulo({
+      tipoCartao: 'C',
+      administradora: 'VISA 1X - CIELO',
+      parcelaDescricao: '1/1',
+      valorBruto: 100,
+      valorTaxaShop9: 1.5,
+      taxas,
+    });
+    expect(r.situacaoTaxa).toBe('positiva');
+  });
+
+  it('marca divergência negativa quando a Cielo aplicou taxa maior', () => {
     const r = conferirTaxaTitulo({
       tipoCartao: 'C',
       administradora: 'VISA 1X - CIELO',
@@ -77,7 +89,23 @@ describe('taxa de cartão', () => {
       cieloValorBruto: 100,
       cieloValorLiquido: 96.8,
     });
-    expect(r.situacaoTaxa).toBe('divergente');
+    expect(r.situacaoTaxa).toBe('negativa');
+  });
+
+  it('aceita taxa da Cielo com sinal negativo quando o módulo confere', () => {
+    const r = conferirTaxaTitulo({
+      tipoCartao: 'C',
+      administradora: 'VISA 1X - CIELO',
+      parcelaDescricao: '1/1',
+      valorBruto: 100,
+      valorTaxaShop9: 2.9,
+      taxas,
+      cieloTaxaPct: -2.9,
+      cieloValorTaxa: -2.9,
+      cieloValorBruto: 100,
+      cieloValorLiquido: 97.1,
+    });
+    expect(r.situacaoTaxa).toBe('ok');
   });
 
   it('não aplica a tabela Cielo em Credishop ou PagBank', () => {
