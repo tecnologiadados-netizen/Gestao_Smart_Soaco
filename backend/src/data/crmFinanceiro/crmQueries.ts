@@ -174,6 +174,12 @@ export const VALOR_RECEBIDO_PAGO = `IFNULL(
   (SELECT SUM(lf.valor) FROM lancamentofinanceiro lf WHERE lf.idAgendamentoPagamento = af.id)
 )`;
 
+/** Multa e juros lançados no Nomus (campo multaJuros da tela Recebimentos). */
+export const VALOR_MULTA_JUROS = `IFNULL(
+  (SELECT SUM(lf.multaJuros) FROM lancamentofinanceiro lf WHERE lf.idAgendamentoRecebimento = af.id),
+  (SELECT SUM(lf.multaJuros) FROM lancamentofinanceiro lf WHERE lf.idAgendamentoPagamento = af.id)
+)`;
+
 export const DATA_REFERENCIA_RECEBIMENTO = `COALESCE(
   ${DATA_RETORNO_DESCONTO_DUPLICATA},
   (SELECT MAX(lf.dataLancamento) FROM lancamentofinanceiro lf WHERE lf.idAgendamentoRecebimento = af.id),
@@ -274,6 +280,7 @@ const SELECT_COLS_BODY = `
   DATEDIFF(af.dataVencimento, ${DATA_REFERENCIA_RECEBIMENTO}) AS totalDias,
   IF(af.discriminador IN ('R', 'CR', 'NCC'), af.saldoBaixar, -(af.saldoBaixar)) AS valorSaldo,
   ${VALOR_RECEBIDO_PAGO} AS valorRecebidoPago,
+  ${VALOR_MULTA_JUROS} AS multaJuros,
   ${VALOR_BAIXADO_AGENDAMENTO} AS valorBaixado,
   IF(af.discriminador IN ('R', 'CR', 'NCC'), af.valorBaixar, -(af.valorBaixar)) AS valorOriginal,
   IF(af.baixada = 1, 'Baixada', 'Pendente') AS status,

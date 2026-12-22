@@ -93,10 +93,12 @@ interface RowConta {
   totalDias: number | null;
   valorSaldo: number;
   valorRecebidoPago: number;
+  multaJuros: number | null;
   valorOriginal: number;
   valorBaixado: number;
   status: string;
   natureza: string;
+  discriminador?: string | null;
   diasAtraso: number | null;
   tituloDescontadoAberto?: number | boolean | null;
 }
@@ -248,10 +250,14 @@ type IndicadorDetalheResultado =
   | { modo: "contas"; dados: ContaFinanceira[]; resumo?: DetalheResumo }
   | { modo: "recebimentos"; dados: Recebimento[]; resumo?: DetalheResumo };
 
-function mapBaixado(row: RowConta): Recebimento {
+function mapBaixado(row: RowConta, tipo: "receber" | "pagar"): Recebimento {
   const valorAteVencimento = Math.abs(Number(row.valorOriginal ?? 0));
   const valorBaixado = Math.abs(Number(row.valorBaixado ?? 0));
   const valorRecebido = Math.abs(Number(row.valorRecebidoPago ?? 0));
+  const valorJuros =
+    tipo === "receber"
+      ? Math.abs(Number(row.multaJuros ?? 0))
+      : Math.max(0, valorRecebido - valorAteVencimento);
 
   return {
     codigo: row.codigo,
@@ -274,13 +280,13 @@ function mapBaixado(row: RowConta): Recebimento {
     valorAteVencimento,
     valorBaixado,
     valorRecebido,
-    valorJuros: Math.max(0, valorRecebido - valorAteVencimento),
+    valorJuros,
   };
 }
 
 const CACHE_KEY_GLOBAL = "dashboard:indicadores-globais:v11";
 const CACHE_KEY_SAUDE_EMPRESA = "dashboard:saude-quadro-receber-empresa:v3";
-const CACHE_KEY_DETALHE = "dashboard:detalhe:v8";
+const CACHE_KEY_DETALHE = "dashboard:detalhe:v9";
 const CACHE_TTL_MS = 300_000;
 
 function empresaCacheSuffix(empresaId?: number | null): string {
@@ -626,10 +632,10 @@ export async function getDashboardDetalhes(
     contasPagarAtraso,
     contasPagarEmDia,
     recebimentos: filtrarRecebimentosSemTituloDescontado(
-      recebimentosRows.map(mapBaixado),
+      recebimentosRows.map((row) => mapBaixado(row, "receber")),
     ),
     pagamentos: filtrarRecebimentosSemTituloDescontado(
-      pagamentosRows.map(mapBaixado),
+      pagamentosRows.map((row) => mapBaixado(row, "pagar")),
     ),
     pessoaFiltrada: f.pessoa,
     grupoFiltrado,
@@ -705,7 +711,9 @@ export async function getRecebimentosDetalhe(
     nomusQuery<RowConta>(detalheQuery.sql, detalheQuery.params),
     nomusQuery<RowResumoDetalhe>(resumoQuery.sql, resumoQuery.params),
   ]);
-  const dados = filtrarRecebimentosSemTituloDescontado(rows.map(mapBaixado));
+  const dados = filtrarRecebimentosSemTituloDescontado(
+    rows.map((row) => mapBaixado(row, tipo)),
+  );
   const resumoRow = resumoRows[0];
 
   return {
