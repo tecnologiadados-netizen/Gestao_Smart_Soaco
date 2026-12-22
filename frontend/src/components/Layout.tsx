@@ -326,6 +326,7 @@ function LayoutInner() {
 
         <main className={`flex min-h-0 w-full flex-1 flex-col px-4 ${modoFoco ? 'py-2' : 'py-6'}`}>
           <div
+            data-app-main-scroll=""
             className={`scrollbar-app flex min-h-0 flex-1 flex-col overflow-x-hidden ${
               modoFoco ? 'overflow-y-hidden' : 'overflow-y-auto'
             }`}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { listarUsuarios, criarUsuario, atualizarUsuario, excluirUsuario, type Usuario } from '../api/usuarios';
 import { listarGrupos, listarPermissoes, criarGrupo, atualizarGrupo, excluirGrupo, duplicarGrupo, obterRhPermissoesGrupo, type Grupo, type PermissaoItem } from '../api/grupos';
@@ -221,6 +222,16 @@ function QuadroPrioridadePendenciasGrupo({
   );
 }
 
+function useTravarScrollDaTela() {
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add('app-modal-scroll-lock');
+    return () => {
+      html.classList.remove('app-modal-scroll-lock');
+    };
+  }, []);
+}
+
 function ModalContainer({
   title,
   onClose,
@@ -232,11 +243,22 @@ function ModalContainer({
   children: React.ReactNode;
   wide?: boolean;
 }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75" onClick={onClose}>
+  useTravarScrollDaTela();
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-black/75"
+      onClick={onClose}
+      role="presentation"
+    >
       <div
         className={`w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} max-h-[92vh] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-xl`}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
       >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-600 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">{title}</h3>
@@ -244,7 +266,8 @@ function ModalContainer({
         </div>
         <div className={`p-5 overflow-y-auto ${wide ? 'max-h-[calc(92vh-64px)]' : 'max-h-[calc(88vh-64px)]'}`}>{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

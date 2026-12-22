@@ -717,7 +717,16 @@ body.table-col-resizing {
 }
 
 .soaco-page-transition {
-  animation: soaco-page-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: soaco-page-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+html.app-modal-scroll-lock,
+html.app-modal-scroll-lock body {
+  overflow: hidden;
+}
+
+html.app-modal-scroll-lock [data-app-main-scroll] {
+  overflow: hidden !important;
 }
 
 @media print {
