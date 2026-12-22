@@ -16,7 +16,15 @@ import {
   PERMISSOES_APROVAR_FINANCEIRO_DIARIO,
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
   PERMISSOES_ACESSO_FINANCEIRO_NCG,
+  PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES,
 } from '../utils/financeiroPermissoes.js';
+import multer from 'multer';
+import {
+  getConciliacaoCartoes,
+  getConciliacaoCartoesTaxas,
+  postConciliacaoCartoesCruzar,
+  putConciliacaoCartoesTaxas,
+} from '../controllers/conciliacaoCartoesController.js';
 import {
   getNcg,
   getNcgParams,
@@ -181,6 +189,11 @@ const verFinanceiroDiario = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_DI
 const verFinanceiroNcg = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_NCG);
 const aprovarFinanceiroDiario = requirePermission(...PERMISSOES_APROVAR_FINANCEIRO_DIARIO);
 const verRentabilidadePedidos = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS);
+const verConciliacaoCartoes = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES);
+const uploadCielo = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 },
+});
 /** Classificação compartilhada: a mesma prioridade vale na DFC e no Diário. */
 const verPrioridadeDfcDiario = requirePermission(
   ...PERMISSOES_ACESSO_FINANCEIRO_DFC,
@@ -225,6 +238,16 @@ router.get('/dfc/kpis', verFinanceiroDfc, getDfcKpis);
 router.get('/dfc/saldos-bancarios', verFinanceiroDfc, getDfcSaldosBancarios);
 router.get('/dfc/saldo-faturar', verFinanceiroDfc, getDfcSaldoFaturar);
 router.get('/dfc/shop9-status', verFinanceiroDfc, getDfcShop9Status);
+
+router.get('/conciliacao-cartoes', verConciliacaoCartoes, getConciliacaoCartoes);
+router.get('/conciliacao-cartoes/taxas', verConciliacaoCartoes, getConciliacaoCartoesTaxas);
+router.put('/conciliacao-cartoes/taxas', verConciliacaoCartoes, putConciliacaoCartoesTaxas);
+router.post(
+  '/conciliacao-cartoes/cruzar',
+  verConciliacaoCartoes,
+  uploadCielo.single('arquivo'),
+  postConciliacaoCartoesCruzar,
+);
 
 router.get('/dre/receita-vendas-produtos/detalhe', verFinanceiroDre, getDreReceitaVendasDetalhe);
 router.get('/dre/receita-vendas-produtos', verFinanceiroDre, getDreReceitaVendasProdutos);

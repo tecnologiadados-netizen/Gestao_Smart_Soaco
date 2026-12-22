@@ -218,6 +218,7 @@ export const FINANCEIRO_MENU: FinanceiroMenuEntry[] = [
       { to: '/financeiro/crm', label: 'CRM Financeiro' },
       { to: '/financeiro/diario', label: 'Diário Financeiro' },
       { to: '/financeiro/rentabilidade-pedidos', label: 'Rentabilidade de Pedidos' },
+      { to: '/financeiro/conciliacao-cartoes', label: 'Conciliação de Cartões' },
     ],
   },
 ];
@@ -318,6 +319,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/financeiro/renegociacao-contratos': 'Simulação de Renegociação',
   '/financeiro/crm': 'CRM Financeiro',
   '/financeiro/rentabilidade-pedidos': 'Rentabilidade de Pedidos',
+  '/financeiro/conciliacao-cartoes': 'Conciliação de Cartões',
   '/relatorios': 'Relatórios',
   '/integracao': 'Integração',
   '/integracao/alteracao-data-entrega-compra': 'Alteração Data Entrega',

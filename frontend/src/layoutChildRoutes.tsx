@@ -35,6 +35,7 @@ import CrmFinanceiroPage from './pages/financeiro/CrmFinanceiroPage';
 import CarteiraFinanceiraPage from './pages/financeiro/CarteiraFinanceiraPage';
 import DiarioProcessosPage from './pages/financeiro/DiarioProcessosPage';
 import RentabilidadePedidosPage from './pages/financeiro/RentabilidadePedidosPage';
+import ConciliacaoCartoesPage from './pages/financeiro/ConciliacaoCartoesPage';
 import FinanceiroRedirectPage from './pages/financeiro/FinanceiroRedirectPage';
 import EstoqueKitsPage from './pages/loja/EstoqueKitsPage';
 import SycroOrderPage from './pages/pedidos/SycroOrderPage';
@@ -183,6 +184,7 @@ export const layoutChildRoutes: RouteObject[] = [
   { path: 'financeiro/renegociacao-contratos', element: <RenegociacaoContratosPage /> },
   { path: 'financeiro/crm', element: <ErrorBoundary><CrmFinanceiroPage /></ErrorBoundary> },
   { path: 'financeiro/rentabilidade-pedidos', element: <ErrorBoundary><RentabilidadePedidosPage /></ErrorBoundary> },
+  { path: 'financeiro/conciliacao-cartoes', element: <ErrorBoundary><ConciliacaoCartoesPage /></ErrorBoundary> },
   { path: 'comercial/painel', element: <Navigate to="/kpis/comercial" replace /> },
   { path: 'comercial/historico-vendas', element: <ErrorBoundary><HistoricoVendasPage /></ErrorBoundary> },
   { path: 'comercial/classificacao-rfv', element: <ErrorBoundary><RfvClientesPage /></ErrorBoundary> },

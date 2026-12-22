@@ -91,6 +91,7 @@ export const PERMISSOES = {
   FINANCEIRO_DIARIO_APROVAR: 'financeiro.diario.aprovar',
   FINANCEIRO_RENTABILIDADE_PEDIDOS_VER: 'financeiro.rentabilidade_pedidos.ver',
   FINANCEIRO_NCG_VER: 'financeiro.ncg.ver',
+  FINANCEIRO_CONCILIACAO_CARTOES_VER: 'financeiro.conciliacao_cartoes.ver',
 
   // Logística / Cubagem
   LOGISTICA_VER: 'logistica.ver',

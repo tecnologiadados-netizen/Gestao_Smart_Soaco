@@ -16,6 +16,7 @@ export const PERMISSOES_ACESSO_FINANCEIRO_MENU: CodigoPermissao[] = [
   PERMISSOES.FINANCEIRO_DIARIO_VER,
   PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER,
   PERMISSOES.FINANCEIRO_NCG_VER,
+  PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER,
 ];
 
 export const PERMISSOES_ACESSO_FINANCEIRO_RESUMO: CodigoPermissao[] = [
@@ -108,6 +109,13 @@ export const PERMISSOES_ACESSO_FINANCEIRO_NCG: CodigoPermissao[] = [
   PERMISSOES.FINANCEIRO_NCG_VER,
 ];
 
+/** Conciliação de cartões — quem vê a DFC também entra, além da permissão própria. */
+export const PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES: CodigoPermissao[] = [
+  PERMISSOES.FINANCEIRO_VER,
+  PERMISSOES.FINANCEIRO_DFC_VER,
+  PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER,
+];
+
 export const ROTA_PERMISSOES_FINANCEIRO: Record<string, CodigoPermissao[]> = {
   '/financeiro': PERMISSOES_ACESSO_FINANCEIRO_MENU,
   '/financeiro/resumo': PERMISSOES_ACESSO_FINANCEIRO_MENU,
@@ -121,6 +129,7 @@ export const ROTA_PERMISSOES_FINANCEIRO: Record<string, CodigoPermissao[]> = {
   '/financeiro/diario': PERMISSOES_ACESSO_FINANCEIRO_DIARIO,
   '/financeiro/rentabilidade-pedidos': PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
   '/financeiro/ncg': PERMISSOES_ACESSO_FINANCEIRO_NCG,
+  '/financeiro/conciliacao-cartoes': PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES,
 };
 
 export function podeAcessarRotaFinanceiro(
@@ -152,6 +161,7 @@ export const ROTAS_ENTRADA_FINANCEIRO = [
   '/financeiro/carteira-financeira',
   '/financeiro/diario',
   '/financeiro/rentabilidade-pedidos',
+  '/financeiro/conciliacao-cartoes',
 ] as const;
 
 export function rotaInicialFinanceiro(hasPermission: (c: CodigoPermissao) => boolean): string | null {
