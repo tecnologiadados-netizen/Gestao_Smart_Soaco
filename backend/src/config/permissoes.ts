@@ -97,6 +97,8 @@ export const PERMISSOES = {
   FINANCEIRO_RENTABILIDADE_PEDIDOS_VER: 'financeiro.rentabilidade_pedidos.ver',
   FINANCEIRO_NCG_VER: 'financeiro.ncg.ver',
   FINANCEIRO_CONCILIACAO_CARTOES_VER: 'financeiro.conciliacao_cartoes.ver',
+  FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER: 'financeiro.juros_desconto_duplicatas.ver',
+  FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR: 'financeiro.juros_desconto_duplicatas.alterar',
 
   // Logística / Cubagem
   LOGISTICA_VER: 'logistica.ver',
@@ -305,6 +307,8 @@ export const TODAS_PERMISSOES: CodigoPermissao[] = [
   PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER,
   PERMISSOES.FINANCEIRO_NCG_VER,
   PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER,
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER,
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR,
   PERMISSOES.LOGISTICA_VER,
   PERMISSOES.LOGISTICA_TOTAL,
   PERMISSOES.LOGISTICA_CUBAGEM_VER,
@@ -503,6 +507,8 @@ export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
   [PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER]: 'Rentabilidade de Pedidos',
   [PERMISSOES.FINANCEIRO_NCG_VER]: 'Necessidade de Capital de Giro (NCG)',
   [PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER]: 'Conciliação de Cartões',
+  [PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER]: 'Juros de Descontos de Duplicatas — visualizar',
+  [PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR]: 'Juros de Descontos de Duplicatas — alterar multa e juros',
   [PERMISSOES.LOGISTICA_VER]: 'Ver Logística',
   [PERMISSOES.LOGISTICA_TOTAL]: 'Logística — permissão total',
   [PERMISSOES.LOGISTICA_CUBAGEM_VER]: 'Cubagem — visualizar',

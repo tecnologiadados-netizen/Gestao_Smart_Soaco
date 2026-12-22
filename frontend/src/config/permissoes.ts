@@ -92,6 +92,8 @@ export const PERMISSOES = {
   FINANCEIRO_RENTABILIDADE_PEDIDOS_VER: 'financeiro.rentabilidade_pedidos.ver',
   FINANCEIRO_NCG_VER: 'financeiro.ncg.ver',
   FINANCEIRO_CONCILIACAO_CARTOES_VER: 'financeiro.conciliacao_cartoes.ver',
+  FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER: 'financeiro.juros_desconto_duplicatas.ver',
+  FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR: 'financeiro.juros_desconto_duplicatas.alterar',
 
   // Logística / Cubagem
   LOGISTICA_VER: 'logistica.ver',

@@ -21,3 +21,9 @@ export function setCache<T>(key: string, data: T, ttlMs: number): void {
 export function invalidateCache(key: string): void {
   store.delete(key);
 }
+
+export function invalidateCachePrefix(prefix: string): void {
+  for (const key of store.keys()) {
+    if (key.startsWith(prefix)) store.delete(key);
+  }
+}

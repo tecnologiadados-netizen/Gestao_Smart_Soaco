@@ -17,6 +17,8 @@ import {
   PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
   PERMISSOES_ACESSO_FINANCEIRO_NCG,
   PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES,
+  PERMISSOES_ACESSO_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS,
+  PERMISSOES_ALTERAR_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS,
 } from '../utils/financeiroPermissoes.js';
 import multer from 'multer';
 import {
@@ -33,6 +35,10 @@ import {
   putNcgParams,
 } from '../controllers/ncgController.js';
 import { getRentabilidadePedidos } from '../controllers/rentabilidadePedidosController.js';
+import {
+  getJurosDescontoDuplicatas,
+  putJurosDescontoDuplicatasMultaJuros,
+} from '../controllers/jurosDescontoDuplicatasController.js';
 import { getCarteiraFinanceira } from '../controllers/carteiraFinanceiraController.js';
 import {
   getDiarioContasBancarias,
@@ -190,6 +196,8 @@ const verFinanceiroNcg = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_NCG);
 const aprovarFinanceiroDiario = requirePermission(...PERMISSOES_APROVAR_FINANCEIRO_DIARIO);
 const verRentabilidadePedidos = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS);
 const verConciliacaoCartoes = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES);
+const verJurosDescontoDuplicatas = requirePermission(...PERMISSOES_ACESSO_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS);
+const alterarJurosDescontoDuplicatas = requirePermission(...PERMISSOES_ALTERAR_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS);
 const uploadCielo = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },
@@ -418,6 +426,13 @@ router.delete(
   '/crm/registro-inadimplentes/:id',
   verFinanceiroCrmPendencias,
   deleteCrmRegistroInadimplente
+);
+
+router.get('/juros-desconto-duplicatas', verJurosDescontoDuplicatas, getJurosDescontoDuplicatas);
+router.put(
+  '/juros-desconto-duplicatas/:id/multa-juros',
+  alterarJurosDescontoDuplicatas,
+  putJurosDescontoDuplicatasMultaJuros
 );
 
 export default router;

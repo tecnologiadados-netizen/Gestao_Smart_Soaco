@@ -17,6 +17,8 @@ export const PERMISSOES_ACESSO_FINANCEIRO_MENU: CodigoPermissao[] = [
   PERMISSOES.FINANCEIRO_RENTABILIDADE_PEDIDOS_VER,
   PERMISSOES.FINANCEIRO_NCG_VER,
   PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER,
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER,
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR,
 ];
 
 export const PERMISSOES_ACESSO_FINANCEIRO_RESUMO: CodigoPermissao[] = [
@@ -116,6 +118,19 @@ export const PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES: CodigoPermissao[]
   PERMISSOES.FINANCEIRO_CONCILIACAO_CARTOES_VER,
 ];
 
+/**
+ * Juros de descontos de duplicatas — permissão própria, independente de CRM/Diário/DFC.
+ * Quem tem só alterar também abre a tela.
+ */
+export const PERMISSOES_ACESSO_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS: CodigoPermissao[] = [
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_VER,
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR,
+];
+
+export const PERMISSOES_ALTERAR_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS: CodigoPermissao[] = [
+  PERMISSOES.FINANCEIRO_JUROS_DESCONTO_DUPLICATAS_ALTERAR,
+];
+
 export const ROTA_PERMISSOES_FINANCEIRO: Record<string, CodigoPermissao[]> = {
   '/financeiro': PERMISSOES_ACESSO_FINANCEIRO_MENU,
   '/financeiro/resumo': PERMISSOES_ACESSO_FINANCEIRO_MENU,
@@ -130,6 +145,7 @@ export const ROTA_PERMISSOES_FINANCEIRO: Record<string, CodigoPermissao[]> = {
   '/financeiro/rentabilidade-pedidos': PERMISSOES_ACESSO_FINANCEIRO_RENTABILIDADE_PEDIDOS,
   '/financeiro/ncg': PERMISSOES_ACESSO_FINANCEIRO_NCG,
   '/financeiro/conciliacao-cartoes': PERMISSOES_ACESSO_FINANCEIRO_CONCILIACAO_CARTOES,
+  '/financeiro/juros-desconto-duplicatas': PERMISSOES_ACESSO_FINANCEIRO_JUROS_DESCONTO_DUPLICATAS,
 };
 
 export function podeAcessarRotaFinanceiro(
@@ -162,6 +178,7 @@ export const ROTAS_ENTRADA_FINANCEIRO = [
   '/financeiro/diario',
   '/financeiro/rentabilidade-pedidos',
   '/financeiro/conciliacao-cartoes',
+  '/financeiro/juros-desconto-duplicatas',
 ] as const;
 
 export function rotaInicialFinanceiro(hasPermission: (c: CodigoPermissao) => boolean): string | null {
