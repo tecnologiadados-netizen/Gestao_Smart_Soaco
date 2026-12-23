@@ -29,6 +29,7 @@ export function formatDocumentCodigoExibicao(
   codigo: string,
   versaoAtual?: string
 ): string {
+  if (versaoAtual?.trim()) return formatDocumentCodigo(codigo, versaoAtual);
   if (revisaoFromCodigo(codigo)) return codigo.trim();
-  return formatDocumentCodigo(codigo, versaoAtual ?? INITIAL_REVISION);
+  return formatDocumentCodigo(codigo, INITIAL_REVISION);
 }

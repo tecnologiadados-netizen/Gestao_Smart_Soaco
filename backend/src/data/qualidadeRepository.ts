@@ -18,6 +18,12 @@ import {
   saveQualidadeAnexoIfChanged,
   type IncomingQualidadeAnexo,
 } from '../utils/qualidadeUpload.js';
+import {
+  alinharCodigoDocumentoComRevisao,
+  compareSgqRevision,
+  preservarDataEtapa,
+  snapshotRevisaoAtrasado,
+} from './sgqDocumentoSyncRegras.js';
 
 type AnexoStored = {
   nome: string;
@@ -902,10 +908,6 @@ export async function getQualidadeBootstrap(scope: QualidadeBootstrapScope = 'fu
  * (revisões sumiam / documento voltava à revisão 00 / arquivo sumia).
  * Exclusão real: apenas via deleteQualidadeDocumento (DELETE /documentos/:uid).
  */
-function compareSgqRevision(a: string, b: string): number {
-  return String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true });
-}
-
 /** Ordem das etapas do workflow de documentos (avanço = rank maior). */
 const SGQ_STATUS_RANK: Record<string, number> = {
   rascunho: 0,
@@ -1341,6 +1343,60 @@ export async function deleteQualidadeRegistro(uid: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * Corrige códigos cujo sufixo `:NN` ficou atrás da revisão vigente
+ * depois de um sync com snapshot antigo.
+ */
+export async function alinharCodigosSgqComRevisaoAtual(): Promise<number> {
+  const docs = await prisma.sgqDocumento.findMany({
+    select: { id: true, uid: true, codigo: true, versaoAtual: true },
+  });
+  const uidPorCodigo = new Map(docs.map((d) => [d.codigo, d.uid]));
+  let corrigidos = 0;
+
+  for (const doc of docs) {
+    const alinhado = alinharCodigoDocumentoComRevisao(doc.codigo, doc.versaoAtual);
+    if (!alinhado || alinhado === doc.codigo) continue;
+    const ocupado = uidPorCodigo.get(alinhado);
+    if (ocupado && ocupado !== doc.uid) {
+      console.warn(
+        `[qualidade-sync] ${doc.codigo}: não foi possível alinhar para ${alinhado} (código já usado).`
+      );
+      continue;
+    }
+
+    await prisma.sgqDocumento.update({
+      where: { id: doc.id },
+      data: { codigo: alinhado },
+    });
+    uidPorCodigo.delete(doc.codigo);
+    uidPorCodigo.set(alinhado, doc.uid);
+
+    const tarefas = await prisma.sgqTarefa.findMany({
+      where: {
+        referenciaTipo: 'documento',
+        referenciaId: doc.uid,
+        concluida: false,
+        titulo: { contains: doc.codigo },
+      },
+      select: { id: true, titulo: true },
+    });
+    for (const tarefa of tarefas) {
+      await prisma.sgqTarefa.update({
+        where: { id: tarefa.id },
+        data: { titulo: tarefa.titulo.split(doc.codigo).join(alinhado) },
+      });
+    }
+
+    corrigidos += 1;
+    console.info(
+      `[qualidade-sync] código alinhado ${doc.codigo} -> ${alinhado} (revisão ${doc.versaoAtual}).`
+    );
+  }
+
+  return corrigidos;
+}
+
 export async function syncQualidadeDocuments(payload: {
   documents: Array<Record<string, unknown>>;
   versions: Array<Record<string, unknown>>;
@@ -1354,8 +1410,17 @@ export async function syncQualidadeDocuments(payload: {
   const docMetaByUid = new Map<string, DocumentoMetaParaEmail>();
   const statusFinalByUid = new Map<string, string>();
 
+  await alinharCodigosSgqComRevisaoAtual();
+
   const existingDocs = await prisma.sgqDocumento.findMany({
-    select: { uid: true, status: true, versaoAtual: true, statusAtualizadoEm: true },
+    select: {
+      id: true,
+      uid: true,
+      codigo: true,
+      status: true,
+      versaoAtual: true,
+      statusAtualizadoEm: true,
+    },
   });
   const existingByUid = new Map(existingDocs.map((d) => [d.uid, d]));
   const publicacoesParaNotificar: DocumentoPublicadoInput[] = [];
@@ -1379,17 +1444,21 @@ export async function syncQualidadeDocuments(payload: {
     const status = String(doc.status ?? 'rascunho');
     const versaoPayload = String(doc.versaoAtual ?? '01');
     const prev = existingByUid.get(uid);
-    // Não regredir versaoAtual se o servidor já tem revisão mais nova (sync stale).
-    const versaoRegredida =
-      Boolean(prev) && compareSgqRevision(prev!.versaoAtual, versaoPayload) > 0;
-    const versaoAtual = versaoRegredida ? prev!.versaoAtual : versaoPayload;
-    // Evita stale com rascunho/00 derrubar documento vigente já em revisão maior.
-    let statusFinal =
-      versaoRegredida && prev!.status === 'vigente' && status === 'rascunho'
-        ? 'vigente'
-        : status;
-
-    if (versaoRegredida) staleDocUids.add(uid);
+    // Snapshot de revisão antiga: ignora o documento inteiro (código, status, validade).
+    // Antes só a versaoAtual era preservada — o código voltava para :07 e um
+    // "vigente" da revisão anterior publicava a revisão nova sem aprovação.
+    if (prev && snapshotRevisaoAtrasado(prev.versaoAtual, versaoPayload)) {
+      staleDocUids.add(uid);
+      docUidToId.set(uid, prev.id);
+      statusFinalByUid.set(uid, prev.status);
+      console.warn(
+        `[qualidade-sync] ${prev.codigo}: ignorando snapshot da revisão ${versaoPayload} (servidor em ${prev.versaoAtual}, envio de ${criadoPorLogin}).`
+      );
+      continue;
+    }
+    const versaoAtual = versaoPayload;
+    const codigoAlinhado = alinharCodigoDocumentoComRevisao(codigo, versaoAtual);
+    let statusFinal = status;
 
     // Toda mudança de etapa na mesma revisão precisa vir de um snapshot mais novo
     // que o gravado. Sem isso qualquer aba com estado antigo desfazia a transição
@@ -1399,7 +1468,6 @@ export async function syncQualidadeDocuments(payload: {
       : '';
     const etapaMudou =
       Boolean(prev) &&
-      !versaoRegredida &&
       compareSgqRevision(prev!.versaoAtual, versaoPayload) === 0 &&
       status !== prev!.status;
 
@@ -1458,7 +1526,7 @@ export async function syncQualidadeDocuments(payload: {
     if (eventoPublicacao && (permissoes?.avisoPublicacaoEmailIds?.length ?? 0) > 0) {
       publicacoesParaNotificar.push({
         uid,
-        codigo,
+        codigo: codigoAlinhado,
         titulo: String(doc.titulo ?? ''),
         origem: String(doc.origem ?? 'interno'),
         versaoAtual,
@@ -1561,7 +1629,7 @@ export async function syncQualidadeDocuments(payload: {
       where: { uid },
       create: {
         uid,
-        codigo,
+        codigo: codigoAlinhado,
         titulo: String(doc.titulo ?? ''),
         origem: String(doc.origem ?? 'interno'),
         status: statusFinal,
@@ -1577,7 +1645,7 @@ export async function syncQualidadeDocuments(payload: {
         statusAtualizadoEm: carimboFinal,
       },
       update: {
-        codigo,
+        codigo: codigoAlinhado,
         titulo: String(doc.titulo ?? ''),
         status: statusFinal,
         statusAtualizadoEm: carimboFinal,
@@ -1594,7 +1662,7 @@ export async function syncQualidadeDocuments(payload: {
     docUidToId.set(uid, saved.id);
     statusFinalByUid.set(uid, statusFinal);
     docMetaByUid.set(uid, {
-      codigo,
+      codigo: codigoAlinhado,
       titulo: String(doc.titulo ?? ''),
       permissoes: (doc.permissoes as DocumentoMetaParaEmail['permissoes']) ?? null,
       publicacao: (doc.publicacao as DocumentoMetaParaEmail['publicacao']) ?? null,
@@ -1734,8 +1802,8 @@ export async function syncQualidadeDocuments(payload: {
         aprovadorLogin: ver.aprovadorId ? String(ver.aprovadorId) : null,
         prazosJson: ver.prazos ? JSON.stringify(ver.prazos) : null,
         dataElaboracao: ver.dataElaboracao ? String(ver.dataElaboracao) : null,
-        dataRevisao: ver.dataRevisao ? String(ver.dataRevisao) : null,
-        dataAprovacao: ver.dataAprovacao ? String(ver.dataAprovacao) : null,
+        dataRevisao: preservarDataEtapa(ver.dataRevisao, existing?.dataRevisao),
+        dataAprovacao: preservarDataEtapa(ver.dataAprovacao, existing?.dataAprovacao),
         observacoes: ver.observacoes ? String(ver.observacoes) : null,
         justificativaRevisao: ver.justificativaRevisao ? String(ver.justificativaRevisao) : null,
         alteracoesRevisao: ver.alteracoesRevisao ? String(ver.alteracoesRevisao) : null,
@@ -1758,8 +1826,8 @@ export async function syncQualidadeDocuments(payload: {
         aprovadorLogin: ver.aprovadorId ? String(ver.aprovadorId) : null,
         prazosJson: ver.prazos ? JSON.stringify(ver.prazos) : null,
         dataElaboracao: ver.dataElaboracao ? String(ver.dataElaboracao) : null,
-        dataRevisao: ver.dataRevisao ? String(ver.dataRevisao) : null,
-        dataAprovacao: ver.dataAprovacao ? String(ver.dataAprovacao) : null,
+        dataRevisao: preservarDataEtapa(ver.dataRevisao, existing?.dataRevisao),
+        dataAprovacao: preservarDataEtapa(ver.dataAprovacao, existing?.dataAprovacao),
         observacoes: ver.observacoes ? String(ver.observacoes) : null,
         justificativaRevisao: ver.justificativaRevisao ? String(ver.justificativaRevisao) : null,
         alteracoesRevisao: ver.alteracoesRevisao ? String(ver.alteracoesRevisao) : null,
@@ -1926,6 +1994,7 @@ export async function syncQualidadeDocuments(payload: {
     const documentId = String(alerta.documentId ?? '');
     const docPk = docUidToId.get(documentId);
     if (!uid || !docPk) continue;
+    if (staleDocUids.has(documentId)) continue;
     await prisma.sgqDocumentoAlerta.upsert({
       where: { uid },
       create: {
@@ -1950,6 +2019,7 @@ export async function syncQualidadeDocuments(payload: {
     const documentId = String(rev.documentId ?? '');
     const docPk = docUidToId.get(documentId);
     if (!uid || !docPk) continue;
+    if (staleDocUids.has(documentId)) continue;
 
     let evidenciaStoragePath: string | null = null;
     const evidenciaNome = rev.evidenciaNome ? String(rev.evidenciaNome) : null;
