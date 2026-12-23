@@ -765,6 +765,63 @@ describe('sugerirVinculos', () => {
     expect(sugerirVinculos(notaBobina, [pedidoPeso])).toEqual([]);
   });
 
+  it('traz o item do pedido mesmo com outra marca, unidade e quantidade', () => {
+    const notaOleo = {
+      dataEmissao: '2026-12-22',
+      valor: 563.83,
+      itens: [
+        {
+          codigo: '59675',
+          descricao: 'FILTRO COMBUSTIVEL MAN 28440 TGX SERIES',
+          unidade: 'PC',
+          quantidade: 1,
+          valorUnitario: 80.93,
+          valorTotal: 80.93,
+        },
+        {
+          codigo: '97248',
+          descricao: 'OLEO MONTANA MAAX PLUS MINERAL 15W40 API',
+          unidade: 'BD',
+          quantidade: 1,
+          valorUnitario: 482.9,
+          valorTotal: 482.9,
+        },
+      ],
+    };
+    const sugestoes = sugerirVinculos(notaOleo, [
+      pedido({
+        idPedido: 28670,
+        nome: 'PC28670',
+        dataEmissao: '2026-12-21',
+        itens: [
+          itemPedido({
+            idItem: 1,
+            descricao: 'FILTRO SEPARADOR DE ÁGUA (RACOR) REF. WEGA FCD 30123 - VW 24250',
+            codigoFornecedor: '59675',
+            quantidade: 1,
+            valorUnitario: 80.93,
+            valorTotal: 80.93,
+            unidade: 'UND',
+          }),
+          itemPedido({
+            idItem: 2,
+            descricao: 'OLEO LUBRIFICANTE 15W40 - LUBRAX',
+            quantidade: 20,
+            valorUnitario: 22.4,
+            valorTotal: 448,
+            unidade: 'L',
+          }),
+        ],
+      }),
+    ]);
+    expect(sugestoes).toHaveLength(1);
+    expect(sugestoes[0]?.itens.map((item) => item.descricaoPedido)).toEqual([
+      'FILTRO SEPARADOR DE ÁGUA (RACOR) REF. WEGA FCD 30123 - VW 24250',
+      'OLEO LUBRIFICANTE 15W40 - LUBRAX',
+    ]);
+    expect(sugestoes[0]?.itens[1]).toMatchObject({ quantidadeIgual: false, valorIgual: false, qtdePedido: 20 });
+  });
+
   it('não sugere pedido de outro fornecedor sem código em comum', () => {
     const sugestoes = sugerirVinculos(nota, [
       pedido({

@@ -258,6 +258,15 @@ export function extrairNotaParaBusca(xml: string | null | undefined): { cnpj: st
   return { cnpj, itens };
 }
 
+/** Mesmo produto com especificação em comum, mesmo quando a marca, a unidade e o preço diferem. */
+function especificacaoEmComum(a: string, b: string): boolean {
+  const outro = new Set(tokens(b));
+  const comuns = tokens(a).filter((token) => outro.has(token));
+  const espec = comuns.some((token) => token.length >= 3 && /\d/.test(token));
+  const nome = comuns.some((token) => token.length >= 4 && !/\d/.test(token));
+  return espec && nome;
+}
+
 type Semelhanca = { igual: boolean; contida: boolean; compartilhados: number; jaccard: number };
 
 function semelhante(a: string, b: string): Semelhanca {
@@ -405,8 +414,15 @@ function avaliar(nota: ItemNotaBusca, pedido: ItemPedidoBusca): Avaliacao | null
   const valorIgual = valorPedidoIgual || (peloSaldo && valorSaldoIgual);
   const unitarioIgual = quaseIgual(nota.valorUnitario, pedido.valorUnitario, 0.02);
   const descricaoUtil = desc.igual || desc.contida || desc.compartilhados >= 2;
-  if (!codigo && !descricaoUtil) return null;
-  if (!codigo && !desc.igual && !desc.contida && !(quantidadeIgual || valorIgual || (unitarioIgual && desc.compartilhados >= 3))) {
+  const especificacao = especificacaoEmComum(nota.descricao, pedido.descricao);
+  if (!codigo && !descricaoUtil && !especificacao) return null;
+  if (
+    !codigo &&
+    !desc.igual &&
+    !desc.contida &&
+    !especificacao &&
+    !(quantidadeIgual || valorIgual || (unitarioIgual && desc.compartilhados >= 3))
+  ) {
     return null;
   }
   let pontos = 0;
@@ -416,6 +432,7 @@ function avaliar(nota: ItemNotaBusca, pedido: ItemPedidoBusca): Avaliacao | null
   else if (desc.compartilhados >= 2) pontos += 20 + desc.jaccard * 20;
   if (casaPedido) pontos += 15;
   if (peloSaldo) pontos += 40;
+  if (especificacao) pontos += 45;
   if (valorPedidoIgual || (peloSaldo && valorSaldoIgual)) pontos += 15;
   const identidade = codigo || desc.igual || desc.contida;
   return {
@@ -424,7 +441,7 @@ function avaliar(nota: ItemNotaBusca, pedido: ItemPedidoBusca): Avaliacao | null
     quantidadeIgual,
     valorIgual,
     codigo,
-    descricao: desc.igual || desc.contida || desc.compartilhados >= 2,
+    descricao: desc.igual || desc.contida || desc.compartilhados >= 2 || especificacao,
     peloSaldo,
     qtdeSaldo: peloSaldo ? saldo : null,
     fator: (casaPedido ? fatorPedido : fatorSaldo) ?? null,
