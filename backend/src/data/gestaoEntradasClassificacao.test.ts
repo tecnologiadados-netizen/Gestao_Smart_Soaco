@@ -109,6 +109,29 @@ describe('montarDivergenciasAtuais', () => {
     expect(lista[1].valorPc).toMatch(/1,00/);
     expect(lista[1]).toMatchObject({ decisao: null, observacoes: [] });
   });
+
+  it('na quantidade por peso, informa se chegou a menos ou a mais', () => {
+    const lista = montarDivergenciasAtuais({
+      linhas: [
+        {
+          idItemDocumentoEstoque: 10,
+          idItemPedidoCompra: 20,
+          codigoProduto: 'MP 4491',
+          descricaoProduto: 'Bobina',
+          divergValorUnitario: false,
+          divergQtde: true,
+          divergIpi: false,
+          divergCondicaoPagamento: false,
+          entradaPorPeso: true,
+          qtdeNF: 600,
+          qtdePC: 800,
+        },
+      ],
+      decisoes: [],
+    });
+    expect(lista).toHaveLength(1);
+    expect(lista[0].legendaChegadaQtde).toBe('Chegou 25% a menos');
+  });
 });
 
 describe('montarPainelGestaoEntradas', () => {

@@ -21,6 +21,7 @@ import {
   contarItensSemVinculoPedido,
   contarPendentesComparativoLogica,
 } from '../../utils/doubleCheckInPendencias';
+import { legendaChegadaQtdePeso } from '../../utils/doubleCheckInQtdePeso';
 import PagamentoXmlPreEntradaPanel from './PagamentoXmlPreEntradaPanel';
 import { MENSAGEM_DOUBLE_CHECK_SEM_VINCULO } from './doubleCheckInSemVinculo';
 
@@ -1424,6 +1425,25 @@ export default function DoubleCheckInComparativoPcTab({
             </span>
           </div>
         </div>
+        {c.id === 'qtde' && diverg
+          ? (() => {
+              const legenda = legendaChegadaQtdePeso(linha);
+              if (!legenda) return null;
+              const chegouMenos = legenda.includes('a menos');
+              return (
+                <p
+                  className={`mt-1 text-right text-[11px] font-semibold leading-snug ${
+                    chegouMenos
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-amber-800 dark:text-amber-200'
+                  }`}
+                  title="Variação da quantidade da NF em relação ao pedido. No peso, até 20% é benigna."
+                >
+                  {legenda}
+                </p>
+              );
+            })()
+          : null}
         {(() => {
           if (evidencia) return null;
           const obsBenigna =

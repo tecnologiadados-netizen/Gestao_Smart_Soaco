@@ -117,6 +117,8 @@ export type GestaoEntradasDivergencia = {
   valorPc: string;
   detalheNf: string | null;
   detalhePc: string | null;
+  /** Quantidade por peso: "Chegou 25% a menos" / "Chegou 11% a mais". */
+  legendaChegadaQtde?: string | null;
   decisao: 'aceita' | 'recusa' | null;
   justificativaCodigo: string | null;
   justificativaLabel: string | null;

@@ -125,6 +125,18 @@ function CardDivergencia({ d }: { d: GestaoEntradasDivergencia }) {
           </span>
         </div>
       </div>
+      {d.legendaChegadaQtde ? (
+        <p
+          className={`mt-1 text-right text-[11px] font-semibold leading-snug ${
+            d.legendaChegadaQtde.includes('a menos')
+              ? 'text-rose-700 dark:text-rose-300'
+              : 'text-amber-800 dark:text-amber-200'
+          }`}
+          title="Variação da quantidade da NF em relação ao pedido. No peso, até 20% é benigna."
+        >
+          {d.legendaChegadaQtde}
+        </p>
+      ) : null}
       {d.natureza === 'benigna' && d.observacaoNatureza ? (
         <p className="mt-1.5 rounded-md bg-emerald-50 px-1.5 py-1 text-[10px] leading-snug text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
           {d.observacaoNatureza}

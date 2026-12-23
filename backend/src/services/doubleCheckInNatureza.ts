@@ -303,6 +303,30 @@ export function variacaoQtdePesoPct(linha: LinhaClassificavel): number {
   return (Math.abs(nf - pc) / base) * 100;
 }
 
+function formatarPctLegenda(absPct: number): string {
+  const umaCasa = Math.round((absPct + Number.EPSILON) * 10) / 10;
+  if (Math.abs(umaCasa - Math.round(umaCasa)) < 1e-9) return String(Math.round(umaCasa));
+  return umaCasa.toLocaleString('pt-BR', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
+
+/**
+ * Legenda da quantidade por peso: quanto chegou a mais ou a menos em relação ao pedido.
+ * Ex.: "Chegou 25% a menos", "Chegou 11% a mais".
+ */
+export function legendaChegadaQtdePeso(linha: LinhaClassificavel): string | null {
+  if (!linha.entradaPorPeso) return null;
+  const nf = numero(linha.qtdeNF);
+  const pc = qtdePedidoReferencia(linha);
+  if (!(Math.abs(pc) > 0) || nf === pc) return null;
+  const pct = variacaoQtdePesoPct(linha);
+  if (!Number.isFinite(pct) || pct === 0) return null;
+  const texto = formatarPctLegenda(pct);
+  return nf < pc ? `Chegou ${texto}% a menos` : `Chegou ${texto}% a mais`;
+}
+
 /** True quando a diferença de peso passa de 20% — o número no Otimiza passa a ser obrigatório. */
 export function qtdePesoUltrapassaLimiar(linha: LinhaClassificavel): boolean {
   return variacaoQtdePesoPct(linha) > LIMIAR_QTDE_PESO_PCT;

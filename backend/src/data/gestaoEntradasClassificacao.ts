@@ -7,6 +7,7 @@ import { contarPendentesComparativoLogica } from '../utils/doubleCheckInPendenci
 import { regimeConferenciaPorDataEntrada } from '../services/doubleCheckInConferenciaPeriodo.js';
 import {
   classificarNaturezaDivergencia,
+  legendaChegadaQtdePeso,
   observacaoNaturezaDivergencia,
   type NaturezaDivergencia,
 } from '../services/doubleCheckInNatureza.js';
@@ -314,6 +315,8 @@ export type DivergenciaAtualEntrada = {
   valorPc: string;
   detalheNf: string | null;
   detalhePc: string | null;
+  /** Quantidade por peso: "Chegou 25% a menos" / "Chegou 11% a mais". */
+  legendaChegadaQtde?: string | null;
   decisao: 'aceita' | 'recusa' | null;
   justificativaCodigo: string | null;
   justificativaLabel: string | null;
@@ -568,6 +571,8 @@ export function montarDivergenciasAtuais(params: {
         valorPc: comparacao.pc,
         detalheNf: comparacao.detalheNf,
         detalhePc: comparacao.detalhePc,
+        legendaChegadaQtde:
+          spec.campo === 'qtde' ? legendaChegadaQtdePeso(linha) : null,
         decisao,
         justificativaCodigo: dec?.justificativaCodigo ?? null,
         justificativaLabel: dec?.justificativaLabel ?? null,

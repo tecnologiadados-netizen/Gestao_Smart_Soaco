@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classificarNaturezaDivergencia,
+  legendaChegadaQtdePeso,
   observacaoNaturezaDivergencia,
 } from './doubleCheckInNatureza.js';
 
@@ -204,6 +205,27 @@ describe('classificarNaturezaDivergencia', () => {
         campo: 'qtde',
       })
     ).toBeNull();
+    expect(
+      legendaChegadaQtdePeso({ entradaPorPeso: true, qtdeNF: 600, qtdePC: 800 })
+    ).toBe('Chegou 25% a menos');
+    expect(
+      legendaChegadaQtdePeso({ entradaPorPeso: true, qtdeNF: 111, qtdePC: 100 })
+    ).toBe('Chegou 11% a mais');
+    expect(
+      legendaChegadaQtdePeso({ entradaPorPeso: true, qtdeNF: 103.77, qtdePC: 100.1 })
+    ).toBe('Chegou 3,7% a mais');
+    expect(
+      legendaChegadaQtdePeso({
+        entradaPorPeso: true,
+        qtdeNF: 100,
+        qtdePC: 50,
+        qtdePcSoma: 95,
+      })
+    ).toBe('Chegou 5,3% a mais');
+    expect(
+      legendaChegadaQtdePeso({ entradaPorPeso: true, qtdeNF: 100, qtdePC: 100 })
+    ).toBeNull();
+    expect(legendaChegadaQtdePeso({ qtdeNF: 8, qtdePC: 10 })).toBeNull();
   });
 
   it('considera alíquota menor benigna e alíquota maior real, sem tolerância', () => {
