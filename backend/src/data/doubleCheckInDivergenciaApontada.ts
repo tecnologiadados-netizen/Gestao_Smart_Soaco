@@ -714,3 +714,20 @@ export async function sincronizarEspelhosLeitura(
   const atualizadas = await lerLeiturasEspelho(idDocumento);
   return blocosDasLeituras(atualizadas, await lerDesvinculado(idDocumento));
 }
+
+/** Leituras gravadas do documento, da primeira à mais recente. */
+export async function listarLeiturasEspelhoDocumento(idDocumento: number): Promise<
+  Array<{ ordem: number; gravadoEm: string | null; linhas: DoubleCheckInComparativoLinha[] }>
+> {
+  const rows = await lerLeiturasEspelho(idDocumento);
+  if (rows.length > 0) {
+    return rows.map((row) => ({
+      ordem: Number(row.ordem),
+      gravadoEm: row.gravadoEm,
+      linhas: lerListaRetrato(row.linhasJson),
+    }));
+  }
+  const primeira = await carregarEspelhoPrimeiraLeitura(idDocumento);
+  if (primeira.length === 0) return [];
+  return [{ ordem: 1, gravadoEm: null, linhas: primeira }];
+}

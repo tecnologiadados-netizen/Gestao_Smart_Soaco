@@ -63,9 +63,20 @@ import {
   type DoubleCheckInComparativoDecisaoRow,
 } from '../data/doubleCheckInLocalRepository.js';
 import { resolveAppBaseUrl } from '../config/appBaseUrl.js';
-import { buscarEvidenciaPorToken, obterOuCriarLinkEvidencia } from '../data/doubleCheckInEspelhoLink.js';
+import {
+  buscarEvidenciaPorDocumento,
+  buscarEvidenciaPorToken,
+  gravarRetratoLinkEvidencia,
+  obterOuCriarLinkEvidencia,
+  type RetratoLinkEvidencia,
+} from '../data/doubleCheckInEspelhoLink.js';
+import {
+  escolherRetratoLinkExistente,
+  escolherRetratoLinkNovo,
+} from '../data/doubleCheckInEspelhoLinkRetrato.js';
 import {
   carregarEspelhoPrimeiraLeitura,
+  listarLeiturasEspelhoDocumento,
   registrarDivergenciasApontadas,
   registrarEspelhoPrimeiraLeitura,
   sincronizarEspelhosLeitura,
@@ -615,9 +626,33 @@ export async function carregarComparativoVisivel(idDocumento: number): Promise<{
   return { linhas: linhasComNatureza(espelho, []), semVinculo: true };
 }
 
+async function congelarRetratoLinkEvidencia(
+  idDocumento: number,
+  criadoEm: string | null,
+  jaCongelado: RetratoLinkEvidencia | null,
+  linkNovo: boolean
+): Promise<RetratoLinkEvidencia> {
+  if (jaCongelado) return jaCongelado;
+  const leituras = await listarLeiturasEspelhoDocumento(idDocumento);
+  if (!linkNovo) {
+    const daEpoca = escolherRetratoLinkExistente({ criadoEm, leituras });
+    if (daEpoca) {
+      await gravarRetratoLinkEvidencia(idDocumento, daEpoca);
+      return daEpoca;
+    }
+  }
+  const atual = await carregarComparativoVisivel(idDocumento);
+  if (atual.erro) throw new Error(atual.erro);
+  const escolhido = linkNovo
+    ? escolherRetratoLinkNovo({ atual, leituras })
+    : { linhas: atual.linhas, semVinculo: atual.semVinculo, ordemLeitura: leituras.at(-1)?.ordem ?? null };
+  await gravarRetratoLinkEvidencia(idDocumento, escolhido);
+  return escolhido;
+}
+
 /**
  * POST /api/compras/double-checkin/notas/:idDocumento/link-evidencia
- * Devolve sempre o mesmo endereço do documento.
+ * Devolve sempre o mesmo endereço do documento, com a leitura congelada.
  */
 export async function postDoubleCheckInLinkEvidencia(req: Request, res: Response): Promise<void> {
   const idDocumento = Math.trunc(Number(req.params.idDocumento));
@@ -627,6 +662,7 @@ export async function postDoubleCheckInLinkEvidencia(req: Request, res: Response
   }
   const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   try {
+    const existente = await buscarEvidenciaPorDocumento(idDocumento);
     const token = await obterOuCriarLinkEvidencia(idDocumento, {
       numeroDocumentoFiscal: texto(req.body?.numeroDocumentoFiscal),
       numeroNfe: texto(req.body?.numeroNfe),
@@ -634,6 +670,12 @@ export async function postDoubleCheckInLinkEvidencia(req: Request, res: Response
       dataEmissao: texto(req.body?.dataEmissao),
       nomeParceiro: texto(req.body?.nomeParceiro),
     });
+    await congelarRetratoLinkEvidencia(
+      idDocumento,
+      existente?.criadoEm ?? null,
+      existente?.retrato ?? null,
+      !existente
+    );
     const url = `${resolveAppBaseUrl()}/e/${token}`;
     res.json({ token, url });
   } catch (err) {
@@ -659,19 +701,21 @@ export async function getDoubleCheckInEvidenciaPublica(req: Request, res: Respon
       res.status(404).json({ error: 'Link não encontrado.' });
       return;
     }
-    const [comparativo, solicitacoesOtimiza] = await Promise.all([
-      carregarComparativoVisivel(acesso.idDocumentoEstoque),
+    const [retrato, solicitacoesOtimiza] = await Promise.all([
+      congelarRetratoLinkEvidencia(
+        acesso.idDocumentoEstoque,
+        acesso.criadoEm,
+        acesso.retrato,
+        false
+      ),
       listarSolicitacoesOtimiza(acesso.idDocumentoEstoque),
     ]);
-    if (comparativo.erro) {
-      res.status(503).json({ error: comparativo.erro });
-      return;
-    }
     const consultadosOtimiza = await refrescarStatusOtimiza(solicitacoesOtimiza);
     res.json({
       cabecalho: acesso.cabecalho,
-      linhas: comparativo.linhas,
-      semVinculo: comparativo.semVinculo,
+      linhas: linhasComNatureza(retrato.linhas, []),
+      semVinculo: retrato.semVinculo,
+      ordemLeitura: retrato.ordemLeitura,
       solicitacoesOtimiza: comStatusOtimizaAtual(solicitacoesOtimiza, consultadosOtimiza).filter(
         (item) => item.campo === DOUBLE_CHECKIN_CAMPO_SEM_VINCULO_PEDIDO
       ),

@@ -1,9 +1,11 @@
 /**
  * Link estável, por documento, da evidência visual das divergências.
  * Quem recebe o endereço abre os cards sem login.
+ * O comparativo fica congelado na leitura referente: correção posterior do pedido não altera o link.
  */
 import { randomBytes } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
+import type { DoubleCheckInComparativoLinha } from './doubleCheckInRepository.js';
 
 export type CabecalhoEvidenciaDoubleCheck = {
   numeroDocumentoFiscal: string | null;
@@ -11,6 +13,19 @@ export type CabecalhoEvidenciaDoubleCheck = {
   dataEntrada: string | null;
   dataEmissao: string | null;
   nomeParceiro: string | null;
+};
+
+export type RetratoLinkEvidencia = {
+  linhas: DoubleCheckInComparativoLinha[];
+  semVinculo: boolean;
+  ordemLeitura: number | null;
+};
+
+export type EvidenciaLinkAcesso = {
+  idDocumentoEstoque: number;
+  cabecalho: CabecalhoEvidenciaDoubleCheck;
+  criadoEm: string | null;
+  retrato: RetratoLinkEvidencia | null;
 };
 
 let tabelaPronta = false;
@@ -34,6 +49,24 @@ async function ensureTabela(): Promise<void> {
     CREATE UNIQUE INDEX IF NOT EXISTS "double_checkin_espelho_link_idDocumentoEstoque_key"
     ON "double_checkin_espelho_link"("idDocumentoEstoque")
   `);
+  const colunas = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+    `PRAGMA table_info("double_checkin_espelho_link")`
+  );
+  const nomes = new Set(colunas.map((coluna) => coluna.name));
+  if (!nomes.has('linhasJson')) {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "double_checkin_espelho_link" ADD COLUMN "linhasJson" TEXT`);
+  }
+  if (!nomes.has('semVinculo')) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "double_checkin_espelho_link" ADD COLUMN "semVinculo" INTEGER NOT NULL DEFAULT 0`
+    );
+  }
+  if (!nomes.has('ordemLeitura')) {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "double_checkin_espelho_link" ADD COLUMN "ordemLeitura" INTEGER`);
+  }
+  if (!nomes.has('congeladoEm')) {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "double_checkin_espelho_link" ADD COLUMN "congeladoEm" DATETIME`);
+  }
   tabelaPronta = true;
 }
 
@@ -60,6 +93,50 @@ function lerCabecalho(raw: string): CabecalhoEvidenciaDoubleCheck {
       nomeParceiro: null,
     };
   }
+}
+
+function lerRetrato(row: {
+  linhasJson: string | null;
+  semVinculo: number | boolean | null;
+  ordemLeitura: number | null;
+}): RetratoLinkEvidencia | null {
+  if (!row.linhasJson) return null;
+  try {
+    const valor = JSON.parse(row.linhasJson) as unknown;
+    if (!Array.isArray(valor)) return null;
+    const linhas = valor.filter((item): item is DoubleCheckInComparativoLinha => {
+      if (!item || typeof item !== 'object') return false;
+      const linha = item as Partial<DoubleCheckInComparativoLinha>;
+      return Number.isFinite(Number(linha.idItemDocumentoEstoque));
+    });
+    if (linhas.length === 0) return null;
+    return {
+      linhas,
+      semVinculo: Number(row.semVinculo) === 1,
+      ordemLeitura: row.ordemLeitura == null ? null : Number(row.ordemLeitura),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function gravarRetratoLinkEvidencia(
+  idDocumentoEstoque: number,
+  retrato: RetratoLinkEvidencia
+): Promise<void> {
+  await ensureTabela();
+  const linhasJson = JSON.stringify(retrato.linhas);
+  const semVinculo = retrato.semVinculo ? 1 : 0;
+  const ordemLeitura = retrato.ordemLeitura;
+  await prisma.$executeRaw`
+    UPDATE double_checkin_espelho_link
+    SET linhasJson = ${linhasJson},
+        semVinculo = ${semVinculo},
+        ordemLeitura = ${ordemLeitura},
+        congeladoEm = CURRENT_TIMESTAMP
+    WHERE idDocumentoEstoque = ${idDocumentoEstoque}
+      AND (linhasJson IS NULL OR trim(linhasJson) = '')
+  `;
 }
 
 export async function obterOuCriarLinkEvidencia(
@@ -101,13 +178,19 @@ export async function obterOuCriarLinkEvidencia(
   throw new Error('Não foi possível gerar o link da evidência.');
 }
 
-export async function buscarEvidenciaPorToken(token: string): Promise<{
-  idDocumentoEstoque: number;
-  cabecalho: CabecalhoEvidenciaDoubleCheck;
-} | null> {
+export async function buscarEvidenciaPorToken(token: string): Promise<EvidenciaLinkAcesso | null> {
   await ensureTabela();
-  const rows = await prisma.$queryRaw<{ idDocumentoEstoque: number; cabecalhoJson: string }[]>`
-    SELECT idDocumentoEstoque, cabecalhoJson
+  const rows = await prisma.$queryRaw<
+    {
+      idDocumentoEstoque: number;
+      cabecalhoJson: string;
+      criadoEm: string | Date | null;
+      linhasJson: string | null;
+      semVinculo: number | boolean | null;
+      ordemLeitura: number | null;
+    }[]
+  >`
+    SELECT idDocumentoEstoque, cabecalhoJson, criadoEm, linhasJson, semVinculo, ordemLeitura
     FROM double_checkin_espelho_link
     WHERE token = ${token}
     LIMIT 1
@@ -117,5 +200,37 @@ export async function buscarEvidenciaPorToken(token: string): Promise<{
   return {
     idDocumentoEstoque: Number(row.idDocumentoEstoque),
     cabecalho: lerCabecalho(row.cabecalhoJson),
+    criadoEm: row.criadoEm == null ? null : String(row.criadoEm),
+    retrato: lerRetrato(row),
+  };
+}
+
+export async function buscarEvidenciaPorDocumento(
+  idDocumentoEstoque: number
+): Promise<EvidenciaLinkAcesso | null> {
+  await ensureTabela();
+  const rows = await prisma.$queryRaw<
+    {
+      token: string;
+      idDocumentoEstoque: number;
+      cabecalhoJson: string;
+      criadoEm: string | Date | null;
+      linhasJson: string | null;
+      semVinculo: number | boolean | null;
+      ordemLeitura: number | null;
+    }[]
+  >`
+    SELECT token, idDocumentoEstoque, cabecalhoJson, criadoEm, linhasJson, semVinculo, ordemLeitura
+    FROM double_checkin_espelho_link
+    WHERE idDocumentoEstoque = ${idDocumentoEstoque}
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    idDocumentoEstoque: Number(row.idDocumentoEstoque),
+    cabecalho: lerCabecalho(row.cabecalhoJson),
+    criadoEm: row.criadoEm == null ? null : String(row.criadoEm),
+    retrato: lerRetrato(row),
   };
 }

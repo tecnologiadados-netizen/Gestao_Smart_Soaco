@@ -40,6 +40,7 @@ export default function EspelhoDivergenciaPublicaPage() {
   const [cabecalho, setCabecalho] = useState<Cabecalho | null>(null);
   const [linhas, setLinhas] = useState<DoubleCheckInComparativoLinha[]>([]);
   const [semVinculo, setSemVinculo] = useState(false);
+  const [ordemLeitura, setOrdemLeitura] = useState<number | null>(null);
   const [solicitacoesOtimiza, setSolicitacoesOtimiza] = useState<DoubleCheckInSolicitacaoOtimiza[]>([]);
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function EspelhoDivergenciaPublicaPage() {
           cabecalho?: Cabecalho;
           linhas?: DoubleCheckInComparativoLinha[];
           semVinculo?: boolean;
+          ordemLeitura?: number | null;
           solicitacoesOtimiza?: DoubleCheckInSolicitacaoOtimiza[];
           error?: string;
         };
@@ -68,6 +70,9 @@ export default function EspelhoDivergenciaPublicaPage() {
         setCabecalho(body.cabecalho ?? null);
         setLinhas(Array.isArray(body.linhas) ? body.linhas : []);
         setSemVinculo(body.semVinculo === true);
+        setOrdemLeitura(
+          typeof body.ordemLeitura === 'number' && body.ordemLeitura > 0 ? body.ordemLeitura : null
+        );
         setSolicitacoesOtimiza(
           Array.isArray(body.solicitacoesOtimiza) ? body.solicitacoesOtimiza : []
         );
@@ -86,6 +91,11 @@ export default function EspelhoDivergenciaPublicaPage() {
         <header className="mb-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             Double Check NFe · evidência
+            {ordemLeitura === 1
+              ? ' · primeira leitura'
+              : ordemLeitura
+                ? ` · leitura ${ordemLeitura}`
+                : ''}
           </p>
           <h1 className="mt-1 text-xl font-semibold">
             Doc {cabecalho?.numeroDocumentoFiscal ?? '—'} · NF-e {cabecalho?.numeroNfe ?? '—'}
