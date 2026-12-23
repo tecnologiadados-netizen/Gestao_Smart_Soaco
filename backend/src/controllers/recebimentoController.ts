@@ -269,6 +269,28 @@ export async function getRecebimentoMesaDocumentos(req: Request, res: Response):
       documentos.push(doc);
       idsNaFila.add(doc.idDocumento);
     }
+    const aindaFaltando = idsForaDaPreEntrada.filter((id) => !idsNaFila.has(id));
+    if (aindaFaltando.length > 0) {
+      const cabecalhos = await queryCabecalhosDocumentosNomus(aindaFaltando);
+      for (const cab of cabecalhos.documentos) {
+        if (idsNaFila.has(cab.idDocumento)) continue;
+        documentos.push({
+          idDocumento: cab.idDocumento,
+          numeroDocumentoFiscal: cab.numeroDocumentoFiscal,
+          numeroNfe: cab.numeroNfe,
+          dataEmissao: cab.dataEmissao,
+          dataEntrada: cab.dataEntrada,
+          idParceiro: cab.idParceiro,
+          nomeParceiro: cab.nomeParceiro,
+          idTipoMovimentacao: cab.idTipoMovimentacao,
+          tipoMovimentacao: cab.tipoMovimentacao,
+          qtdeItens: 0,
+          qtdeTotal: 0,
+          valorTotal: 0,
+        });
+        idsNaFila.add(cab.idDocumento);
+      }
+    }
   }
 
   const locais = await listarConferenciasPorDocumentos(documentos.map((d) => d.idDocumento));
@@ -284,7 +306,11 @@ export async function getRecebimentoMesaDocumentos(req: Request, res: Response):
   );
   const lista = documentos
     .filter((d) => locais.get(d.idDocumento)?.status !== RECEBIMENTO_STATUS.CANCELADO)
-    .filter((d) => liberadosDoubleCheck.has(d.idDocumento))
+    .filter((d) => {
+      if (liberadosDoubleCheck.has(d.idDocumento)) return true;
+      const status = locais.get(d.idDocumento)?.status;
+      return status != null && status !== RECEBIMENTO_STATUS.AGUARDANDO_DOUBLE_CHECK;
+    })
     .filter((d) => {
       if (!visao.somenteQualidade) return true;
       return locais.get(d.idDocumento)?.status === RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE;
@@ -1583,8 +1609,8 @@ export async function postRecebimentoDigitacaoInspecaoRnc(req: Request, res: Res
     where: { id: registroId },
     select: { id: true, tipo: true, numero: true, status: true },
   });
-  if (!registro || registro.tipo !== 'rnc' || !['aberto', 'em_tratamento'].includes(registro.status)) {
-    res.status(400).json({ error: 'Essa RNC não está disponível para vínculo.' });
+  if (!registro || registro.tipo !== 'rnc' || registro.status !== 'em_tratamento') {
+    res.status(400).json({ error: 'Vincule apenas uma RNC em andamento.' });
     return;
   }
   try {
@@ -1958,7 +1984,7 @@ export async function putRecebimentoQualidadeEmail(req: Request, res: Response):
 
 export async function getRecebimentoRncsDisponiveis(_req: Request, res: Response): Promise<void> {
   const rows = await prisma.sgqRegistro.findMany({
-    where: { tipo: 'rnc', status: { in: ['aberto', 'em_tratamento'] } },
+    where: { tipo: 'rnc', status: 'em_tratamento' },
     select: { id: true, numero: true, status: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
@@ -1967,7 +1993,7 @@ export async function getRecebimentoRncsDisponiveis(_req: Request, res: Response
       id: row.id,
       numero: row.numero,
       status: row.status,
-      statusLabel: row.status === 'em_tratamento' ? 'Em andamento' : 'Aberto',
+      statusLabel: 'Em andamento',
     })),
   });
 }
@@ -2006,8 +2032,8 @@ export async function postRecebimentoMesaVincularRnc(req: Request, res: Response
     where: { id: registroId },
     select: { id: true, tipo: true, numero: true, status: true },
   });
-  if (!registro || registro.tipo !== 'rnc' || !['aberto', 'em_tratamento'].includes(registro.status)) {
-    res.status(400).json({ error: 'Essa RNC não está disponível para vínculo.' });
+  if (!registro || registro.tipo !== 'rnc' || registro.status !== 'em_tratamento') {
+    res.status(400).json({ error: 'Vincule apenas uma RNC em andamento.' });
     return;
   }
   if (local.qualidadeMotivo === 'inspecao') {

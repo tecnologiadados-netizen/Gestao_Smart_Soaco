@@ -17,6 +17,7 @@ import {
 } from '../../utils/recebimentoPermissoes';
 import DigitacaoConferenciaHistorico from './DigitacaoConferenciaHistorico';
 import DigitacaoInspecaoPainel, { criterioInspecaoRespondido } from './DigitacaoInspecaoPainel';
+import SeletorRncRecebimento from './SeletorRncRecebimento';
 import { imprimirItensConferencia } from './imprimirItensConferencia';
 import {
   fetchRecebimentoDigitacaoDocumento,
@@ -256,7 +257,10 @@ export default function DigitacaoConferenciaPage() {
   }, [modalDoc?.idDocumento, modalDoc?.status, conferidosChave]);
 
   useEffect(() => {
-    if (!detalhe?.podeVincularRnc) {
+    const qualidadePodeVincular =
+      recebeEmailQualidade &&
+      (modalDoc?.status === 'AGUARDANDO_QUALIDADE' || detalhe?.podeVincularRnc === true);
+    if (!qualidadePodeVincular) {
       setRncsInspecao([]);
       return;
     }
@@ -271,7 +275,7 @@ export default function DigitacaoConferenciaPage() {
     return () => {
       ativo = false;
     };
-  }, [detalhe?.idDocumento, detalhe?.podeVincularRnc]);
+  }, [detalhe?.idDocumento, detalhe?.podeVincularRnc, modalDoc?.status, recebeEmailQualidade]);
 
   const selecionarProximoPendente = (lista: RecebimentoProdutoConferente[]) => {
     const next = lista.find(itemPendente);
@@ -793,7 +797,7 @@ export default function DigitacaoConferenciaPage() {
             {aba === 'historico'
               ? 'Conferências já enviadas à Mesa, com o conferente, as voltas e a contagem de cada item. Nas que estão em andamento de novo, Cancelar conferência retira a tarefa do conferente e devolve o documento à Mesa.'
               : recebeEmailQualidade && !podeConfigurarEmail
-                ? 'Documentos em contato com a qualidade. Vincule uma RNC em aberto ou em andamento para levar o caso ao setor de compras.'
+                ? 'Documentos em contato com a qualidade. Pesquise uma RNC em andamento para levar o caso ao setor de compras.'
                 : recebeEmailQualidade
                   ? 'Pendências deliberadas pela Mesa para você e documentos em contato com a qualidade. Na conferência, informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances. Nos documentos da qualidade, vincule a RNC.'
                   : 'Pendências deliberadas pela Mesa para você. Informe a quantidade física às cegas. Se o item era para vir e não veio, digite 0. Cada item tem 3 chances; ao esgotar, ele fica marcado e a conferência segue nos demais. Depois da quantidade, a inspeção do produto aparece nesta mesma tela. A devolução à Mesa é o passo seguinte.'}
@@ -1053,27 +1057,17 @@ export default function DigitacaoConferenciaPage() {
                 }`}
                 aria-busy={detalheLoading}
               >
-                {modalDoc.status === 'AGUARDANDO_QUALIDADE' && recebeEmailQualidade && detalhe?.podeVincularRnc ? (
+                {modalDoc.status === 'AGUARDANDO_QUALIDADE' && recebeEmailQualidade ? (
                   <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
                     <p className="font-semibold">Em contato com a qualidade</p>
                     <p>
-                      Vincule uma RNC em aberto ou em andamento. Depois o caso segue para o setor de compras.
+                      Pesquise uma RNC em andamento. Depois o caso segue para o setor de compras.
                     </p>
-                    <select
-                      className={`${inputClass} w-full`}
-                      value={rncQualidadeId === '' ? '' : String(rncQualidadeId)}
-                      onChange={(e) => setRncQualidadeId(e.target.value ? Number(e.target.value) : '')}
-                    >
-                      <option value="">Selecione a RNC…</option>
-                      {rncsInspecao.map((rnc) => (
-                        <option key={rnc.id} value={rnc.id}>
-                          {rnc.numero} · {rnc.statusLabel}
-                        </option>
-                      ))}
-                    </select>
-                    {rncsInspecao.length === 0 ? (
-                      <p className="text-xs">Não há RNC em aberto ou em andamento.</p>
-                    ) : null}
+                    <SeletorRncRecebimento
+                      rncs={rncsInspecao}
+                      value={rncQualidadeId}
+                      onChange={setRncQualidadeId}
+                    />
                     <div className="flex justify-end">
                       <button
                         type="button"

@@ -37,6 +37,7 @@ import {
 import { imprimirDocumentoApoioVolumes } from './documentoApoioVolumesPdf';
 import GestaoMesaHistorico from './GestaoMesaHistorico';
 import { BlocoInspecaoHistorico } from './HistoricoConferenciaResumoModal';
+import SeletorRncRecebimento from './SeletorRncRecebimento';
 
 const COLUNAS = [
   { id: 'documento', label: 'Documento', align: 'left' as const },
@@ -423,11 +424,7 @@ export default function GestaoMesaPage() {
     setConferenteBusca('');
     setConferenteId(doc.conferenteUsuarioId ?? '');
     setRncId('');
-    if (doc.status === 'AGUARDANDO_QUALIDADE' && podeVincularRnc) {
-      void fetchRecebimentoRncsDisponiveis()
-        .then(setRncLista)
-        .catch(() => setRncLista([]));
-    }
+    setRncLista([]);
     const cached = detalheCacheRef.current.get(doc.idDocumento);
     if (cached) {
       setDetalhe(cached);
@@ -445,6 +442,23 @@ export default function GestaoMesaPage() {
       setDetalheLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!modalDoc || modalDoc.status !== 'AGUARDANDO_QUALIDADE' || !podeVincularRnc) {
+      return;
+    }
+    let ativo = true;
+    void fetchRecebimentoRncsDisponiveis()
+      .then((lista) => {
+        if (ativo) setRncLista(lista);
+      })
+      .catch(() => {
+        if (ativo) setRncLista([]);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [modalDoc, podeVincularRnc]);
 
   const conferenteMatch = useMemo(
     () => criarMatcherTextoLivre(conferenteBusca),
@@ -785,8 +799,8 @@ export default function GestaoMesaPage() {
             {aba === 'historico'
               ? 'Deliberações já feitas: conferente escolhido, data e quem deliberou. O detalhe mostra as voltas da contagem, como no histórico do conferente. Nas conferências em andamento, Cancelar conferência retira a tarefa do conferente e devolve o documento à Mesa.'
               : somenteQualidade
-                ? 'Aqui aparecem só os documentos em contato com a qualidade, inclusive os que a Mesa já tirou da pré-entrada. Vincule a RNC em aberto ou em andamento e leve o caso ao setor de compras.'
-                : 'Só entra o documento de pré-entrada da SÓ AÇO INDUSTRIAL cuja conferência no Double Check já foi concluída, com ou sem divergência. Qualquer diferença de quantidade na conferência às cegas fica em contato com a qualidade. Quem recebe o e-mail dessa notificação vincula a RNC. Os demais veem a linha e só consultam. O master continua vendo a fila inteira.'}
+                ? 'Aqui aparecem só os documentos em contato com a qualidade, inclusive os que a Mesa já tirou da pré-entrada. Pesquise uma RNC em andamento e leve o caso ao setor de compras.'
+                : 'Só entra o documento de pré-entrada da SÓ AÇO INDUSTRIAL cuja conferência no Double Check já foi concluída, com ou sem divergência. O documento em contato com a qualidade continua na fila para todos: os demais só consultam, e quem recebe o e-mail pesquisa a RNC em andamento. O master continua vendo a fila inteira.'}
           </p>
         </div>
         {aba === 'fila' && (
@@ -888,11 +902,13 @@ export default function GestaoMesaPage() {
                 <tr
                   key={d.idDocumento}
                   className={`cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${
-                    d.status === 'AGUARDANDO_DOUBLE_CHECK' ||
-                    d.status === 'AGUARDANDO_CONFERENTE' ||
-                    d.status === 'CONFERIDO'
-                      ? 'border-l-4 border-l-amber-400'
-                      : 'border-l-4 border-l-sky-500'
+                    d.status === 'AGUARDANDO_QUALIDADE' && !podeVincularRnc
+                      ? 'border-l-4 border-l-slate-400 opacity-80'
+                      : d.status === 'AGUARDANDO_DOUBLE_CHECK' ||
+                          d.status === 'AGUARDANDO_CONFERENTE' ||
+                          d.status === 'CONFERIDO'
+                        ? 'border-l-4 border-l-amber-400'
+                        : 'border-l-4 border-l-sky-500'
                   }`}
                   onClick={() => void abrirDetalhe(d)}
                 >
@@ -912,7 +928,11 @@ export default function GestaoMesaPage() {
                   <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                     <GradeCelulaModalBtn
                       align="center"
-                      title="Ver documento"
+                      title={
+                        d.status === 'AGUARDANDO_QUALIDADE' && !podeVincularRnc
+                          ? 'Consultar documento bloqueado para a qualidade'
+                          : 'Ver documento'
+                      }
                       onClick={() => void abrirDetalhe(d)}
                     >
                       <Eye className="h-4 w-4" />
@@ -1357,8 +1377,8 @@ export default function GestaoMesaPage() {
                       </p>
                       <p className="text-xs text-slate-500">
                         {detalhe?.qualidadeMotivo === 'inspecao'
-                          ? 'A inspeção reprovou parte do material. Essa quantidade fica guardada. Vincule uma RNC em aberto ou em andamento. O documento segue para o tratamento do setor de compras.'
-                          : 'Vincule uma RNC em aberto ou em andamento. Depois leve o caso ao setor de compras. A Mesa vê o item em tratamento do setor de compras e devolve a conferência quando for necessário.'}
+                          ? 'A inspeção reprovou parte do material. Essa quantidade fica guardada. Pesquise uma RNC em andamento. O documento segue para o tratamento do setor de compras.'
+                          : 'Pesquise uma RNC em andamento. Depois leve o caso ao setor de compras. A Mesa vê o item em tratamento do setor de compras e devolve a conferência quando for necessário.'}
                       </p>
                       {detalhe?.qualidadeMotivo === 'inspecao' && (detalhe.reprovacoes?.length ?? 0) > 0 ? (
                         <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-200">
@@ -1369,21 +1389,7 @@ export default function GestaoMesaPage() {
                       ) : null}
                       {podeVincularRnc ? (
                         <>
-                          <select
-                            className={`${inputClass} w-full`}
-                            value={rncId === '' ? '' : String(rncId)}
-                            onChange={(e) => setRncId(e.target.value ? Number(e.target.value) : '')}
-                          >
-                            <option value="">Selecione a RNC…</option>
-                            {rncLista.map((rnc) => (
-                              <option key={rnc.id} value={rnc.id}>
-                                {rnc.numero} · {rnc.statusLabel}
-                              </option>
-                            ))}
-                          </select>
-                          {rncLista.length === 0 ? (
-                            <p className="text-xs text-slate-500">Não há RNC em aberto ou em andamento.</p>
-                          ) : null}
+                          <SeletorRncRecebimento rncs={rncLista} value={rncId} onChange={setRncId} />
                           <div className="flex justify-end">
                             <button
                               type="button"

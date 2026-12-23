@@ -176,7 +176,7 @@ router.post(
   podeCancelarConferenciaHistorico,
   async503(postRecebimentoHistoricoCancelarConferencia)
 );
-router.get('/mesa/rncs-disponiveis', verMesa, async503(getRecebimentoRncsDisponiveis));
+router.get('/mesa/rncs-disponiveis', verDigitacaoOuQualidade, async503(getRecebimentoRncsDisponiveis));
 router.post(
   '/mesa/documentos/:id/vincular-rnc',
   validateCsrf,

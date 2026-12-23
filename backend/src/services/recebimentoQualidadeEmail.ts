@@ -116,7 +116,7 @@ export async function enviarEmailDivergenciaQualidade(params: {
           </table>
         </td></tr>
         <tr><td style="padding:14px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.45;color:#64748b;">
-          Gestão Smart · Só Aço<br />Abra a mesma linha na Gestão Mesa e vincule uma RNC em aberto ou em andamento.
+          Gestão Smart · Só Aço<br />Abra a mesma linha na Gestão Mesa e vincule uma RNC em andamento.
         </td></tr>
       </table>
     </td></tr>

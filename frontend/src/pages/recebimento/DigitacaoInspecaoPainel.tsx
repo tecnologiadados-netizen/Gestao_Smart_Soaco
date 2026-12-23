@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import SingleSelectWithSearch, { type OptionItem } from '../../components/SingleSelectWithSearch';
+import SeletorRncRecebimento from './SeletorRncRecebimento';
 import type {
   RecebimentoAvaliacaoFinal,
   RecebimentoInspecaoCriterio,
@@ -687,25 +688,14 @@ function AvaliacaoFinalCard({
             onExcluir={onExcluirAnexo}
           />
           {podeVincularRnc ? (
-            <label className="block">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">RNC</span>
-              <select
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900"
-                value={avaliacao.rncRegistroId ?? ''}
-                disabled={salvando || avaliacao.escolhida !== 'reprovado'}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  if (id > 0) onVincularRnc(id);
-                }}
-              >
-                <option value="">{avaliacao.rncNumero ? avaliacao.rncNumero : 'Selecione a RNC…'}</option>
-                {rncs.map((rnc) => (
-                  <option key={rnc.id} value={rnc.id}>
-                    {rnc.numero} · {rnc.statusLabel}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SeletorRncRecebimento
+              rncs={rncs}
+              value={avaliacao.rncRegistroId ?? ''}
+              disabled={salvando || avaliacao.escolhida !== 'reprovado'}
+              onChange={(id) => {
+                if (id !== '') onVincularRnc(id);
+              }}
+            />
           ) : (
             <p className="text-sm text-slate-600 dark:text-slate-300">
               {avaliacao.rncNumero
