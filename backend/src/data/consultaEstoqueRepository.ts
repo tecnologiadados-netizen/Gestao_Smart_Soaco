@@ -220,20 +220,44 @@ function buildFiltroConditions(
   const conditions: string[] = [];
   const params: unknown[] = [];
 
-  const addAttrExists = (atributoId: number, terms: string[]) => {
+  // Modo componentes: código, descrição e filtros de catálogo (exceto tipo de material)
+  // casam com o produto PAI; a grade traz só os componentes do BOM.
+  // Tipo de material continua no produto da linha (o componente, neste modo).
+  const porComponentes = filtros.modoProduto === 'componentes';
+  const aliasProduto = porComponentes ? 'pai_prod' : 'p';
+  const aliasTipoProduto = porComponentes ? 'tp_pai' : 'tp';
+  const aliasGrupoProduto = porComponentes ? 'gp_pai' : 'gp';
+  const envolverComponentes = (cond: string, comCadastroPai = false): string => {
+    if (!porComponentes) return cond;
+    const bomSql = loadBomListaMateriaisAcabadoSemProdutoSql();
+    const joinsCadastro = comCadastroPai
+      ? `Left Join tipoproduto tp_pai On pai_prod.idTipoProduto = tp_pai.id
+      Left Join grupoproduto gp_pai On pai_prod.idGrupoProduto = gp_pai.id`
+      : '';
+    return `Exists (
+      Select 1
+      From produto pai_prod
+      Inner Join (${bomSql}) bom_prod On bom_prod.idprodutopai = pai_prod.id
+      ${joinsCadastro}
+      Where bom_prod.idcomponente = p.id And ${cond}
+    )`;
+  };
+
+  const addAttrExists = (atributoId: number, terms: string[], noPai = false) => {
     if (terms.length === 0) return;
+    const idProdutoSql = noPai && porComponentes ? 'pai_prod.id' : 'p.id';
     const ors: string[] = [];
     for (const t of terms) {
       if (t === OPCAO_FILTRO_VAZIO) {
         ors.push(`(
           Not Exists (
             Select 1 From atributoprodutovalor apv0
-            Where apv0.idProduto = p.id And apv0.idAtributo = ?
+            Where apv0.idProduto = ${idProdutoSql} And apv0.idAtributo = ?
           )
           Or Exists (
             Select 1 From atributoprodutovalor apv0
             Left Join atributolistaopcao alo0 On alo0.id = apv0.idListaOpcao
-            Where apv0.idProduto = p.id And apv0.idAtributo = ?
+            Where apv0.idProduto = ${idProdutoSql} And apv0.idAtributo = ?
               And (alo0.opcao Is Null Or Trim(alo0.opcao) = '')
           )
         )`);
@@ -242,27 +266,14 @@ function buildFiltroConditions(
         ors.push(`Exists (
           Select 1 From atributoprodutovalor apv0
           Left Join atributolistaopcao alo0 On alo0.id = apv0.idListaOpcao
-          Where apv0.idProduto = p.id And apv0.idAtributo = ?
+          Where apv0.idProduto = ${idProdutoSql} And apv0.idAtributo = ?
             And alo0.opcao Like ?
         )`);
         params.push(atributoId, `%${escapeLike(t)}%`);
       }
     }
-    conditions.push(`(${ors.join(' Or ')})`);
-  };
-
-  // Modo componentes: o termo casa com o produto PAI e a grade traz só os componentes do BOM.
-  const porComponentes = filtros.modoProduto === 'componentes';
-  const aliasProduto = porComponentes ? 'pai_prod' : 'p';
-  const envolverComponentes = (cond: string): string => {
-    if (!porComponentes) return cond;
-    const bomSql = loadBomListaMateriaisAcabadoSemProdutoSql();
-    return `Exists (
-      Select 1
-      From produto pai_prod
-      Inner Join (${bomSql}) bom_prod On bom_prod.idprodutopai = pai_prod.id
-      Where bom_prod.idcomponente = p.id And ${cond}
-    )`;
+    const cond = `(${ors.join(' Or ')})`;
+    conditions.push(noPai ? envolverComponentes(cond) : cond);
   };
 
   const codigos = omitir === 'codigos' ? [] : dedupTermos(filtros.codigos);
@@ -290,16 +301,16 @@ function buildFiltroConditions(
     const ors: string[] = [];
     for (const t of tiposProduto) {
       if (t === OPCAO_FILTRO_VAZIO) {
-        ors.push('(tp.descricao Is Null Or Trim(tp.descricao) = \'\')');
+        ors.push(`(${aliasTipoProduto}.descricao Is Null Or Trim(${aliasTipoProduto}.descricao) = '')`);
       } else {
-        ors.push('tp.descricao Like ?');
+        ors.push(`${aliasTipoProduto}.descricao Like ?`);
         params.push(`%${escapeLike(t)}%`);
       }
     }
-    conditions.push(`(${ors.join(' Or ')})`);
+    conditions.push(envolverComponentes(`(${ors.join(' Or ')})`, true));
   }
 
-  /** Filtro UI "Tipo de material" — atributo Nomus 540 (não tipoproduto). */
+  /** Filtro UI "Tipo de material" — atributo Nomus 540 (não tipoproduto). Sempre no produto da linha. */
   if (omitir !== 'tipos') addAttrExists(NOMUS_ATRIBUTO_TIPO_MATERIAL, dedupTermos(filtros.tipos));
 
   const grupos = omitir === 'grupos' ? [] : dedupTermos(filtros.grupos);
@@ -307,19 +318,19 @@ function buildFiltroConditions(
     const ors: string[] = [];
     for (const g of grupos) {
       if (g === OPCAO_FILTRO_VAZIO) {
-        ors.push('(gp.nome Is Null Or Trim(gp.nome) = \'\')');
+        ors.push(`(${aliasGrupoProduto}.nome Is Null Or Trim(${aliasGrupoProduto}.nome) = '')`);
       } else {
-        ors.push('gp.nome Like ?');
+        ors.push(`${aliasGrupoProduto}.nome Like ?`);
         params.push(`%${escapeLike(g)}%`);
       }
     }
-    conditions.push(`(${ors.join(' Or ')})`);
+    conditions.push(envolverComponentes(`(${ors.join(' Or ')})`, true));
   }
 
-  if (omitir !== 'coletas') addAttrExists(650, dedupTermos(filtros.coletas));
-  if (omitir !== 'setoresProducao') addAttrExists(679, dedupTermos(filtros.setoresProducao));
-  if (omitir !== 'subgrupo1') addAttrExists(398, dedupTermos(filtros.subgrupo1));
-  if (omitir !== 'subgrupo2') addAttrExists(399, dedupTermos(filtros.subgrupo2));
+  if (omitir !== 'coletas') addAttrExists(650, dedupTermos(filtros.coletas), true);
+  if (omitir !== 'setoresProducao') addAttrExists(679, dedupTermos(filtros.setoresProducao), true);
+  if (omitir !== 'subgrupo1') addAttrExists(398, dedupTermos(filtros.subgrupo1), true);
+  if (omitir !== 'subgrupo2') addAttrExists(399, dedupTermos(filtros.subgrupo2), true);
 
   const idPedido = filtros.idPedido;
   const modoPedido = filtros.modoPedido;
@@ -893,6 +904,43 @@ export function filtrosConsultaTemTermoProduto(filtros: FiltrosConsultaEstoque):
   return dedupTermos(filtros.codigos).length > 0 || dedupTermos(filtros.descricoes).length > 0;
 }
 
+/** Filtros de catálogo que identificam os produtos (pais, no modo componentes). */
+export function filtrosConsultaTemCatalogoProduto(filtros: FiltrosConsultaEstoque): boolean {
+  return (
+    dedupTermos(filtros.tiposProduto).length > 0 ||
+    dedupTermos(filtros.tipos).length > 0 ||
+    dedupTermos(filtros.grupos).length > 0 ||
+    dedupTermos(filtros.coletas).length > 0 ||
+    dedupTermos(filtros.setoresProducao).length > 0 ||
+    dedupTermos(filtros.subgrupo1).length > 0 ||
+    dedupTermos(filtros.subgrupo2).length > 0
+  );
+}
+
+/** Consulta de Estoque pede visualização quando há código/descrição ou filtro de catálogo. */
+export function filtrosConsultaExigeEscolhaProduto(filtros: FiltrosConsultaEstoque): boolean {
+  return filtrosConsultaTemTermoProduto(filtros) || filtrosConsultaTemCatalogoProduto(filtros);
+}
+
+/**
+ * Produtos que o filtro identifica (os pais, quando a visualização for componentes).
+ * Em componentes, “Tipo de material” filtra os componentes e não entra na identidade do pai.
+ * Pedido, empenho e saldo não restringem essa lista.
+ */
+function filtrosIdentidadePai(filtros: FiltrosConsultaEstoque): FiltrosConsultaEstoque {
+  return {
+    ...filtros,
+    modoProduto: undefined,
+    modoPedido: undefined,
+    idPedido: undefined,
+    empenhoEscopo: undefined,
+    empenhoProdutoEscopo: undefined,
+    tipos: filtros.modoProduto === 'componentes' ? undefined : filtros.tipos,
+    comEmpenho: undefined,
+    comSaldoEstoque: undefined,
+  };
+}
+
 export function validarFiltrosPedidoConsultaEstoque(filtros: FiltrosConsultaEstoque): string | null {
   const temPedido = filtros.idPedido != null && filtros.idPedido > 0;
   if (!temPedido) return null;
@@ -906,45 +954,35 @@ export function validarFiltrosPedidoConsultaEstoque(filtros: FiltrosConsultaEsto
  * reutilizam `consultarEstoque` sem esse modal).
  */
 export function validarFiltrosProdutoConsultaEstoque(filtros: FiltrosConsultaEstoque): string | null {
-  if (!filtrosConsultaTemTermoProduto(filtros)) return null;
-  if (!filtros.modoProduto) return 'Selecione como visualizar o produto filtrado.';
-  if (!filtros.empenhoProdutoEscopo) return 'Selecione como calcular o empenho do produto filtrado.';
+  if (!filtrosConsultaExigeEscolhaProduto(filtros)) return null;
+  if (!filtros.modoProduto) return 'Selecione como visualizar os produtos filtrados.';
+  if (!filtros.empenhoProdutoEscopo) return 'Selecione como calcular o empenho dos produtos filtrados.';
   return null;
 }
 
 /**
- * Ids dos produtos que casam com os termos de código/descrição (os "pais" do filtro por produto).
- * Usado para restringir o empenho aos pedidos que contêm esses itens.
+ * Ids dos produtos que o filtro identifica (código/descrição e catálogo).
+ * Usado para restringir o empenho aos pedidos que contêm esses itens
+ * e para saber se há ficha técnica.
  */
 async function consultarIdsProdutosPaiFiltrados(
   filtros: FiltrosConsultaEstoque
 ): Promise<number[]> {
-  if (!filtrosConsultaTemTermoProduto(filtros)) return [];
+  if (!filtrosConsultaExigeEscolhaProduto(filtros)) return [];
 
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-
-  const codigos = dedupTermos(filtros.codigos);
-  if (codigos.length > 0) {
-    const ors: string[] = [];
-    for (const c of codigos) {
-      ors.push('(p.nome Like ? Or Cast(p.id As Char) = ?)');
-      params.push(termoParaPadraoLikeSql(c), c);
-    }
-    conditions.push(`(${ors.join(' Or ')})`);
-  }
-
-  const descricoes = dedupTermos(filtros.descricoes);
-  if (descricoes.length > 0) {
-    const ors: string[] = [];
-    for (const d of descricoes) {
-      ors.push('Upper(p.descricao) Like ?');
-      params.push(termoParaPadraoLikeSql(d.toUpperCase()));
-    }
-    conditions.push(`(${ors.join(' Or ')})`);
-  }
-
-  const sql = `Select p.id From produto p Where p.ativo = 1 And ${conditions.join(' And ')}`;
+  const filtrosPai = filtrosIdentidadePai(filtros);
+  const { conditions, params } = buildFiltroConditions(filtrosPai);
+  const whereExtra = conditions.length ? ` And ${conditions.join(' And ')}` : '';
+  const sql = `
+Select Distinct p.id
+From produto p
+Inner Join produtoempresa pe On pe.idProduto = p.id And pe.idEmpresa = 1
+Left Join tipoproduto tp On p.idTipoProduto = tp.id
+Left Join grupoproduto gp On p.idGrupoProduto = gp.id
+Where p.ativo = 1
+  And p.idTipoProduto In (${TIPOS_PRODUTO_CONSULTA_SQL})
+  ${whereExtra}
+`.trim();
 
   try {
     const [rows] = (await queryNomus(sql, params)) as [Record<string, unknown>[], unknown];
@@ -961,17 +999,17 @@ async function consultarIdsProdutosPaiFiltrados(
 }
 
 /**
- * Indica se os produtos casados com código/descrição possuem ficha técnica (BOM)
+ * Indica se os produtos do filtro (código/descrição ou catálogo) possuem ficha técnica (BOM)
  * e se o ressuprimento de todos é comprado (Comprado ou Como padrão comprado).
  * - temBom: pelo menos um pai tem BOM
  * - todosTemBom: todos os pais resolvidos têm BOM (e há pelo menos 1)
  * - todosComprados: todos os pais resolvidos estão parametrizados como comprados
- * Mistura = temBom && !todosTemBom → bloqueada no frontend.
+ * Mistura = temBom && !todosTemBom → bloqueada no frontend só quando há código/descrição.
  */
 export async function consultarProdutoFiltroTemBom(
-  filtros: Pick<FiltrosConsultaEstoque, 'codigos' | 'descricoes'>
+  filtros: FiltrosConsultaEstoque
 ): Promise<{ temBom: boolean; todosTemBom: boolean; todosComprados: boolean; erro?: string }> {
-  if (!filtrosConsultaTemTermoProduto(filtros)) {
+  if (!filtrosConsultaExigeEscolhaProduto(filtros)) {
     return { temBom: false, todosTemBom: false, todosComprados: false };
   }
 

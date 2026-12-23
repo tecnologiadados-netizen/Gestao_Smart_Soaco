@@ -18,6 +18,9 @@ import {
   opcoesModoProdutoConsulta,
   rotuloEmpenhoProdutoEscopo,
   rotuloModoProduto,
+  rotuloTiposMaterialConsulta,
+  tiposMaterialDoMultiSelect,
+  valorMultiSelectTiposMaterial,
 } from './ModalFiltrosConsultaEstoque';
 import CopiarTextoBtn from '../CopiarTextoBtn';
 import EmpenhoLiquidoPainel from '../ressupAlmox/EmpenhoLiquidoPainel';
@@ -28,6 +31,7 @@ import { useRegisterModalEscape } from '../../contexts/ModalStackContext';
 import {
   consultarEstoque,
   obterCotacaoDetalhe,
+  obterOpcoesFiltroConsultaEstoque,
   obterSaldoDetalhe,
   obterScDetalhe,
   obterPreEntradaDetalhe,
@@ -84,6 +88,7 @@ const Z_MAIN_DEFAULT = 132;
 type EscolhasProdutoEmbed = {
   modoProduto: ModoProdutoConsultaEstoque;
   empenhoEscopo: EmpenhoProdutoEscopoConsultaEstoque;
+  tiposMaterial: string[] | null;
 };
 
 type DetalheModal =
@@ -150,6 +155,9 @@ export default function ModalConsultaEstoqueEmbed({
   const [escolhasProduto, setEscolhasProduto] = useState<EscolhasProdutoEmbed | null>(null);
   const [confirmEscolhasAberto, setConfirmEscolhasAberto] = useState(!fontes);
   const [escolhaModoTemp, setEscolhaModoTemp] = useState<ModoProdutoConsultaEstoque | null>(null);
+  const [escolhaTiposTemp, setEscolhaTiposTemp] = useState('');
+  const [opcoesTiposMaterial, setOpcoesTiposMaterial] = useState<string[]>([]);
+  const [opcoesTiposCarregando, setOpcoesTiposCarregando] = useState(false);
   const [produtoTemBom, setProdutoTemBom] = useState(true);
   const [produtoBomCarregando, setProdutoBomCarregando] = useState(false);
   const [idsProdutosPaiEscopo, setIdsProdutosPaiEscopo] = useState<number[]>([]);
@@ -237,6 +245,9 @@ export default function ModalConsultaEstoqueEmbed({
               codigos: [codigo.trim()],
               modoProduto: e!.modoProduto,
               empenhoProdutoEscopo: e!.empenhoEscopo,
+              ...(e!.modoProduto === 'componentes' && e!.tiposMaterial != null
+                ? { tipos: e!.tiposMaterial }
+                : {}),
             },
             considerarRequisicoes: req,
           });
@@ -253,6 +264,20 @@ export default function ModalConsultaEstoqueEmbed({
   );
 
   useEffect(() => {
+    if (fontes) return;
+    let cancelled = false;
+    setOpcoesTiposCarregando(true);
+    void obterOpcoesFiltroConsultaEstoque().then((r) => {
+      if (cancelled) return;
+      setOpcoesTiposMaterial(r.data?.tipos ?? []);
+      setOpcoesTiposCarregando(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fontes]);
+
+  useEffect(() => {
     if (fontes) {
       void carregarConsulta(considerarRef.current);
       return;
@@ -260,6 +285,7 @@ export default function ModalConsultaEstoqueEmbed({
     setEscolhasProduto(null);
     setConfirmEscolhasAberto(false);
     setEscolhaModoTemp(null);
+    setEscolhaTiposTemp('');
     setProdutoTemBom(true);
     setProdutoBomCarregando(true);
     setIdsProdutosPaiEscopo([]);
@@ -277,14 +303,20 @@ export default function ModalConsultaEstoqueEmbed({
             temBom: r.temBom,
             todosComprados: r.todosComprados,
           });
-      if (automatica) {
-        setEscolhasProduto(automatica);
+      if (automatica?.modoProduto && automatica.empenhoEscopo) {
+        setEscolhasProduto({
+          modoProduto: automatica.modoProduto,
+          empenhoEscopo: automatica.empenhoEscopo,
+          tiposMaterial: null,
+        });
         setConfirmEscolhasAberto(false);
         setEscolhaModoTemp(null);
+        setEscolhaTiposTemp('');
         return;
       }
       setConfirmEscolhasAberto(true);
       setEscolhaModoTemp(null);
+      setEscolhaTiposTemp('');
     });
     return () => {
       cancelled = true;
@@ -300,8 +332,15 @@ export default function ModalConsultaEstoqueEmbed({
     if (!escolhaModoTemp) return;
     const modo =
       !produtoTemBom && escolhaModoTemp === 'componentes' ? 'diretos' : escolhaModoTemp;
-    setEscolhasProduto({ modoProduto: modo, empenhoEscopo: escopo });
+    let tiposMaterial: string[] | null = null;
+    if (modo === 'componentes') {
+      const escolhidos = tiposMaterialDoMultiSelect(escolhaTiposTemp, opcoesTiposMaterial);
+      if (escolhidos == null) return;
+      tiposMaterial = escolhidos;
+    }
+    setEscolhasProduto({ modoProduto: modo, empenhoEscopo: escopo, tiposMaterial });
     setConfirmEscolhasAberto(false);
+    setEscolhaTiposTemp('');
   };
 
   const cancelarEscolhasProduto = () => {
@@ -323,18 +362,27 @@ export default function ModalConsultaEstoqueEmbed({
             temBom: r.temBom,
             todosComprados: r.todosComprados,
           });
-      if (automatica && !r.temBom) {
+      if (automatica?.modoProduto && automatica.empenhoEscopo && !r.temBom) {
         setConfirmEscolhasAberto(false);
         setEscolhaModoTemp(null);
         setEscolhasProduto((atual) =>
           atual?.modoProduto === automatica.modoProduto &&
           atual.empenhoEscopo === automatica.empenhoEscopo
             ? atual
-            : automatica
+            : {
+                modoProduto: automatica.modoProduto!,
+                empenhoEscopo: automatica.empenhoEscopo!,
+                tiposMaterial: null,
+              }
         );
         return;
       }
       setEscolhaModoTemp(escolhasProduto?.modoProduto ?? null);
+      setEscolhaTiposTemp(
+        escolhasProduto?.modoProduto === 'componentes'
+          ? valorMultiSelectTiposMaterial(escolhasProduto.tiposMaterial, opcoesTiposMaterial)
+          : ''
+      );
       setConfirmEscolhasAberto(true);
     });
   };
@@ -469,6 +517,13 @@ export default function ModalConsultaEstoqueEmbed({
               <strong>{rotuloModoProduto(escolhasProduto.modoProduto)}</strong>
               <span className="mx-1.5 text-slate-400">·</span>
               Empenho: <strong>{rotuloEmpenhoProdutoEscopo(escolhasProduto.empenhoEscopo)}</strong>
+              {escolhasProduto.modoProduto === 'componentes' && (
+                <>
+                  <span className="mx-1.5 text-slate-400">·</span>
+                  Tipos de material:{' '}
+                  <strong>{rotuloTiposMaterialConsulta(escolhasProduto.tiposMaterial)}</strong>
+                </>
+              )}
               {produtoTemBom && (
                 <button
                   type="button"
@@ -842,6 +897,11 @@ export default function ModalConsultaEstoqueEmbed({
           )}
           modoSelecionado={escolhaModoTemp}
           onSelecionarModo={setEscolhaModoTemp}
+          perguntarTiposMaterial={escolhaModoTemp === 'componentes'}
+          opcoesTiposMaterial={opcoesTiposMaterial}
+          tiposMaterialSelecionados={escolhaTiposTemp}
+          onTiposMaterialChange={setEscolhaTiposTemp}
+          tiposMaterialCarregando={opcoesTiposCarregando || opcoesTiposMaterial.length === 0}
           perguntaEscopo="Como calcular o empenho?"
           opcoesEscopo={
             devePerguntarEmpenhoProduto({

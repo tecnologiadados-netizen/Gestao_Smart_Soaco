@@ -23,15 +23,23 @@ import ModalFiltrosConsultaEstoque, {
   avisoEscopoEmpenhoProduto,
   devePerguntarEmpenhoProduto,
   escolhaAutomaticaProdutoConsulta,
+  escolhaAutomaticaSoItemFiltrado,
   filtrosConsultaTemAlgumSelecionado,
   filtrosStateToPayload,
   opcoesModoProdutoConsulta,
+  patchAlteraIdentidadeProduto,
+  produtoFiltroEscolhasCompletas,
+  produtoFiltroExigeEscolha,
+  produtoFiltroTemCatalogo,
   produtoFiltroTemTermo,
   rotuloEmpenhoEscopo,
   rotuloEmpenhoProdutoEscopo,
   rotuloModoPedido,
   rotuloModoProduto,
+  rotuloTiposMaterialConsulta,
   selecaoProdutoTemMisturaBom,
+  tiposMaterialDoMultiSelect,
+  valorMultiSelectTiposMaterial,
   type FiltrosConsultaEstoqueState,
   type PedidoFiltroConsultaEstoque,
   type ProdutoFiltroConsultaEstoque,
@@ -186,6 +194,7 @@ type ConsultaPedidoResumo = {
 type ConsultaProdutoResumo = {
   modoProduto: ModoProdutoConsultaEstoque;
   empenhoEscopo: EmpenhoProdutoEscopoConsultaEstoque;
+  tiposMaterial: string[] | null;
   /** Pais resolvidos pelo backend — o modal usa o mesmo escopo da grade. */
   idsProdutosPaiEscopo: number[];
 };
@@ -231,6 +240,8 @@ export default function ConsultaEstoquePage() {
   const [filtrosPopoverAberto, setFiltrosPopoverAberto] = useState(true);
   const [opcoesCarregando, setOpcoesCarregando] = useState(false);
   const [opcoesFiltro, setOpcoesFiltro] = useState<OpcoesFiltroConsultaEstoque>(EMPTY_OPCOES);
+  /** Lista completa de “Tipo de material”. A cascata do painel não pode estreitar as opções do modal de componentes. */
+  const [tiposMaterialCompletos, setTiposMaterialCompletos] = useState<string[]>([]);
   const [filtros, setFiltros] = useState<FiltrosConsultaEstoqueState>(EMPTY_FILTROS);
   const [pedidoFiltro, setPedidoFiltro] = useState<PedidoFiltroConsultaEstoque>(EMPTY_PEDIDO_FILTRO);
   const [confirmEscolhasPedidoAberto, setConfirmEscolhasPedidoAberto] = useState(false);
@@ -242,6 +253,7 @@ export default function ConsultaEstoquePage() {
   const [confirmEscolhasProdutoAberto, setConfirmEscolhasProdutoAberto] = useState(false);
   const [escolhaModoProdutoTemp, setEscolhaModoProdutoTemp] =
     useState<ModoProdutoConsultaEstoque | null>(null);
+  const [escolhaTiposProdutoTemp, setEscolhaTiposProdutoTemp] = useState('');
   const [produtoTemBom, setProdutoTemBom] = useState(true);
   const [produtoBomCarregando, setProdutoBomCarregando] = useState(false);
   const [consultaProdutoResumo, setConsultaProdutoResumo] =
@@ -283,6 +295,8 @@ export default function ConsultaEstoquePage() {
   const consultaProdutoResumoRef = useRef(consultaProdutoResumo);
   const detalheCacheRef = useRef(new Map<string, DetalheCachePayload>());
   const pcDetalheCacheRef = useRef(new Map<number, RessupAlmoxPcPendLinha[]>());
+  /** Tipos do painel antes de aplicar a escolha de componentes, para restaurar ao voltar ao item. */
+  const tiposAntesComponentesRef = useRef<string | null>(null);
   filtrosRef.current = filtros;
   pedidoFiltroRef.current = pedidoFiltro;
   produtoFiltroRef.current = produtoFiltro;
@@ -451,6 +465,7 @@ export default function ConsultaEstoquePage() {
       }
       if (r.data) {
         setOpcoesFiltro(r.data);
+        setTiposMaterialCompletos(r.data.tipos);
         opcoesCarregadasRef.current = r.data.tipos.length > 0;
         if (r.data.tipos.length === 0) {
           setMsgFiltro('Não foi possível carregar as opções de filtro. Tente novamente.');
@@ -547,10 +562,11 @@ export default function ConsultaEstoquePage() {
       } else {
         setConsultaPedidoResumo(null);
       }
-      if (produtoFiltroTemTermo(f) && prodF.modoProduto && prodF.empenhoEscopo) {
+      if (produtoFiltroExigeEscolha(f) && produtoFiltroEscolhasCompletas(prodF)) {
         setConsultaProdutoResumo({
-          modoProduto: prodF.modoProduto,
-          empenhoEscopo: prodF.empenhoEscopo,
+          modoProduto: prodF.modoProduto!,
+          empenhoEscopo: prodF.empenhoEscopo!,
+          tiposMaterial: prodF.tiposMaterial ?? null,
           idsProdutosPaiEscopo: r.idsProdutosPaiEscopo ?? [],
         });
       } else {
@@ -592,8 +608,8 @@ export default function ConsultaEstoquePage() {
     }
     setFiltrosPopoverAberto(false);
     // Cobertura não tem o modal de escolhas do produto: mantém o comportamento clássico.
-    const produtoIncoming: ProdutoFiltroConsultaEstoque = produtoFiltroTemTermo(incoming.filtros)
-      ? { modoProduto: 'diretos', empenhoEscopo: 'todos' }
+    const produtoIncoming: ProdutoFiltroConsultaEstoque = produtoFiltroExigeEscolha(incoming.filtros)
+      ? { modoProduto: 'diretos', empenhoEscopo: 'todos', tiposMaterial: null }
       : EMPTY_PRODUTO_FILTRO;
     setProdutoFiltro(produtoIncoming);
     void executarConsulta(
@@ -644,11 +660,13 @@ export default function ConsultaEstoquePage() {
     setProdutoBomCarregando(false);
     setConfirmEscolhasProdutoAberto(false);
     setEscolhaModoProdutoTemp(null);
+    setEscolhaTiposProdutoTemp('');
+    tiposAntesComponentesRef.current = null;
     setAvisoEscolhaProdutoPendente(false);
     setMsgFiltro(null);
   };
 
-  /** Consulta da grade. Com produto no filtro e mais de uma visualização, o modal abre antes, no Filtrar. */
+  /** Consulta da grade. Com código, descrição ou filtro de catálogo, o modal abre antes, no Filtrar. */
   const dispararConsultaComProduto = useCallback(
     async (f: FiltrosConsultaEstoqueState, prodF: ProdutoFiltroConsultaEstoque) => {
       const pf = pedidoFiltroRef.current;
@@ -699,11 +717,12 @@ export default function ConsultaEstoquePage() {
     async (proximos: FiltrosConsultaEstoqueState, anteriores: FiltrosConsultaEstoqueState) => {
       const seq = ++produtoValidacaoSeqRef.current;
       setProdutoBomCarregando(true);
-      const payload = filtrosStateToPayload(proximos, EMPTY_PEDIDO_FILTRO);
-      const r = await verificarProdutoFiltroTemBom({
-        codigos: payload.codigos,
-        descricoes: payload.descricoes,
-      });
+      const filtrosPai =
+        produtoFiltroRef.current.modoProduto === 'componentes' && tiposAntesComponentesRef.current != null
+          ? { ...proximos, tipos: tiposAntesComponentesRef.current }
+          : proximos;
+      const payload = filtrosStateToPayload(filtrosPai, EMPTY_PEDIDO_FILTRO);
+      const r = await verificarProdutoFiltroTemBom(payload);
       if (seq !== produtoValidacaoSeqRef.current) return;
       setProdutoBomCarregando(false);
 
@@ -713,7 +732,7 @@ export default function ConsultaEstoquePage() {
         return;
       }
 
-      if (selecaoProdutoTemMisturaBom(r)) {
+      if (produtoFiltroTemTermo(proximos) && selecaoProdutoTemMisturaBom(r)) {
         setMsgFiltro(MSG_MISTURA_BOM_PRODUTO);
         setFiltros(anteriores);
         return;
@@ -726,7 +745,7 @@ export default function ConsultaEstoquePage() {
       // se continuar válida (comprado no próprio item, todos com BOM, ou item sem BOM já
       // visto como “item filtrado”).
       const atual = produtoFiltroRef.current;
-      const jaCompleto = atual.modoProduto != null && atual.empenhoEscopo != null;
+      const jaCompleto = produtoFiltroEscolhasCompletas(atual);
       const mantemEscolha =
         jaCompleto &&
         (r.todosComprados
@@ -740,6 +759,7 @@ export default function ConsultaEstoquePage() {
       setProdutoFiltro(EMPTY_PRODUTO_FILTRO);
       setConfirmEscolhasProdutoAberto(false);
       setEscolhaModoProdutoTemp(null);
+      setEscolhaTiposProdutoTemp('');
     },
     []
   );
@@ -752,11 +772,12 @@ export default function ConsultaEstoquePage() {
     ) => {
       const seq = ++produtoValidacaoSeqRef.current;
       setProdutoBomCarregando(true);
-      const payload = filtrosStateToPayload(f, EMPTY_PEDIDO_FILTRO);
-      const r = await verificarProdutoFiltroTemBom({
-        codigos: payload.codigos,
-        descricoes: payload.descricoes,
-      });
+      const filtrosPai =
+        produtoFiltroRef.current.modoProduto === 'componentes' && tiposAntesComponentesRef.current != null
+          ? { ...f, tipos: tiposAntesComponentesRef.current }
+          : f;
+      const payload = filtrosStateToPayload(filtrosPai, EMPTY_PEDIDO_FILTRO);
+      const r = await verificarProdutoFiltroTemBom(payload);
       if (seq !== produtoValidacaoSeqRef.current) return;
       setProdutoBomCarregando(false);
 
@@ -767,7 +788,7 @@ export default function ConsultaEstoquePage() {
         setMsgFiltro(r.error);
         return;
       }
-      if (selecaoProdutoTemMisturaBom(r)) {
+      if (produtoFiltroTemTermo(f) && selecaoProdutoTemMisturaBom(r)) {
         consultarAposEscolhaRef.current = false;
         exportarAposConsultaRef.current = false;
         setExportacaoPendente(false);
@@ -777,18 +798,30 @@ export default function ConsultaEstoquePage() {
 
       setProdutoTemBom(r.temBom);
 
-      const automatica = escolhaAutomaticaProdutoConsulta({
-        temBom: r.temBom,
-        todosComprados: r.todosComprados,
-      });
+      // Catálogo (setor, grupo, etc.) mistura itens com e sem BOM: com ficha técnica o modal abre.
+      // Sem código/descrição, só pula o modal quando nenhum item filtrado tem BOM.
+      const catalogoSemTermo = !produtoFiltroTemTermo(f) && produtoFiltroTemCatalogo(f);
+      const automatica = catalogoSemTermo
+        ? escolhaAutomaticaSoItemFiltrado(r.temBom)
+        : escolhaAutomaticaProdutoConsulta({
+            temBom: r.temBom,
+            todosComprados: r.todosComprados,
+          });
       if (automatica && !(opts?.forcarModal && r.temBom)) {
+        let filtrosConsulta = f;
+        if (tiposAntesComponentesRef.current != null) {
+          filtrosConsulta = { ...f, tipos: tiposAntesComponentesRef.current };
+          setFiltros(filtrosConsulta);
+          tiposAntesComponentesRef.current = null;
+        }
         setProdutoFiltro(automatica);
         setAvisoEscolhaProdutoPendente(false);
         setConfirmEscolhasProdutoAberto(false);
         setEscolhaModoProdutoTemp(null);
+        setEscolhaTiposProdutoTemp('');
         if (consultarAposEscolhaRef.current) {
           consultarAposEscolhaRef.current = false;
-          void dispararConsultaComProduto(f, automatica);
+          void dispararConsultaComProduto(filtrosConsulta, automatica);
         }
         return;
       }
@@ -799,29 +832,63 @@ export default function ConsultaEstoquePage() {
       } else {
         setEscolhaModoProdutoTemp(null);
       }
+      const atual = produtoFiltroRef.current;
+      setEscolhaTiposProdutoTemp(
+        atual.modoProduto === 'componentes'
+          ? valorMultiSelectTiposMaterial(atual.tiposMaterial, tiposMaterialCompletos)
+          : f.tipos
+      );
     },
-    [dispararConsultaComProduto]
+    [dispararConsultaComProduto, tiposMaterialCompletos]
   );
 
   const handleFiltrosChange = (patch: Partial<FiltrosConsultaEstoqueState>) => {
     const anteriores = filtros;
-    const proximos = { ...filtros, ...patch };
-    const mexeuEmProduto = 'codigos' in patch || 'descricoes' in patch;
+    let proximos = { ...filtros, ...patch };
+    const mexeuIdentidade = patchAlteraIdentidadeProduto(patch);
+    const soTiposEmComponentes =
+      'tipos' in patch &&
+      produtoFiltroRef.current.modoProduto === 'componentes' &&
+      Object.keys(patch).every((k) => k === 'tipos');
+    if ('tipos' in patch && produtoFiltroRef.current.modoProduto === 'componentes') {
+      const tipos = proximos.tipos.split('|').map((s) => s.trim()).filter(Boolean);
+      setProdutoFiltro((p) => ({ ...p, tiposMaterial: tipos }));
+    }
+    if (!mexeuIdentidade || soTiposEmComponentes) {
+      setFiltros(proximos);
+      return;
+    }
+    // O tipo de material do modo componentes filtra os componentes. Ao mudar a identidade, volta o tipo dos pais.
+    if (tiposAntesComponentesRef.current != null) {
+      proximos = { ...proximos, tipos: tiposAntesComponentesRef.current };
+      tiposAntesComponentesRef.current = null;
+    }
     setFiltros(proximos);
-    if (!mexeuEmProduto) return;
     setAvisoEscolhaProdutoPendente(false);
 
-    if (!produtoFiltroTemTermo(proximos)) {
+    if (!produtoFiltroExigeEscolha(proximos)) {
       setProdutoFiltro(EMPTY_PRODUTO_FILTRO);
       setConfirmEscolhasProdutoAberto(false);
       setEscolhaModoProdutoTemp(null);
+      setEscolhaTiposProdutoTemp('');
       setProdutoTemBom(true);
       setProdutoBomCarregando(false);
       setMsgFiltro(null);
       return;
     }
 
-    void validarSelecaoProduto(proximos, anteriores);
+    if (produtoFiltroTemTermo(proximos)) {
+      void validarSelecaoProduto(proximos, anteriores);
+      return;
+    }
+
+    // Filtro só de catálogo: a escolha anterior deixa de valer; o Filtrar abre o modal de novo.
+    setProdutoFiltro(EMPTY_PRODUTO_FILTRO);
+    setConfirmEscolhasProdutoAberto(false);
+    setEscolhaModoProdutoTemp(null);
+    setEscolhaTiposProdutoTemp('');
+    setProdutoBomCarregando(false);
+    setMsgFiltro(null);
   };
 
   const confirmarEscolhasProduto = (escopo: EmpenhoProdutoEscopoConsultaEstoque) => {
@@ -830,14 +897,36 @@ export default function ConsultaEstoquePage() {
       !produtoTemBom && escolhaModoProdutoTemp === 'componentes'
         ? 'diretos'
         : escolhaModoProdutoTemp;
-    const proximo: ProdutoFiltroConsultaEstoque = { modoProduto: modo, empenhoEscopo: escopo };
+    let tiposMaterial: string[] | null = null;
+    let filtrosConsulta = filtros;
+    if (modo === 'componentes') {
+      const escolhidos = tiposMaterialDoMultiSelect(escolhaTiposProdutoTemp, tiposMaterialCompletos);
+      if (escolhidos == null) return;
+      tiposMaterial = escolhidos;
+      if (tiposAntesComponentesRef.current == null) {
+        tiposAntesComponentesRef.current = filtros.tipos;
+      }
+      const tiposPainel = escolhidos.join('|');
+      filtrosConsulta = { ...filtros, tipos: tiposPainel };
+      setFiltros(filtrosConsulta);
+    } else if (tiposAntesComponentesRef.current != null) {
+      filtrosConsulta = { ...filtros, tipos: tiposAntesComponentesRef.current };
+      setFiltros(filtrosConsulta);
+      tiposAntesComponentesRef.current = null;
+    }
+    const proximo: ProdutoFiltroConsultaEstoque = {
+      modoProduto: modo,
+      empenhoEscopo: escopo,
+      tiposMaterial,
+    };
     setProdutoFiltro(proximo);
     setAvisoEscolhaProdutoPendente(false);
     setConfirmEscolhasProdutoAberto(false);
     setEscolhaModoProdutoTemp(null);
+    setEscolhaTiposProdutoTemp('');
     if (consultarAposEscolhaRef.current) {
       consultarAposEscolhaRef.current = false;
-      void dispararConsultaComProduto(filtros, proximo);
+      void dispararConsultaComProduto(filtrosConsulta, proximo);
     }
   };
 
@@ -848,8 +937,9 @@ export default function ConsultaEstoquePage() {
     setExportacaoPendente(false);
     setConfirmEscolhasProdutoAberto(false);
     setEscolhaModoProdutoTemp(null);
+    setEscolhaTiposProdutoTemp('');
     setProdutoBomCarregando(false);
-    if (!produtoFiltro.modoProduto || !produtoFiltro.empenhoEscopo) {
+    if (!produtoFiltroEscolhasCompletas(produtoFiltro)) {
       setProdutoFiltro(EMPTY_PRODUTO_FILTRO);
       if (vinhaDoFiltrar) setAvisoEscolhaProdutoPendente(true);
     }
@@ -933,10 +1023,7 @@ export default function ConsultaEstoquePage() {
       setMsgFiltro('Conclua as escolhas do pedido de venda (visualização e empenho).');
       return;
     }
-    if (
-      produtoFiltroTemTermo(filtros) &&
-      (!produtoFiltro.modoProduto || !produtoFiltro.empenhoEscopo)
-    ) {
+    if (produtoFiltroExigeEscolha(filtros) && !produtoFiltroEscolhasCompletas(produtoFiltro)) {
       consultarAposEscolhaRef.current = true;
       await abrirEscolhasProduto(filtros, null);
       return;
@@ -1241,6 +1328,17 @@ export default function ConsultaEstoquePage() {
                         : rotuloEmpenhoProdutoEscopo(consultaProdutoResumo.empenhoEscopo)}
                     </strong>
                   </span>
+                  {consultaProdutoResumo.modoProduto === 'componentes' && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span>
+                        Tipos de material:{' '}
+                        <strong className="text-slate-800 dark:text-slate-100">
+                          {rotuloTiposMaterialConsulta(consultaProdutoResumo.tiposMaterial)}
+                        </strong>
+                      </span>
+                    </>
+                  )}
                   <span className="text-slate-400">·</span>
                 </>
               )}
@@ -1530,11 +1628,18 @@ export default function ConsultaEstoquePage() {
       <ModalEscolhasConsultaEstoque
         open={confirmEscolhasProdutoAberto}
         zIndex={MODAL_Z_ESCOLHAS_PEDIDO}
-        contexto="Produto filtrado"
+        contexto={produtoFiltroTemTermo(filtros) ? 'Produto filtrado' : 'Produtos filtrados'}
         perguntaModo="Como visualizar os produtos?"
-        opcoesModo={opcoesModoProdutoConsulta(produtoTemBom)}
+        opcoesModo={opcoesModoProdutoConsulta(produtoTemBom, {
+          semTermoProduto: !produtoFiltroTemTermo(filtros),
+        })}
         modoSelecionado={escolhaModoProdutoTemp}
         onSelecionarModo={setEscolhaModoProdutoTemp}
+        perguntarTiposMaterial={escolhaModoProdutoTemp === 'componentes'}
+        opcoesTiposMaterial={tiposMaterialCompletos}
+        tiposMaterialSelecionados={escolhaTiposProdutoTemp}
+        onTiposMaterialChange={setEscolhaTiposProdutoTemp}
+        tiposMaterialCarregando={opcoesCarregando || tiposMaterialCompletos.length === 0}
         perguntaEscopo="Como calcular o empenho?"
         opcoesEscopo={
           devePerguntarEmpenhoProduto({

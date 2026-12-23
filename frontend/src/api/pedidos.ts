@@ -82,6 +82,8 @@ export interface ConcentracaoResumo {
   label: string;
   valor: number;
   quantidade: number;
+  /** Soma da Qtde Pendente Real das linhas do grupo. */
+  qtdePendenteReal: number;
 }
 
 export interface DashEntregasAnalytics {

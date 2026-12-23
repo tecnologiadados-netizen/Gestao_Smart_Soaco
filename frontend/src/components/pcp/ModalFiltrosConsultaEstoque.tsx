@@ -61,11 +61,17 @@ export type PedidoFiltroConsultaEstoque = {
 export type ProdutoFiltroConsultaEstoque = {
   modoProduto: ModoProdutoConsultaEstoque | null;
   empenhoEscopo: EmpenhoProdutoEscopoConsultaEstoque | null;
+  /**
+   * Tipos de material dos componentes. `null` = não se aplica (item filtrado).
+   * Lista vazia = Todos. Só é perguntado em “Componentes do item filtrado”.
+   */
+  tiposMaterial?: string[] | null;
 };
 
 export const EMPTY_PRODUTO_FILTRO: ProdutoFiltroConsultaEstoque = {
   modoProduto: null,
   empenhoEscopo: null,
+  tiposMaterial: null,
 };
 
 type Props = {
@@ -130,16 +136,62 @@ export function produtoFiltroTemTermo(f: FiltrosConsultaEstoqueState): boolean {
   return f.codigos.trim() !== '' || f.descricoes.trim() !== '';
 }
 
+/** Tipo de produto, tipo de material, grupo, coleta, setor e subgrupos. */
+export function produtoFiltroTemCatalogo(f: FiltrosConsultaEstoqueState): boolean {
+  return (
+    f.tiposProduto.trim() !== '' ||
+    f.tipos.trim() !== '' ||
+    f.grupos.trim() !== '' ||
+    f.coletas.trim() !== '' ||
+    f.setoresProducao.trim() !== '' ||
+    f.subgrupo1.trim() !== '' ||
+    f.subgrupo2.trim() !== ''
+  );
+}
+
+/** Filtrar pede o modal de visualização com código/descrição ou com filtro de catálogo. */
+export function produtoFiltroExigeEscolha(f: FiltrosConsultaEstoqueState): boolean {
+  return produtoFiltroTemTermo(f) || produtoFiltroTemCatalogo(f);
+}
+
+const CAMPOS_IDENTIDADE_PRODUTO: (keyof FiltrosConsultaEstoqueState)[] = [
+  'codigos',
+  'descricoes',
+  'tiposProduto',
+  'tipos',
+  'grupos',
+  'coletas',
+  'setoresProducao',
+  'subgrupo1',
+  'subgrupo2',
+];
+
+export function patchAlteraIdentidadeProduto(patch: Partial<FiltrosConsultaEstoqueState>): boolean {
+  return CAMPOS_IDENTIDADE_PRODUTO.some((campo) => campo in patch);
+}
+
+export function produtoFiltroEscolhasCompletas(p: ProdutoFiltroConsultaEstoque): boolean {
+  if (!p.modoProduto || !p.empenhoEscopo) return false;
+  if (p.modoProduto === 'componentes' && p.tiposMaterial == null) return false;
+  return true;
+}
+
 export function filtrosStateToPayload(
   f: FiltrosConsultaEstoqueState,
   pedidoFiltro?: PedidoFiltroConsultaEstoque,
   produtoFiltro?: ProdutoFiltroConsultaEstoque
 ) {
+  const tiposComponentes =
+    produtoFiltroExigeEscolha(f) &&
+    produtoFiltro?.modoProduto === 'componentes' &&
+    produtoFiltro.tiposMaterial != null
+      ? produtoFiltro.tiposMaterial
+      : null;
   const base = {
     codigos: splitPipe(f.codigos),
     descricoes: splitPipe(f.descricoes),
     tiposProduto: splitPipe(f.tiposProduto),
-    tipos: splitPipe(f.tipos),
+    tipos: tiposComponentes ?? splitPipe(f.tipos),
     grupos: splitPipe(f.grupos),
     coletas: splitPipe(f.coletas),
     setoresProducao: splitPipe(f.setoresProducao),
@@ -148,7 +200,7 @@ export function filtrosStateToPayload(
     familias: splitPipe(f.familias),
     comEmpenho: f.comEmpenho,
     comSaldoEstoque: f.comSaldoEstoque,
-    ...(produtoFiltroTemTermo(f)
+    ...(produtoFiltroExigeEscolha(f)
       ? {
           modoProduto: produtoFiltro?.modoProduto ?? undefined,
           empenhoProdutoEscopo: produtoFiltro?.empenhoEscopo ?? undefined,
@@ -180,12 +232,40 @@ export function rotuloEmpenhoProdutoEscopo(escopo: EmpenhoProdutoEscopoConsultaE
   return escopo === 'produto' ? 'Somente do item filtrado' : 'Todos os pedidos';
 }
 
+export function rotuloTiposMaterialConsulta(tipos: string[] | null | undefined): string {
+  if (tipos == null || tipos.length === 0) return 'Todos';
+  if (tipos.length === 1) return tipos[0]!;
+  return `${tipos.length} tipos`;
+}
+
+/** Converte a seleção do modal (pipe) para o filtro: todos os tipos = lista vazia (Todos). */
+export function tiposMaterialDoMultiSelect(valor: string, opcoes: string[]): string[] | null {
+  const sel = splitPipe(valor);
+  if (sel.length === 0) return null;
+  if (opcoes.length > 0 && opcoes.every((o) => sel.includes(o))) return [];
+  return sel;
+}
+
+/** Valor do multi-select ao reabrir o modal: Todos marca todas as opções. */
+export function valorMultiSelectTiposMaterial(
+  tipos: string[] | null | undefined,
+  opcoes: string[]
+): string {
+  if (tipos == null) return '';
+  if (tipos.length === 0) return opcoes.join('|');
+  return tipos.join('|');
+}
+
 /** Opções de visualização do modal de produto — “Componentes” só se houver BOM. */
-export function opcoesModoProdutoConsulta(temBom: boolean): {
+export function opcoesModoProdutoConsulta(
+  temBom: boolean,
+  opts?: { semTermoProduto?: boolean }
+): {
   valor: ModoProdutoConsultaEstoque;
   titulo: string;
   descricao: string;
 }[] {
+  const semTermo = opts?.semTermoProduto === true;
   const opcoes: {
     valor: ModoProdutoConsultaEstoque;
     titulo: string;
@@ -194,14 +274,18 @@ export function opcoesModoProdutoConsulta(temBom: boolean): {
     {
       valor: 'diretos',
       titulo: 'Item filtrado',
-      descricao: 'O próprio produto informado no filtro',
+      descricao: semTermo
+        ? 'Os produtos que atendem aos filtros'
+        : 'O próprio produto informado no filtro',
     },
   ];
   if (temBom) {
     opcoes.push({
       valor: 'componentes',
       titulo: 'Componentes do item filtrado',
-      descricao: 'Explosão BOM (sem o item pai)',
+      descricao: semTermo
+        ? 'Explosão BOM dos produtos filtrados (sem o item pai)'
+        : 'Explosão BOM (sem o item pai)',
     });
   }
   return opcoes;
@@ -217,12 +301,13 @@ export function escolhaAutomaticaSoItemFiltrado(
 ): ProdutoFiltroConsultaEstoque | null {
   const opcoes = opcoesModoProdutoConsulta(temBom);
   if (opcoes.length !== 1 || opcoes[0].valor !== 'diretos') return null;
-  return { modoProduto: 'diretos', empenhoEscopo: 'todos' };
+  return { modoProduto: 'diretos', empenhoEscopo: 'todos', tiposMaterial: null };
 }
 
 const ESCOLHA_ITEM_FILTRADO: ProdutoFiltroConsultaEstoque = {
   modoProduto: 'diretos',
   empenhoEscopo: 'todos',
+  tiposMaterial: null,
 };
 
 /**
@@ -326,9 +411,11 @@ export default function ModalFiltrosConsultaEstoque({
   if (!open) return null;
 
   const isCobertura = modo === 'cobertura';
-  const temTermoProduto = produtoFiltroTemTermo(filtros);
+  const exigeEscolhaProduto = produtoFiltroExigeEscolha(filtros);
   const produtoCompleto =
-    produtoFiltro.modoProduto != null && produtoFiltro.empenhoEscopo != null;
+    produtoFiltro.modoProduto != null &&
+    produtoFiltro.empenhoEscopo != null &&
+    (produtoFiltro.modoProduto !== 'componentes' || produtoFiltro.tiposMaterial != null);
   const pedidoCompleto =
     pedidoFiltro.pedido != null &&
     pedidoFiltro.modoPedido != null &&
@@ -454,7 +541,7 @@ export default function ModalFiltrosConsultaEstoque({
                     onSearchAsync={onBuscarDescricao}
                   />
                 </div>
-                {!isCobertura && temTermoProduto && (produtoCompleto || avisoEscolhaProdutoPendente) && (
+                {!isCobertura && exigeEscolhaProduto && (produtoCompleto || avisoEscolhaProdutoPendente) && (
                   <div className="min-w-0 xl:col-span-3">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       {produtoCompleto ? (
@@ -471,6 +558,12 @@ export default function ModalFiltrosConsultaEstoque({
                                 : rotuloEmpenhoProdutoEscopo(produtoFiltro.empenhoEscopo!)}
                             </strong>
                           </span>
+                          {produtoFiltro.modoProduto === 'componentes' && (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                              Tipos de material:{' '}
+                              <strong>{rotuloTiposMaterialConsulta(produtoFiltro.tiposMaterial)}</strong>
+                            </span>
+                          )}
                           {produtoEscolhasAlteraveis && onAlterarEscolhasProduto && (
                             <button
                               type="button"
@@ -483,7 +576,7 @@ export default function ModalFiltrosConsultaEstoque({
                         </>
                       ) : (
                         <span className="text-amber-700 dark:text-amber-300">
-                          Selecione como visualizar o produto filtrado
+                          Selecione como visualizar o produto filtrado, os tipos de material
                           {pedidoCompleto ? '.' : ' e como calcular o empenho.'}
                         </span>
                       )}

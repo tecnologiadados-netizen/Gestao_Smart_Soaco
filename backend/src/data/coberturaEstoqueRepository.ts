@@ -18,6 +18,7 @@ import {
   chaveDimensionalBobina,
   SQL_CHAVE_DIMENSIONAL_BOBINA,
 } from './coberturaBobinaPreco.js';
+import { injetarValorUnitarioEntrada } from './valorUnitarioEntradaConvertido.js';
 import {
   agregarCoberturaEstoque,
   itemAptoUniversoPainelCobertura,
@@ -277,11 +278,11 @@ async function consultarUltimoPrecoEntradaPorIds(ids: number[]): Promise<Map<num
   for (let i = 0; i < unicos.length; i += CM_CHUNK) {
     const chunk = unicos.slice(i, i + CM_CHUNK);
     const ph = placeholders(chunk.length);
-    const sql = `
+    const sql = injetarValorUnitarioEntrada(`
 Select ranked.idProduto, ranked.precoUnitario, ranked.descricao
 From (
   Select ide.idProduto,
-    ide.valorUnitario As precoUnitario,
+    {{VALOR_UNITARIO_ENTRADA}} As precoUnitario,
     p.descricao As descricao,
     ROW_NUMBER() Over (
       Partition By ide.idProduto
@@ -291,12 +292,14 @@ From (
   Inner Join documentoestoque de On de.id = ide.idDocumentoEstoque
   Inner Join tipomovimentacao tm On tm.id = de.idTipoMovimentacao
   Inner Join produto p On p.id = ide.idProduto
+  Left Join unidademedida umi On umi.id = ide.idUnidadeMedida
+  Left Join unidademedida ump On ump.id = p.idUnidadeMedida
   Where tm.nome In (${tiposPh})
     And ide.valorUnitario > 0
     And ide.idProduto In (${ph})
 ) ranked
 Where ranked.rn = 1
-`.trim();
+`.trim());
 
     try {
       const [rows] = (await queryNomus(sql, [...tipos, ...chunk])) as [
@@ -360,8 +363,8 @@ Where ranked.rn = 1
 }
 
 /**
- * Média do preço cheio das entradas (tipos do painel) na data mais recente por chave dimensional.
- * Mesma lógica de agrupamento da precificação; fonte de valor = regra do painel.
+ * Média do preço cheio das entradas (tipos do painel) na data mais recente por chave dimensional,
+ * já convertido para a unidade de estoque. Mesma lógica de agrupamento da precificação; fonte de valor = regra do painel.
  * Cache em memória (TTL curto): o scan é global e independente do recorte de produtos.
  */
 async function consultarMediaPrecoBobinaPorChave(
@@ -381,16 +384,18 @@ async function consultarMediaPrecoBobinaPorChave(
   }
 
   const tiposPh = placeholders(tipos.length);
-  const sql = `
+  const sql = injetarValorUnitarioEntrada(`
 With base As (
   Select
-    ide.valorUnitario As precoUnitario,
+    {{VALOR_UNITARIO_ENTRADA}} As precoUnitario,
     de.dataEntrada As dataEntrada,
     (${SQL_CHAVE_DIMENSIONAL_BOBINA}) As bobina
   From itemdocumentoestoque ide
   Inner Join documentoestoque de On de.id = ide.idDocumentoEstoque
   Inner Join tipomovimentacao tm On tm.id = de.idTipoMovimentacao
   Inner Join produto p On p.id = ide.idProduto
+  Left Join unidademedida umi On umi.id = ide.idUnidadeMedida
+  Left Join unidademedida ump On ump.id = p.idUnidadeMedida
   Where tm.nome In (${tiposPh})
     And ide.valorUnitario > 0
     And Replace(Upper(p.descricao), 'INOX', 'INO') Like 'BOBINA%X%MM%'
@@ -409,7 +414,7 @@ From base b
 Inner Join ud On ud.bobina = b.bobina And ud.dataEntrada = b.dataEntrada
 Where b.bobina <> ''
 Group By b.bobina
-`.trim();
+`.trim());
 
   try {
     const [rows] = (await queryNomus(sql, [...tipos])) as [Record<string, unknown>[], unknown];

@@ -1335,6 +1335,8 @@ export async function obterDataBasePorIdsPedido(idsPedido: number[]): Promise<Ma
 
 /** Chaves para Saldo a Faturar Real no row (nomus/export). */
 const KEYS_VALOR_PENDENTE_REAL = ['Saldo a Faturar Real', 'Valor Pendente Real', 'Valor Pendente', 'valor pendente real', 'valor pendente'];
+/** Chaves para Qtde Pendente Real no row (nomus/export). */
+const KEYS_QTDE_PENDENTE_REAL = ['Qtde Pendente Real', 'qtde pendente real'];
 
 function getPdPedidoRow(p: PedidoRow): string {
   return getField(p, ['PD', 'pd']).trim();
@@ -1897,6 +1899,8 @@ export interface ConcentracaoResumo {
   label: string;
   valor: number;
   quantidade: number;
+  /** Soma da coluna Qtde Pendente Real das linhas do grupo. */
+  qtdePendenteReal: number;
 }
 
 export interface DashEntregasAnalytics {
@@ -1950,12 +1954,13 @@ export async function obterDashEntregasAnalytics(
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
 
-  const concentracaoGrupo = new Map<string, { valor: number; quantidade: number }>();
-  const concentracaoSub1 = new Map<string, { valor: number; quantidade: number }>();
-  const concentracaoSub2 = new Map<string, { valor: number; quantidade: number }>();
-  const concentracaoSetor = new Map<string, { valor: number; quantidade: number }>();
-  const concentracaoUf = new Map<string, { valor: number; quantidade: number }>();
-  const concentracaoVendedor = new Map<string, { valor: number; quantidade: number }>();
+  type ConcentracaoAcc = { valor: number; quantidade: number; qtdePendenteReal: number };
+  const concentracaoGrupo = new Map<string, ConcentracaoAcc>();
+  const concentracaoSub1 = new Map<string, ConcentracaoAcc>();
+  const concentracaoSub2 = new Map<string, ConcentracaoAcc>();
+  const concentracaoSetor = new Map<string, ConcentracaoAcc>();
+  const concentracaoUf = new Map<string, ConcentracaoAcc>();
+  const concentracaoVendedor = new Map<string, ConcentracaoAcc>();
 
   let entregaHoje = 0;
   let atrasados = 0;
@@ -1977,26 +1982,33 @@ export async function obterDashEntregasAnalytics(
   );
   const clientesMap = new Map<string, { valorAtrasado: number; quantidade: number }>();
 
-  function addConcentracao(map: Map<string, { valor: number; quantidade: number }>, labelRaw: string, valor: number) {
+  function addConcentracao(
+    map: Map<string, ConcentracaoAcc>,
+    labelRaw: string,
+    valor: number,
+    qtdePendenteReal: number
+  ) {
     const label = labelRaw.trim() || '—';
-    const cur = map.get(label) ?? { valor: 0, quantidade: 0 };
+    const cur = map.get(label) ?? { valor: 0, quantidade: 0, qtdePendenteReal: 0 };
     cur.valor += valor;
     cur.quantidade++;
+    cur.qtdePendenteReal += qtdePendenteReal;
     map.set(label, cur);
   }
 
   for (const p of pedidos) {
     const valor = Math.max(0, getNumberFromRow(p, KEYS_VALOR_PENDENTE_REAL));
+    const qtdePendenteReal = Math.max(0, getNumberFromRowLoose(p, KEYS_QTDE_PENDENTE_REAL));
     totalValorPendenteReal += valor;
     const pd = getPdPedidoRow(p);
     if (pd) pdsTotal.add(pd);
 
-    addConcentracao(concentracaoGrupo, getField(p, ['Grupo de produto', 'grupo de produto']), valor);
-    addConcentracao(concentracaoSub1, getField(p, ['Subgrupo1', 'subgrupo1']), valor);
-    addConcentracao(concentracaoSub2, getField(p, ['Subgrupo2', 'subgrupo2']), valor);
-    addConcentracao(concentracaoSetor, getField(p, ['Setor de Producao', 'Setor de produção']), valor);
-    addConcentracao(concentracaoUf, getField(p, ['UF', 'uf']), valor);
-    addConcentracao(concentracaoVendedor, getField(p, ['Vendedor/Representante', 'vendedor/representante']), valor);
+    addConcentracao(concentracaoGrupo, getField(p, ['Grupo de produto', 'grupo de produto']), valor, qtdePendenteReal);
+    addConcentracao(concentracaoSub1, getField(p, ['Subgrupo1', 'subgrupo1']), valor, qtdePendenteReal);
+    addConcentracao(concentracaoSub2, getField(p, ['Subgrupo2', 'subgrupo2']), valor, qtdePendenteReal);
+    addConcentracao(concentracaoSetor, getField(p, ['Setor de Producao', 'Setor de produção']), valor, qtdePendenteReal);
+    addConcentracao(concentracaoUf, getField(p, ['UF', 'uf']), valor, qtdePendenteReal);
+    addConcentracao(concentracaoVendedor, getField(p, ['Vendedor/Representante', 'vendedor/representante']), valor, qtdePendenteReal);
 
     const atrasado = pedidoGradeEstaAtrasado(p);
     const obs = getObservacaoPedido(p);
@@ -2076,9 +2088,14 @@ export async function obterDashEntregasAnalytics(
     .sort((a, b) => b.valorAtrasado - a.valorAtrasado)
     .slice(0, 10);
 
-  const buildConcentracao = (map: Map<string, { valor: number; quantidade: number }>): ConcentracaoResumo[] => {
+  const buildConcentracao = (map: Map<string, ConcentracaoAcc>): ConcentracaoResumo[] => {
     const rows = [...map.entries()]
-      .map(([label, v]) => ({ label, valor: v.valor, quantidade: v.quantidade }))
+      .map(([label, v]) => ({
+        label,
+        valor: v.valor,
+        quantidade: v.quantidade,
+        qtdePendenteReal: v.qtdePendenteReal,
+      }))
       .sort((a, b) => b.valor - a.valor);
     const max = 12;
     if (rows.length <= max) return rows;
@@ -2087,9 +2104,10 @@ export async function obterDashEntregasAnalytics(
       (acc, r) => {
         acc.valor += r.valor;
         acc.quantidade += r.quantidade;
+        acc.qtdePendenteReal += r.qtdePendenteReal;
         return acc;
       },
-      { label: 'Outros', valor: 0, quantidade: 0 }
+      { label: 'Outros', valor: 0, quantidade: 0, qtdePendenteReal: 0 }
     );
     return [...top, outros];
   };

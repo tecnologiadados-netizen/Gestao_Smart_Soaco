@@ -1,5 +1,5 @@
 import type { ConcentracaoResumo } from '../../api/pedidos';
-import { corBarraDash, DASH_PALETTE, formatMoedaDash, formatNumero } from './dashEntregasUtils';
+import { corBarraDash, DASH_PALETTE, formatMoedaDash, formatQtdeDash } from './dashEntregasUtils';
 
 type Props = {
   titulo: string;
@@ -88,8 +88,11 @@ export default function DashEntregasConcentracaoCard({
                 style={{ color: cor }}
               >
                 {formatMoedaDash(d.valor, true)}
-                <span className="block text-[10px] font-normal text-slate-500">
-                  {pctTotal.toFixed(1).replace('.', ',')}% · {formatNumero(d.quantidade)} itens
+                <span
+                  className="block text-[10px] font-normal text-slate-500"
+                  title="Soma da Qtde Pendente Real deste grupo"
+                >
+                  {pctTotal.toFixed(1).replace('.', ',')}% · {formatQtdeDash(d.qtdePendenteReal ?? 0)} qtde
                 </span>
               </span>
             </button>

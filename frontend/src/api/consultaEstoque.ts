@@ -143,10 +143,20 @@ export async function buscarPedidosGerenciadorTypeahead(
 }
 
 /** Verifica BOM e se o ressuprimento de todos os itens do filtro é comprado. */
-export async function verificarProdutoFiltroTemBom(params: {
-  codigos?: string[];
-  descricoes?: string[];
-}): Promise<{ temBom: boolean; todosTemBom: boolean; todosComprados: boolean; error?: string }> {
+export async function verificarProdutoFiltroTemBom(
+  params: Pick<
+    FiltrosConsultaEstoquePayload,
+    | 'codigos'
+    | 'descricoes'
+    | 'tiposProduto'
+    | 'tipos'
+    | 'grupos'
+    | 'coletas'
+    | 'setoresProducao'
+    | 'subgrupo1'
+    | 'subgrupo2'
+  >
+): Promise<{ temBom: boolean; todosTemBom: boolean; todosComprados: boolean; error?: string }> {
   const res = await apiFetch('/api/pcp/consulta-estoque/produto-filtro/tem-bom', {
     method: 'POST',
     body: { filtros: params },

@@ -25,7 +25,7 @@ import ModalFiltrosDashEntregas, {
   filtrosDashToApi,
   type FiltrosDashEntregasState,
 } from '../components/dash-entregas/ModalFiltrosDashEntregas';
-import { DASH_PALETTE, formatMoedaDash } from '../components/dash-entregas/dashEntregasUtils';
+import { DASH_PALETTE, formatMoedaDash, formatQtdeDash } from '../components/dash-entregas/dashEntregasUtils';
 import KpiPainelVoltarLink from '../components/kpis/KpiPainelVoltarLink';
 
 function hojeYmd(): string {
@@ -188,7 +188,7 @@ export default function DashboardPage() {
       abrirDetalhe(
         mergeDrill(filtrosApi, {
           titulo: `${tituloBase}: ${item.label}`,
-          subtitulo: `${formatMoedaDash(item.valor)} · ${item.quantidade} linhas`,
+          subtitulo: `${formatMoedaDash(item.valor)} · ${formatQtdeDash(item.qtdePendenteReal ?? 0)} qtde pendente real`,
           gradeLayout: 'full',
           ...dimFiltro,
         })

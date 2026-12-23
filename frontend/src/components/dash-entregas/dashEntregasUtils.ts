@@ -59,6 +59,12 @@ export function formatNumero(n: number): string {
   return new Intl.NumberFormat('pt-BR').format(n);
 }
 
+/** Quantidade pendente real no mesmo padrão da grade de pedidos (inteiro). */
+export function formatQtdeDash(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  return Math.round(n).toLocaleString('pt-BR');
+}
+
 export function getValorPendentePedido(p: Pedido): number {
   for (const k of KEYS_VALOR) {
     const v = p[k];

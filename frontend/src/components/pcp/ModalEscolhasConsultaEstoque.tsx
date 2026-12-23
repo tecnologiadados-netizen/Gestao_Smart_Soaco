@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import MultiSelectWithSearch from '../MultiSelectWithSearch';
+
+const labelClass = 'block text-xs text-slate-500 dark:text-slate-400 mb-1';
+const inputClass =
+  'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100';
 
 export type OpcaoEscolhaConsulta<T extends string> = {
   valor: T;
@@ -31,11 +36,18 @@ type Props<TModo extends string, TEscopo extends string> = {
   escopoAutomatico?: TEscopo;
   /** Explica por que a pergunta de empenho foi omitida. */
   avisoEscopo?: string | null;
+  /** Exibe a pergunta de tipos de material (modo componentes). */
+  perguntarTiposMaterial?: boolean;
+  perguntaTiposMaterial?: string;
+  opcoesTiposMaterial?: string[];
+  tiposMaterialSelecionados?: string;
+  onTiposMaterialChange?: (valor: string) => void;
+  tiposMaterialCarregando?: boolean;
 };
 
 /**
- * Modal de duas perguntas (como visualizar / como calcular o empenho) usado tanto pelo filtro
- * de pedido de venda quanto pelo filtro por produto da Consulta de Estoque.
+ * Modal de perguntas (como visualizar / tipos de material / como calcular o empenho)
+ * usado tanto pelo filtro de pedido de venda quanto pelo filtro por produto da Consulta de Estoque.
  */
 export default function ModalEscolhasConsultaEstoque<
   TModo extends string,
@@ -56,30 +68,56 @@ export default function ModalEscolhasConsultaEstoque<
   avisoModo,
   escopoAutomatico,
   avisoEscopo,
+  perguntarTiposMaterial = false,
+  perguntaTiposMaterial = 'Quais tipos de materiais considerar?',
+  opcoesTiposMaterial = [],
+  tiposMaterialSelecionados = '',
+  onTiposMaterialChange,
+  tiposMaterialCarregando = false,
 }: Props<TModo, TEscopo>) {
   const [avisoEscolhaObrigatoria, setAvisoEscolhaObrigatoria] = useState(false);
+  const [avisoTiposObrigatorios, setAvisoTiposObrigatorios] = useState(false);
+
+  const tiposMaterialPreenchidos = tiposMaterialSelecionados
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean).length > 0;
+  const tiposOk = !perguntarTiposMaterial || tiposMaterialPreenchidos;
 
   useEffect(() => {
     if (!open || modoSelecionado) setAvisoEscolhaObrigatoria(false);
   }, [open, modoSelecionado]);
 
+  useEffect(() => {
+    if (!open || tiposOk) setAvisoTiposObrigatorios(false);
+  }, [open, tiposOk]);
+
   if (!open) return null;
 
   const perguntarEscopo = opcoesEscopo.length > 0;
   const exibirContinuar = !carregando && !perguntarEscopo && escopoAutomatico != null;
+  const podeConfirmarEscopo = Boolean(modoSelecionado) && tiposOk && !tiposMaterialCarregando;
 
-  const aoContinuar = () => {
-    if (escopoAutomatico == null) return;
+  const aoConfirmarEscopo = (escopo: TEscopo) => {
     if (!modoSelecionado) {
       setAvisoEscolhaObrigatoria(true);
       return;
     }
-    onConfirmar(escopoAutomatico);
+    if (!tiposOk) {
+      setAvisoTiposObrigatorios(true);
+      return;
+    }
+    onConfirmar(escopo);
+  };
+
+  const aoContinuar = () => {
+    if (escopoAutomatico == null) return;
+    aoConfirmarEscopo(escopoAutomatico);
   };
 
   return createPortal(
     <div className="fixed inset-0 flex items-center justify-center bg-black/70 p-4" style={{ zIndex }}>
-      <div className="max-w-lg rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
+      <div className="max-h-[min(100vh-2rem,40rem)] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
         <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{contexto}</p>
         {carregando ? (
           <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
@@ -116,6 +154,44 @@ export default function ModalEscolhasConsultaEstoque<
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{avisoModo}</p>
             )}
 
+            {perguntarTiposMaterial && (
+              <div className="mt-4">
+                <p className="text-sm text-slate-700 dark:text-slate-200">
+                  {perguntaTiposMaterial}
+                  <span className="text-amber-700 dark:text-amber-300"> *</span>
+                </p>
+                <div className="mt-2">
+                  <MultiSelectWithSearch
+                    label="Tipo de material"
+                    placeholder="Selecione..."
+                    options={opcoesTiposMaterial}
+                    value={tiposMaterialSelecionados}
+                    onChange={(v) => {
+                      setAvisoTiposObrigatorios(false);
+                      onTiposMaterialChange?.(v);
+                    }}
+                    labelClass={labelClass}
+                    inputClass={inputClass}
+                    optionLabel="tipos de material"
+                    valueSeparator="|"
+                    fillContainer
+                    dropdownPortal
+                    dropdownZIndex={zIndex + 10}
+                    optionsLoading={tiposMaterialCarregando}
+                    disabled={tiposMaterialCarregando || !modoSelecionado}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Obrigatório. Use “Selecionar todos” para considerar Todos os tipos.
+                </p>
+                {avisoTiposObrigatorios && (
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                    Selecione os tipos de material. Use “Selecionar todos” para considerar Todos.
+                  </p>
+                )}
+              </div>
+            )}
+
             {perguntarEscopo ? (
               <>
                 <p className="mt-4 text-sm text-slate-700 dark:text-slate-200">{perguntaEscopo}</p>
@@ -125,8 +201,8 @@ export default function ModalEscolhasConsultaEstoque<
                       key={op.valor}
                       type="button"
                       className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-left hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700"
-                      onClick={() => onConfirmar(op.valor)}
-                      disabled={!modoSelecionado}
+                      onClick={() => aoConfirmarEscopo(op.valor)}
+                      disabled={!podeConfirmarEscopo}
                     >
                       <span className="font-medium">{op.titulo}</span>
                       {op.descricao && (
@@ -142,6 +218,11 @@ export default function ModalEscolhasConsultaEstoque<
                     Escolha primeiro como visualizar os produtos.
                   </p>
                 )}
+                {modoSelecionado && perguntarTiposMaterial && !tiposOk && (
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                    Selecione os tipos de material antes de calcular o empenho.
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -151,6 +232,11 @@ export default function ModalEscolhasConsultaEstoque<
                 {avisoEscolhaObrigatoria && !modoSelecionado && (
                   <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
                     Escolha primeiro como visualizar os produtos.
+                  </p>
+                )}
+                {avisoTiposObrigatorios && modoSelecionado && perguntarTiposMaterial && (
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                    Selecione os tipos de material para continuar.
                   </p>
                 )}
               </>
@@ -168,8 +254,9 @@ export default function ModalEscolhasConsultaEstoque<
           {exibirContinuar && (
             <button
               type="button"
-              className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm text-white hover:bg-primary-700"
+              className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm text-white hover:bg-primary-700 disabled:opacity-50"
               onClick={aoContinuar}
+              disabled={!podeConfirmarEscopo}
             >
               Continuar
             </button>

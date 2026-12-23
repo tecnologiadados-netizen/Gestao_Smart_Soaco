@@ -188,7 +188,7 @@ const COLS = [
     key: 'precoUnitario',
     label: 'Preço',
     align: 'center' as const,
-    title: 'Última entrada qualificada com valor unitário > 0 (almox secundário, almox galpões, industrialização ou ajuste de preço). Bobinas com a mesma chave dimensional compartilham a média desse preço na data mais recente da chave.',
+    title: 'Última entrada qualificada com valor unitário > 0, já na unidade de estoque (almox secundário, almox galpões, industrialização ou ajuste de preço). Se a NF veio em outra unidade (tonelada, caixa, peça), o preço é convertido. Bobinas com a mesma chave dimensional compartilham a média desse preço na data mais recente da chave.',
   },
   {
     key: 'atendimentoExibicao',
@@ -1704,7 +1704,7 @@ export default function CoberturaEstoquePage() {
                         </td>
                         <td
                           className="px-2 py-1.5 text-center tabular-nums text-slate-800 dark:text-slate-100"
-                          title="Última entrada qualificada com preço > 0"
+                          title="Última entrada qualificada com preço > 0, na unidade de estoque"
                         >
                           {fmtPreco(row.precoUnitario)}
                         </td>
