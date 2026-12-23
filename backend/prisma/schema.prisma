@@ -259,12 +259,18 @@ model DoubleCheckInConferenciaPagina {
 }
 
 /// Link estável da evidência visual das divergências. O token é o acesso, sem login.
+/// O comparativo fica congelado na leitura referente e não acompanha correção posterior.
 model DoubleCheckInEspelhoLink {
-  id                 Int      @id @default(autoincrement())
-  token              String   @unique
-  idDocumentoEstoque Int      @unique
+  id                 Int       @id @default(autoincrement())
+  token              String    @unique
+  idDocumentoEstoque Int       @unique
   cabecalhoJson      String
-  criadoEm           DateTime @default(now())
+  /// Linhas do comparativo congeladas no link.
+  linhasJson         String?
+  semVinculo         Boolean   @default(false)
+  ordemLeitura       Int?
+  congeladoEm        DateTime?
+  criadoEm           DateTime  @default(now())
 
   @@map("double_checkin_espelho_link")
 }
