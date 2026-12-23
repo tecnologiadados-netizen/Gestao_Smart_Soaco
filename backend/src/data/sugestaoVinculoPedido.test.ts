@@ -6,6 +6,9 @@ import {
   statusItemPedidoSugestao,
   juntarSugestoes,
   sugestaoDePedidoMencionado,
+  pedidoAbertoParaSugestao,
+  pedidoAtendidoPorVinculoCompleto,
+  pedidoFinalizado,
   sugerirVinculos,
   type ItemPedidoBusca,
   type PedidoBusca,
@@ -252,7 +255,7 @@ describe('sugerirVinculos', () => {
           idItem: 12,
           descricao: 'CAIXA BEBEDOURO 25 LITROS',
           codigoFornecedor: 'OUTRO',
-          status: 'atendido_totalmente',
+          status: 'liberado',
         }),
       ],
     });
@@ -262,10 +265,27 @@ describe('sugerirVinculos', () => {
       nome: 'PC28212',
       mencionado: true,
       confianca: 'firme',
-      status: 'atendido_totalmente',
+      status: 'liberado',
       sinais: ['mencionado', 'cnpj'],
     });
     expect(sugestao.itens.some((item) => item.descricaoPedido === 'CAIXA BEBEDOURO 25 LITROS')).toBe(true);
+  });
+
+  it('considera finalizado o pedido atendido totalmente ou atendido com corte', () => {
+    const total = pedido({
+      idPedido: 12,
+      nome: 'PC28212',
+      itens: [itemPedido({ idItem: 12, descricao: 'CAIXA BEBEDOURO 25 LITROS', status: 'atendido_totalmente' })],
+    });
+    const corte = pedido({
+      idPedido: 28375,
+      nome: 'PC28375',
+      itens: [itemPedido({ idItem: 1, descricao: 'BOBINA INTERNA FINA FRIA 0,40X1000MM', status: 'atendido_com_corte' })],
+    });
+    expect(pedidoFinalizado(total)).toBe(true);
+    expect(pedidoFinalizado(corte)).toBe(true);
+    expect(pedidoAbertoParaSugestao(total)).toBeNull();
+    expect(pedidoAbertoParaSugestao(corte)).toBeNull();
   });
 
   it('lê cento da nota e unidade do pedido no mesmo fator', () => {
@@ -639,6 +659,110 @@ describe('sugerirVinculos', () => {
     const junto = juntarSugestoes([citado], sugerirVinculos(notaCaixa, [novo, parcial]));
     expect(junto.map((item) => item.nome)).toEqual(['PC28212']);
     expect(junto[0]?.criterioDesempate).toBe('saldo');
+  });
+
+  it('não sugere pedido atendido com corte nem atendido totalmente', () => {
+    const corte = pedido({
+      idPedido: 28375,
+      nome: 'PC28375',
+      itens: [
+        itemPedido({
+          idItem: 1,
+          descricao: 'BOBINA INTERNA FINA FRIA 0,40X1000MM',
+          quantidade: 10000,
+          qtdeAtendida: 8870,
+          unidade: 'QUILOGRAMA',
+          valorUnitario: 7.14,
+          valorTotal: 71401.5,
+          status: 'atendido_com_corte',
+        }),
+      ],
+    });
+    const total = pedido({
+      idPedido: 2,
+      nome: 'PC2',
+      itens: [itemPedido({ idItem: 2, descricao: 'SACO PLAST 50X70 ALTA C/100', codigoFornecedor: '134288', status: 'atendido_totalmente' })],
+    });
+    const notaBobina = {
+      dataEmissao: '2026-12-15',
+      itens: [
+        {
+          codigo: null,
+          descricao: 'BOB FF SLIT 0,40 998MM I',
+          unidade: 'TN',
+          quantidade: 8.87,
+          valorUnitario: 7147.7,
+          valorTotal: 63400.09,
+        },
+      ],
+    };
+    expect(sugerirVinculos(notaBobina, [corte])).toEqual([]);
+    expect(sugerirVinculos(nota, [total])).toEqual([]);
+    expect(pedidoAbertoParaSugestao(corte)).toBeNull();
+  });
+
+  it('não sugere pedido liberado cuja pré-entrada já atendeu o pedido por completo', () => {
+    const pedidoPeso = pedido({
+      idPedido: 28373,
+      nome: 'PC28373',
+      itens: [
+        itemPedido({
+          idItem: 1,
+          descricao: 'BOBINA SLITADA FINA FRIA 0,75X58MM',
+          quantidade: 4350,
+          qtdeVinculada: 3635,
+          qtdeAtendida: 3635,
+          unidade: 'QUILOGRAMA',
+          valorUnitario: 6.94,
+          valorTotal: 30175.84,
+        }),
+        itemPedido({
+          idItem: 2,
+          descricao: 'BOBINA SLITADA FINA FRIA 0,75X31MM',
+          quantidade: 800,
+          qtdeVinculada: 600,
+          qtdeAtendida: 600,
+          unidade: 'QUILOGRAMA',
+          valorUnitario: 6.94,
+          valorTotal: 5549.58,
+        }),
+        itemPedido({
+          idItem: 3,
+          descricao: 'BOBINA SLITADA FINA FRIA 0,75X490MM',
+          quantidade: 4083,
+          qtdeVinculada: 4740,
+          qtdeAtendida: 4740,
+          unidade: 'QUILOGRAMA',
+          valorUnitario: 6.94,
+          valorTotal: 28323.87,
+        }),
+        itemPedido({
+          idItem: 4,
+          descricao: 'BOBINA SLITADA FINA FRIA 0,75X45MM',
+          quantidade: 700,
+          qtdeVinculada: 871,
+          qtdeAtendida: 871,
+          unidade: 'QUILOGRAMA',
+          valorUnitario: 6.94,
+          valorTotal: 4855.88,
+        }),
+      ],
+    });
+    expect(pedidoAtendidoPorVinculoCompleto(pedidoPeso)).toBe(true);
+    const notaBobina = {
+      dataEmissao: '2026-12-15',
+      itens: [
+        {
+          codigo: '374110013',
+          descricao: 'BOB FF SLIT 0,75 58MM I',
+          unidade: 'TN',
+          quantidade: 3.635,
+          valorUnitario: 6944.31,
+          valorTotal: 25242.59,
+        },
+      ],
+    };
+    expect(sugerirVinculos(notaBobina, [pedidoPeso])).toEqual([]);
   });
 
   it('não sugere pedido de outro fornecedor sem código em comum', () => {

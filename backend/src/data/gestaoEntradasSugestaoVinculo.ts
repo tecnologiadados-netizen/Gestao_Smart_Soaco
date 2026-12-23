@@ -5,7 +5,11 @@
 
 import { getNomusPool, isNomusEnabled, nomusQueryWithRetry } from '../config/nomusDb.js';
 import { formatSqlDateYmd } from './dfcDateUtils.js';
-import { RECEBIMENTO_ID_EMPRESA_SO_ACO } from './recebimentoNomusRepository.js';
+import {
+  RECEBIMENTO_ID_EMPRESA_SO_ACO,
+  RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL,
+  SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO,
+} from './recebimentoNomusRepository.js';
 import { extrairPedidosMencionadosXml, type PedidoMencionadoXml } from './pedidosMencionadosXml.js';
 import {
   extrairNotaParaBusca,
@@ -13,6 +17,8 @@ import {
   statusItemPedidoSugestao,
   sugestaoDePedidoMencionado,
   juntarSugestoes,
+  pedidoAtendidoPorVinculoCompleto,
+  pedidoFinalizado,
   sugerirVinculos,
   type ItemNotaBusca,
   type ItemComparado,
@@ -122,6 +128,24 @@ LEFT JOIN codigoprodutoexterno cpe
   ON cpe.idProduto = ipc.idProduto AND cpe.idPessoa = pc.idFornecedor
 WHERE __FILTRO__
   AND ipc.status IN (2, 3, 4)
+`.trim();
+
+const SQL_VINCULOS = `
+SELECT
+  rel.idItemPedidoCompra AS idItem,
+  SUM(ide.qtde) AS qtdeVinculada
+FROM itemdocumentoestoque_itempedidocompra rel
+INNER JOIN itemdocumentoestoque ide ON ide.id = rel.idItemDocumentoEstoque
+INNER JOIN documentoestoque de ON de.id = ide.idDocumentoEstoque
+WHERE rel.idItemPedidoCompra IN (__LISTA__)
+  AND (
+    de.idTipoMovimentacao IN (11, 111, 112, 113, 114, 115, 116)
+    OR (
+      de.idTipoMovimentacao IN (${RECEBIMENTO_IDS_TIPO_PRE_ENTRADA_SQL})
+      AND ${SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO}
+    )
+  )
+GROUP BY rel.idItemPedidoCompra
 `.trim();
 
 const SQL_CABECALHOS = `
@@ -293,6 +317,24 @@ function montarPedidos(rows: Record<string, unknown>[]): PedidoMontado[] {
   return [...porPedido.values()];
 }
 
+async function aplicarVinculos(pedidos: PedidoMontado[]): Promise<void> {
+  const ids = [...new Set(pedidos.flatMap((pedido) => pedido.itens.map((item) => item.idItem)))];
+  if (ids.length === 0) return;
+  const rows = await queryIn(SQL_VINCULOS, '__LISTA__', ids);
+  const porItem = new Map<number, number>();
+  for (const row of rows) {
+    const idItem = toInt(row.idItem);
+    if (idItem > 0) porItem.set(idItem, toNum(row.qtdeVinculada));
+  }
+  for (const pedido of pedidos) {
+    for (const item of pedido.itens) {
+      const vinculada = porItem.get(item.idItem) ?? 0;
+      item.qtdeVinculada = vinculada;
+      item.qtdeAtendida = Math.max(item.qtdeAtendida ?? 0, vinculada);
+    }
+  }
+}
+
 export async function querySugestaoVinculoDestinadas(params: {
   dataInicio: string;
   dataFim: string;
@@ -385,6 +427,7 @@ export async function querySugestaoVinculoDestinadas(params: {
       fundirPedido(pedidos, pedido);
     }
 
+    await aplicarVinculos([...pedidos.values()]);
     const lista = [...pedidos.values()];
     const pedidosPorCnpj = new Map<string, PedidoMontado[]>();
     const pedidosPorCodigo = new Map<string, PedidoMontado[]>();
@@ -408,16 +451,18 @@ export async function querySugestaoVinculoDestinadas(params: {
       ...new Set(notas.flatMap((nota) => nota.mencionados.map((pedido) => chaveNome(pedido.nome)))),
     ].filter((nome) => /^PC\d{4,7}$/.test(nome));
     const porNome = new Map<string, PedidoMontado>();
-    for (const pedido of montarPedidos(
+    const pedidosMencionados = montarPedidos(
       await queryIn(
-        SQL_ITENS.replace('__FILTRO__', `UPPER(REPLACE(REPLACE(REPLACE(TRIM(pc.nome), ' ', ''), '-', ''), '.', '')) IN (__LISTA__)`).replace(
-          'AND ipc.status IN (2, 3, 4)',
-          'AND ipc.status <> 6',
+        SQL_ITENS.replace(
+          '__FILTRO__',
+          `UPPER(REPLACE(REPLACE(REPLACE(TRIM(pc.nome), ' ', ''), '-', ''), '.', '')) IN (__LISTA__)`,
         ),
         '__LISTA__',
         nomesMencionados,
       ),
-    )) {
+    );
+    await aplicarVinculos(pedidosMencionados);
+    for (const pedido of pedidosMencionados) {
       const chave = chaveNome(pedido.nome);
       const atual = porNome.get(chave);
       const dataNova = pedido.dataEmissao ?? '';
@@ -456,6 +501,7 @@ export async function querySugestaoVinculoDestinadas(params: {
       for (const mencionado of nota.mencionados) {
         const pedido = porNome.get(chaveNome(mencionado.nome));
         if (!pedido || idsCitados.has(pedido.idPedido)) continue;
+        if (pedidoFinalizado(pedido) || pedidoAtendidoPorVinculoCompleto(pedido)) continue;
         idsCitados.add(pedido.idPedido);
         const vinculo = vinculoDoFornecedor(nota, pedido);
         citados.push(

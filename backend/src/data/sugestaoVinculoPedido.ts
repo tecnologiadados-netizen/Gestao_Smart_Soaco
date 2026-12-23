@@ -2,11 +2,17 @@
  * Sugere o pedido de compra de uma NF sem o número citado.
  * As buscas (descrição, CNPJ, razão social e código no fornecedor) valem ao mesmo tempo.
  * Entram pedido liberado, aguardando liberação e atendido parcialmente.
+ * Pedido atendido totalmente ou atendido com corte já foi finalizado e não entra.
  * Item com liberação gravada conta como liberado, mesmo se o status interno ainda for 3.
  * Uma nota pode ter um pedido por item. Dois liberados exatamente iguais desempata pela emissão mais próxima da nota.
  * Dois parecidos que cobrem os mesmos itens desempata pelo saldo a receber: a quantidade da nota
  * que fecha com o que ainda falta receber (pedida menos a já recebida).
+ * Pré-entrada e NF já vinculadas contam como recebidas, mesmo com o pedido ainda liberado.
+ * Pedido atendido por completo por esses vínculos sai da sugestão.
  */
+
+import { unidadeEhPeso } from './doubleCheckInPeso.js';
+import { LIMIAR_QTDE_PESO_PCT } from '../services/doubleCheckInNatureza.js';
 
 export type StatusPedidoSugestao =
   | 'liberado'
@@ -33,6 +39,8 @@ export type ItemPedidoBusca = {
   quantidade: number;
   /** Quantidade já recebida. O saldo a receber é quantidade − este valor. */
   qtdeAtendida?: number | null;
+  /** Quantidade já ligada a pré-entrada ou NF, inclusive quando o Nomus ainda não baixou o saldo. */
+  qtdeVinculada?: number | null;
   valorUnitario: number;
   valorTotal: number;
   unidade?: string | null;
@@ -281,10 +289,67 @@ type Avaliacao = {
   fator: number | null;
 };
 
+function quantidadeVinculada(item: ItemPedidoBusca): number {
+  const vinculada = Number(item.qtdeVinculada);
+  if (Number.isFinite(vinculada) && vinculada > 0) return vinculada;
+  const atendida = Number(item.qtdeAtendida);
+  return Number.isFinite(atendida) && atendida > 0 ? atendida : 0;
+}
+
+function dentroDoLimiarPeso(pedida: number, vinculada: number): boolean {
+  if (!(pedida > 0) || !(vinculada > 0)) return false;
+  return (Math.abs(vinculada - pedida) / pedida) * 100 <= LIMIAR_QTDE_PESO_PCT;
+}
+
+/** Item já coberto pelo vínculo: saldo zerado, ou peso dentro do limiar de 20%. */
+export function itemAtendidoPorVinculo(item: ItemPedidoBusca): boolean {
+  const vinculada = quantidadeVinculada(item);
+  if (!(vinculada > 0.001)) return false;
+  if (vinculada + 0.001 >= item.quantidade) return true;
+  return unidadeEhPeso(item.unidade) && dentroDoLimiarPeso(item.quantidade, vinculada);
+}
+
+/**
+ * Pedido já atendido por completo pelas pré-entradas e NFs vinculadas.
+ * No peso, vale também quando todos os itens já têm vínculo e o total ligado fecha no limiar de 20%.
+ */
+export function pedidoAtendidoPorVinculoCompleto(pedido: Pick<PedidoBusca, 'itens'>): boolean {
+  const itens = pedido.itens.filter((item) => item.status !== 'cancelado');
+  if (itens.length === 0) return false;
+  if (!itens.every((item) => quantidadeVinculada(item) > 0.001)) return false;
+  if (itens.every((item) => itemAtendidoPorVinculo(item))) return true;
+  if (!itens.every((item) => unidadeEhPeso(item.unidade))) return false;
+  const pedida = itens.reduce((soma, item) => soma + item.quantidade, 0);
+  const vinculada = itens.reduce((soma, item) => soma + quantidadeVinculada(item), 0);
+  return dentroDoLimiarPeso(pedida, vinculada);
+}
+
+export function itemPedidoFinalizado(item: Pick<ItemPedidoBusca, 'status'>): boolean {
+  return item.status === 'atendido_totalmente' || item.status === 'atendido_com_corte' || item.status === 'cancelado';
+}
+
+/** Pedido sem item em aberto: atendido totalmente, atendido com corte ou cancelado. */
+export function pedidoFinalizado(pedido: Pick<PedidoBusca, 'itens'>): boolean {
+  const itens = pedido.itens.filter((item) => item.status !== 'cancelado');
+  return itens.length === 0 || itens.every((item) => itemPedidoFinalizado(item));
+}
+
+/** Tira o pedido finalizado, o já atendido por completo e o item que o vínculo já cobriu. */
+export function pedidoAbertoParaSugestao<T extends PedidoBusca>(pedido: T): T | null {
+  if (pedidoFinalizado(pedido) || pedidoAtendidoPorVinculoCompleto(pedido)) return null;
+  const itens = pedido.itens.filter((item) => !itemPedidoFinalizado(item) && !itemAtendidoPorVinculo(item));
+  if (itens.length === 0) return null;
+  return { ...pedido, itens };
+}
+
 /** Saldo ainda em aberto. Nulo quando nada foi recebido: aí o saldo é a própria quantidade pedida. */
 function saldoAReceber(pedido: ItemPedidoBusca): number | null {
-  if (pedido.qtdeAtendida == null || !Number.isFinite(pedido.qtdeAtendida)) return null;
-  const saldo = pedido.quantidade - pedido.qtdeAtendida;
+  const atendida = Math.max(
+    Number.isFinite(pedido.qtdeAtendida) ? Number(pedido.qtdeAtendida) : 0,
+    Number.isFinite(pedido.qtdeVinculada) ? Number(pedido.qtdeVinculada) : 0,
+  );
+  if (!(atendida > 0)) return null;
+  const saldo = pedido.quantidade - atendida;
   if (!(saldo > 0.001) || saldo >= pedido.quantidade - 0.001) return null;
   return Math.round(saldo * 1000) / 1000;
 }
@@ -679,6 +744,8 @@ function porForca(a: Avaliado, b: Avaliado): number {
 
 export function sugerirVinculos(nota: NotaBusca, pedidos: PedidoBusca[]): SugestaoVinculo[] {
   const restantes = pedidos
+    .map((pedido) => pedidoAbertoParaSugestao(pedido))
+    .filter((pedido): pedido is PedidoBusca => pedido != null)
     .map((pedido) => avaliarPedido(nota, pedido))
     .filter((item): item is Avaliado => item != null)
     .filter((item) => item.qualidade === 'igual' || item.pontos >= 35);
