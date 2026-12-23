@@ -597,6 +597,8 @@ export type LinhaSugestaoVinculo = {
   valor: number | null;
   itens: ItemNotaSugestao[];
   sugestoes: SugestaoVinculoPedido[];
+  /** Nomus: manifestação Conhecimento da operação. Não pede documento de entrada. */
+  conhecimentoDeclarado: boolean;
 };
 
 export type GradeSugestaoVinculo = {
@@ -605,6 +607,7 @@ export type GradeSugestaoVinculo = {
   notasDestinadas: number;
   notasSemDocumento: number;
   notasComSugestao: number;
+  notasConhecimentoDeclarado: number;
   linhas: LinhaSugestaoVinculo[];
 };
 

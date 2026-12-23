@@ -30,6 +30,18 @@ import {
   type VinculoFornecedor,
 } from './sugestaoVinculoPedido.js';
 
+/**
+ * Nomus grava a manifestação da NF destinada assim:
+ * 1 Confirmação, 2 Conhecimento, 3 Desconhecimento, 4 Operação não realizada.
+ * Conhecimento é a ciência da operação. Nesta rotina, a nota com esse código
+ * não pede documento de entrada.
+ */
+export const MANIFESTACAO_CONHECIMENTO = 2;
+
+export function conhecimentoDeclarado(manifestacao: number | null | undefined): boolean {
+  return manifestacao === MANIFESTACAO_CONHECIMENTO;
+}
+
 export type LinhaSugestaoVinculo = {
   idDestinada: number;
   numero: string;
@@ -40,6 +52,7 @@ export type LinhaSugestaoVinculo = {
   valor: number | null;
   itens: ItemNotaBusca[];
   sugestoes: SugestaoVinculo[];
+  conhecimentoDeclarado: boolean;
 };
 
 export type GradeSugestaoVinculo = {
@@ -48,6 +61,7 @@ export type GradeSugestaoVinculo = {
   notasDestinadas: number;
   notasSemDocumento: number;
   notasComSugestao: number;
+  notasConhecimentoDeclarado: number;
   linhas: LinhaSugestaoVinculo[];
 };
 
@@ -79,7 +93,8 @@ SELECT
       CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(n.xml, '</vNF>', 1), '<vNF>', -1) AS DECIMAL(18,2))
     ELSE NULL
   END AS valor,
-  n.xml AS xml
+  n.xml AS xml,
+  n.manifestacao AS manifestacao
 FROM nfedestinadaimportada n
 WHERE n.idEmpresa = ${RECEBIMENTO_ID_EMPRESA_SO_ACO}
   AND DATE(n.dataHoraEmissao) BETWEEN ? AND ?
@@ -175,6 +190,7 @@ type NotaPronta = {
   valor: number | null;
   itens: ReturnType<typeof extrairNotaParaBusca>['itens'];
   mencionados: PedidoMencionadoXml[];
+  conhecimentoDeclarado: boolean;
 };
 
 type PedidoMontado = PedidoBusca & { cnpj: string | null };
@@ -182,6 +198,12 @@ type PedidoMontado = PedidoBusca & { cnpj: string | null };
 function toInt(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+function toIntOrNull(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
 function strOrNull(v: unknown): string | null {
@@ -376,6 +398,7 @@ export async function querySugestaoVinculoDestinadas(params: {
         valor: toValor(row.valor),
         itens: extraido.itens,
         mencionados: extrairPedidosMencionadosXml(xmlTexto(row.xml)),
+        conhecimentoDeclarado: conhecimentoDeclarado(toIntOrNull(row.manifestacao)),
       });
     }
 
@@ -474,6 +497,21 @@ export async function querySugestaoVinculoDestinadas(params: {
 
     const linhas: LinhaSugestaoVinculo[] = [];
     for (const nota of notas) {
+      if (nota.conhecimentoDeclarado) {
+        linhas.push({
+          idDestinada: nota.idDestinada,
+          numero: nota.numero,
+          serie: nota.serie,
+          nomeFornecedor: nota.nomeFornecedor,
+          cnpj: nota.cnpj,
+          dataEmissao: nota.dataEmissao,
+          valor: nota.valor,
+          itens: nota.itens,
+          sugestoes: [],
+          conhecimentoDeclarado: true,
+        });
+        continue;
+      }
       const candidatos = new Map<number, PedidoMontado>();
       for (const pedido of nota.cnpj ? (pedidosPorCnpj.get(nota.cnpj) ?? []) : []) candidatos.set(pedido.idPedido, pedido);
       for (const item of nota.itens) {
@@ -523,6 +561,7 @@ export async function querySugestaoVinculoDestinadas(params: {
         valor: nota.valor,
         itens: nota.itens,
         sugestoes,
+        conhecimentoDeclarado: false,
       });
     }
     linhas.sort(
@@ -537,7 +576,8 @@ export async function querySugestaoVinculoDestinadas(params: {
         dataFim: params.dataFim,
         notasDestinadas,
         notasSemDocumento,
-        notasComSugestao: linhas.filter((linha) => linha.sugestoes.length > 0).length,
+        notasComSugestao: linhas.filter((linha) => !linha.conhecimentoDeclarado && linha.sugestoes.length > 0).length,
+        notasConhecimentoDeclarado: linhas.filter((linha) => linha.conhecimentoDeclarado).length,
         linhas,
       },
     };

@@ -47,7 +47,11 @@ function textoBusca(linha: LinhaSugestaoVinculo): string {
     linha.serie,
     linha.nomeFornecedor,
     linha.cnpj,
-    linha.sugestoes.length === 0 ? 'Sem sugestão' : '',
+    linha.conhecimentoDeclarado
+      ? 'Conhecimento declarado Não é necessário criar documento de entrada'
+      : linha.sugestoes.length === 0
+        ? 'Sem sugestão'
+        : '',
     ...linha.sugestoes.flatMap((sugestao) => [
       sugestao.nome,
       sugestao.confianca === 'duvida' ? 'Em dúvida' : '',
@@ -556,7 +560,8 @@ function ItensNotaComparados({
 }
 
 function Comparacao({ linha }: { linha: LinhaSugestaoVinculo }) {
-  const sugestoes = linha.sugestoes;
+  const conhecimento = linha.conhecimentoDeclarado === true;
+  const sugestoes = conhecimento ? [] : linha.sugestoes;
   const principais = sugestoes.filter((sugestao) => sugestao.papel === 'sugerido');
   const alternativas = sugestoes.filter((sugestao) => sugestao.papel !== 'sugerido');
   const itensNota = linha.itens ?? [];
@@ -588,7 +593,14 @@ function Comparacao({ linha }: { linha: LinhaSugestaoVinculo }) {
       >
         {principais.length === 0 ? '→' : temDuvida ? '≈' : '→'}
       </div>
-      {principais.length === 0 && alternativas.length === 0 ? (
+      {conhecimento ? (
+        <section className="flex min-h-36 flex-col items-center justify-center rounded-xl border border-amber-500 bg-amber-500/10 px-4 py-8 text-center">
+          <p className="text-base font-semibold text-amber-950 dark:text-amber-100">Conhecimento declarado</p>
+          <p className="mt-2 max-w-sm text-sm text-slate-700 dark:text-slate-200">
+            O conhecimento da operação foi declarado. Não é necessário criar documento de entrada.
+          </p>
+        </section>
+      ) : principais.length === 0 && alternativas.length === 0 ? (
         <section className="flex min-h-36 items-center justify-center rounded-xl border border-slate-400 bg-slate-500/10 px-4 py-8">
           <p className="text-base font-semibold text-slate-700 dark:text-slate-200">Sem sugestão</p>
         </section>
@@ -623,7 +635,7 @@ export default function SugestaoVinculoDestinadas({
   loading: boolean;
   erro: string | null;
 }) {
-  const [filtro, setFiltro] = useState<'todos' | 'com' | 'sem'>('todos');
+  const [filtro, setFiltro] = useState<'todos' | 'com' | 'sem' | 'conhecimento'>('todos');
   const periodo = `${dados?.dataInicio ?? ''}|${dados?.dataFim ?? ''}`;
   useEffect(() => {
     setFiltro('todos');
@@ -635,8 +647,13 @@ export default function SugestaoVinculoDestinadas({
     [dados, match],
   );
   const linhas = useMemo(() => {
-    if (filtro === 'com') return linhasBusca.filter((linha) => linha.sugestoes.length > 0);
-    if (filtro === 'sem') return linhasBusca.filter((linha) => linha.sugestoes.length === 0);
+    if (filtro === 'com') {
+      return linhasBusca.filter((linha) => !linha.conhecimentoDeclarado && linha.sugestoes.length > 0);
+    }
+    if (filtro === 'sem') {
+      return linhasBusca.filter((linha) => !linha.conhecimentoDeclarado && linha.sugestoes.length === 0);
+    }
+    if (filtro === 'conhecimento') return linhasBusca.filter((linha) => linha.conhecimentoDeclarado);
     return linhasBusca;
   }, [linhasBusca, filtro]);
 
@@ -654,9 +671,14 @@ export default function SugestaoVinculoDestinadas({
 
   const totalDestinadas = dados?.notasDestinadas ?? linhasBusca.length;
   const semDocumento = dados?.notasSemDocumento ?? linhasBusca.length;
-  const comSugestao = dados?.notasComSugestao ?? linhasBusca.filter((linha) => linha.sugestoes.length > 0).length;
-  const semSugestao = Math.max(semDocumento - comSugestao, 0);
-  const alternar = (proximo: 'com' | 'sem') => setFiltro((atual) => (atual === proximo ? 'todos' : proximo));
+  const comSugestao =
+    dados?.notasComSugestao ??
+    linhasBusca.filter((linha) => !linha.conhecimentoDeclarado && linha.sugestoes.length > 0).length;
+  const conhecimentoDeclarado =
+    dados?.notasConhecimentoDeclarado ?? linhasBusca.filter((linha) => linha.conhecimentoDeclarado).length;
+  const semSugestao = Math.max(semDocumento - comSugestao - conhecimentoDeclarado, 0);
+  const alternar = (proximo: 'com' | 'sem' | 'conhecimento') =>
+    setFiltro((atual) => (atual === proximo ? 'todos' : proximo));
 
   return (
     <div className="space-y-4">
@@ -691,13 +713,30 @@ export default function SugestaoVinculoDestinadas({
         >
           {semSugestao} sem sugestão
         </button>
+        {' · '}
+        <button
+          type="button"
+          aria-pressed={filtro === 'conhecimento'}
+          onClick={() => alternar('conhecimento')}
+          className={`rounded-md px-1.5 py-0.5 font-medium ${
+            filtro === 'conhecimento'
+              ? 'bg-primary-600 text-white'
+              : 'underline decoration-dotted underline-offset-2 hover:bg-slate-200 dark:hover:bg-white/10'
+          }`}
+        >
+          {conhecimentoDeclarado} conhecimento declarado
+        </button>
         {busca.trim() ? ` · ${linhasBusca.length} na busca` : ''}
       </p>
       {linhasBusca.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-500">Nenhuma nota com essa busca.</p>
       ) : linhas.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-500">
-          {filtro === 'com' ? 'Nenhuma nota com sugestão nesta busca.' : 'Nenhuma nota sem sugestão nesta busca.'}
+          {filtro === 'com'
+            ? 'Nenhuma nota com sugestão nesta busca.'
+            : filtro === 'conhecimento'
+              ? 'Nenhuma nota com conhecimento declarado nesta busca.'
+              : 'Nenhuma nota sem sugestão nesta busca.'}
         </p>
       ) : null}
       {linhas.map((linha) => (
