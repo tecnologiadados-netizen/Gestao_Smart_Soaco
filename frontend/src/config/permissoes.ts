@@ -209,6 +209,23 @@ export const PERMISSOES = {
   LOJA_KITS_VER: 'loja.kits.ver',
   LOJA_KITS_MOVIMENTAR: 'loja.kits.movimentar',
   LOJA_KITS_INVENTARIO: 'loja.kits.inventario',
+
+  // Almoxarifado de kits (setor Nomus 29)
+  ALMOX_KITS_PAINEL_VER: 'almox.kits.painel.ver',
+  ALMOX_KITS_PAINEL_EDITAR: 'almox.kits.painel.editar',
+  ALMOX_KITS_ESTOQUE_VER: 'almox.kits.estoque.ver',
+  ALMOX_KITS_ESTOQUE_EDITAR: 'almox.kits.estoque.editar',
+  ALMOX_KITS_APONTAMENTOS_VER: 'almox.kits.apontamentos.ver',
+  ALMOX_KITS_APONTAMENTOS_EDITAR: 'almox.kits.apontamentos.editar',
+  ALMOX_KITS_APONTAMENTOS_REALIZAR: 'almox.kits.apontamentos.realizar',
+  ALMOX_KITS_REQUISICOES_VER: 'almox.kits.requisicoes.ver',
+  ALMOX_KITS_REQUISICOES_EDITAR: 'almox.kits.requisicoes.editar',
+  ALMOX_KITS_REQUISICOES_ATENDER: 'almox.kits.requisicoes.atender',
+  ALMOX_KITS_REQUISICOES_CANCELAR: 'almox.kits.requisicoes.cancelar',
+  /** Legado: equivale a ver as guias do módulo. */
+  ALMOX_KITS_VER: 'almox.kits.ver',
+  /** Legado: equivale a ver as guias, realizar apontamento, atender requisição e requisitar kits. */
+  ALMOX_KITS_PRODUZIR: 'almox.kits.produzir',
 } as const;
 
 export type CodigoPermissao = (typeof PERMISSOES)[keyof typeof PERMISSOES];

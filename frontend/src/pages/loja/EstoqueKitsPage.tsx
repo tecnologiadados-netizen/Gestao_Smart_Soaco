@@ -469,7 +469,7 @@ export default function EstoqueKitsPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-800 dark:text-slate-100">
-            Controle de estoque de kits
+            Controle de estoque de kits loja
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Filtros e engates remanescentes na loja (bebedouros vendidos sem kit).

@@ -182,7 +182,11 @@ export const RH_MENU: NavMenuEntry[] = [
 export const COMERCIAL_MENU: NavMenuEntry[] = [];
 
 export const LOJA_MENU: NavMenuEntry[] = [
-  { kind: 'link', to: '/loja/estoque-kits', label: 'Controle de estoque de kits' },
+  { kind: 'link', to: '/loja/estoque-kits', label: 'Controle de estoque de kits loja' },
+];
+
+export const ALMOX_KITS_MENU: NavMenuEntry[] = [
+  { kind: 'link', to: '/almox-kits', label: 'Almoxarifado de kits' },
 ];
 
 export const FINANCEIRO_MENU: FinanceiroMenuEntry[] = [
@@ -316,7 +320,8 @@ export const PATH_LABELS: Record<string, string> = {
   '/comercial/historico-vendas': 'Histórico de Vendas',
   '/comercial/classificacao-rfv': 'Classificação RFV',
   '/comercial/porta-pallets': 'Indicadores de porta-pallets',
-  '/loja/estoque-kits': 'Controle de estoque de kits',
+  '/loja/estoque-kits': 'Controle de estoque de kits loja',
+  '/almox-kits': 'Almoxarifado de kits',
   '/financeiro/renegociacao-contratos': 'Simulação de Renegociação',
   '/financeiro/crm': 'CRM Financeiro',
   '/financeiro/rentabilidade-pedidos': 'Rentabilidade de Pedidos',

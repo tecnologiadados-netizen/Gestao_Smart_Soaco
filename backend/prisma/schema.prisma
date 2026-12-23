@@ -3735,3 +3735,124 @@ model GondolaPreferenciaFicha {
 
   @@map("gondola_preferencia_ficha")
 }
+
+/// Saldo Nomus do setor Almoxarifado de Kits no corte e entradas posteriores.
+model AlmoxKitSaldoNomus {
+  idProduto         Int      @id @map("id_produto")
+  codigo            String
+  descricao         String
+  saldoInicial      Float    @map("saldo_inicial")
+  ultimoSaldoNomus  Float    @map("ultimo_saldo_nomus")
+  entradasAposCorte Float    @default(0) @map("entradas_apos_corte")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("almox_kit_saldo_nomus")
+}
+
+/// Produção de kit lançada no Gestão: baixa os componentes da lista de material.
+model AlmoxKitProducao {
+  id              Int      @id @default(autoincrement())
+  numero          Int      @unique
+  idProdutoKit    Int      @map("id_produto_kit")
+  codigoKit       String   @map("codigo_kit")
+  descricaoKit    String   @map("descricao_kit")
+  quantidade           Float
+  quantidadeEstornada  Float    @default(0) @map("quantidade_estornada")
+  usuarioId            Int?     @map("usuario_id")
+  responsavelNome      String   @map("responsavel_nome")
+  observacao           String?
+  estornada            Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  itens AlmoxKitProducaoItem[]
+
+  @@index([createdAt])
+  @@index([idProdutoKit, createdAt])
+  @@map("almox_kit_producao")
+}
+
+model AlmoxKitProducaoItem {
+  id                  Int    @id @default(autoincrement())
+  producaoId          Int    @map("producao_id")
+  idProdutoComponente Int    @map("id_produto_componente")
+  codigo              String
+  descricao           String
+  qtdePorKit          Float  @map("qtde_por_kit")
+  quantidade          Float
+
+  producao AlmoxKitProducao @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+
+  @@index([producaoId])
+  @@index([idProdutoComponente])
+  @@map("almox_kit_producao_item")
+}
+
+/// Saída de kit em estoque para um setor cadastrado no Nomus.
+model AlmoxKitSaida {
+  id                   Int      @id @default(autoincrement())
+  numero               Int      @unique
+  idProdutoKit         Int      @map("id_produto_kit")
+  codigoKit            String   @map("codigo_kit")
+  descricaoKit         String   @map("descricao_kit")
+  quantidade           Float
+  quantidadeEstornada  Float    @default(0) @map("quantidade_estornada")
+  idSetorDestino       Int      @map("id_setor_destino")
+  nomeSetorDestino     String   @map("nome_setor_destino")
+  usuarioId            Int?     @map("usuario_id")
+  responsavelNome      String   @map("responsavel_nome")
+  observacao           String?
+  estornada            Boolean  @default(false)
+  createdAt            DateTime @default(now()) @map("created_at")
+  solicitacaoItemId    Int?     @map("solicitacao_item_id")
+
+  solicitacaoItemLegado AlmoxKitSolicitacaoItem? @relation("SolicitacaoItemSaidaLegada")
+  solicitacaoItem       AlmoxKitSolicitacaoItem? @relation("SolicitacaoItemSaidas", fields: [solicitacaoItemId], references: [id])
+
+  @@index([createdAt])
+  @@index([idProdutoKit, createdAt])
+  @@index([solicitacaoItemId])
+  @@map("almox_kit_saida")
+}
+
+/// Pedido interno de kits feito na guia Requisições.
+model AlmoxKitSolicitacao {
+  id               Int       @id @default(autoincrement())
+  numero           Int       @unique
+  usuarioId        Int?      @map("usuario_id")
+  solicitanteNome  String    @map("solicitante_nome")
+  idSetorRequisitante   Int?    @map("id_setor_requisitante")
+  nomeSetorRequisitante String? @map("nome_setor_requisitante")
+  status           String    @default("pendente")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  atendidaEm       DateTime? @map("atendida_em")
+  canceladaEm      DateTime? @map("cancelada_em")
+  canceladaPorId   Int?      @map("cancelada_por_id")
+  canceladaPorNome String?   @map("cancelada_por_nome")
+  motivoCancelamento String? @map("motivo_cancelamento")
+
+  itens AlmoxKitSolicitacaoItem[]
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@map("almox_kit_solicitacao")
+}
+
+model AlmoxKitSolicitacaoItem {
+  id             Int     @id @default(autoincrement())
+  solicitacaoId  Int     @map("solicitacao_id")
+  idProdutoKit   Int     @map("id_produto_kit")
+  codigoKit      String  @map("codigo_kit")
+  descricaoKit   String  @map("descricao_kit")
+  quantidade     Float
+  finalidade     String
+  atendido       Boolean @default(false)
+  saidaId        Int?    @unique @map("saida_id")
+
+  solicitacao AlmoxKitSolicitacao @relation(fields: [solicitacaoId], references: [id], onDelete: Cascade)
+  saidaLegada AlmoxKitSaida?      @relation("SolicitacaoItemSaidaLegada", fields: [saidaId], references: [id])
+  saidas      AlmoxKitSaida[]     @relation("SolicitacaoItemSaidas")
+
+  @@index([solicitacaoId])
+  @@index([idProdutoKit])
+  @@map("almox_kit_solicitacao_item")
+}

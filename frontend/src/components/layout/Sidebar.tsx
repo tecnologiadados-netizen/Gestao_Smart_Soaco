@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { PERMISSOES, type CodigoPermissao } from '../../config/permissoes';
+import { PERMISSOES_ALMOX_KITS_ACESSO } from '../../utils/almoxKitsPermissoes';
 import {
   PRODUCAO_MENU,
   COMUNICACAO_INTERNA_SUBMENUS,
@@ -9,6 +10,7 @@ import {
   PDV_MENU,
   RH_MENU,
   LOJA_MENU,
+  ALMOX_KITS_MENU,
   type FinanceiroMenuEntry,
   type NavMenuEntry,
   buildPcpMenuForUser,
@@ -162,6 +164,16 @@ const ICONS = {
         strokeLinejoin="round"
         strokeWidth={2}
         d="M3 9l1.5-4.5A2 2 0 016.4 3h11.2a2 2 0 011.9 1.5L21 9M3 9h18M3 9v10a2 2 0 002 2h14a2 2 0 002-2V9M9 21V12h6v9"
+      />
+    </svg>
+  ),
+  almoxKits: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
       />
     </svg>
   ),
@@ -486,6 +498,7 @@ export default function Sidebar({
   const isRhActive = pathname.startsWith('/rh');
   const isFinanceiroActive = pathname.startsWith('/financeiro');
   const isLojaActive = pathname.startsWith('/loja');
+  const isAlmoxKitsActive = pathname.startsWith('/almox-kits');
   const isGestaoUsuariosActive = pathname.startsWith('/usuarios');
   const isSuporteActive = pathname.startsWith('/suporte');
 
@@ -921,6 +934,32 @@ export default function Sidebar({
               notificacaoPaths={notificacaoPaths}
               notificacoes={notificacoes}
               prefix="loja"
+            />
+          </SidebarSection>
+        )}
+
+        {PERMISSOES_ALMOX_KITS_ACESSO.some((codigo) => hasPermission(codigo)) && (
+          <SidebarSection
+            id="almox-kits"
+            label="Almoxarifado kits"
+            icon={ICONS.almoxKits}
+            active={isAlmoxKitsActive}
+            sidebarOpen={open}
+            onExpand={onExpand}
+            accordionOpen={accordionOpen}
+            toggleAccordion={toggleAccordion}
+          >
+            <NavMenuTree
+              entries={ALMOX_KITS_MENU}
+              pathname={pathname}
+              sidebarOpen={open}
+              accordionOpen={accordionOpen}
+              toggleAccordion={toggleAccordion}
+              onNavigate={onNavigate}
+              hasPermission={hasPermission}
+              notificacaoPaths={notificacaoPaths}
+              notificacoes={notificacoes}
+              prefix="almox-kits"
             />
           </SidebarSection>
         )}

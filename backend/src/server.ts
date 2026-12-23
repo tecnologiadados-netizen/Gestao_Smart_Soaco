@@ -36,6 +36,8 @@ import { ensureOrdemProducaoPermissao } from './config/ensureOrdemProducaoPermis
 import { ensureGondolasPermissao } from './config/ensureGondolasPermissao.js';
 import { ensureMateriaisAChegarPermissao } from './config/ensureMateriaisAChegarPermissao.js';
 import { ensureSolicitacoesCompraPermissao } from './config/ensureSolicitacoesCompraPermissao.js';
+import { ensureAlmoxKitsRequisicoesPermissao } from './config/ensureAlmoxKitsRequisicoesPermissao.js';
+import { ensureAlmoxKitsAcoesPermissao } from './config/ensureAlmoxKitsAcoesPermissao.js';
 import { initPainelProducaoMetas } from './services/painelProducao/painelProducaoTargetsService.js';
 import { migrateLegacyRhUploads, rhUploadRoot } from './rh/utils/rhUpload.js';
 import {
@@ -143,6 +145,16 @@ async function ensureDbReady(): Promise<void> {
     await ensureSolicitacoesCompraPermissao();
   } catch (e) {
     console.warn('[startup] ensureSolicitacoesCompraPermissao:', (e as Error)?.message ?? e);
+  }
+  try {
+    await ensureAlmoxKitsRequisicoesPermissao();
+  } catch (e) {
+    console.warn('[startup] ensureAlmoxKitsRequisicoesPermissao:', (e as Error)?.message ?? e);
+  }
+  try {
+    await ensureAlmoxKitsAcoesPermissao();
+  } catch (e) {
+    console.warn('[startup] ensureAlmoxKitsAcoesPermissao:', (e as Error)?.message ?? e);
   }
   try {
     const { ensureDoubleCheckInNfPcWhatsappTipo, ensureDoubleCheckInJustificativaOpcoes } =

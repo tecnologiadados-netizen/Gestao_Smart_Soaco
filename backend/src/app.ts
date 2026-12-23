@@ -41,6 +41,7 @@ import assistenteRoutes from './routes/assistenteRoutes.js';
 import painelProducaoRoutes from './routes/painelProducaoRoutes.js';
 import producaoCamasiRoutes from './routes/producaoCamasiRoutes.js';
 import lojaEstoqueKitsRoutes from './routes/lojaEstoqueKitsRoutes.js';
+import almoxKitsRoutes from './routes/almoxKitsRoutes.js';
 import recebimentoRoutes from './routes/recebimentoRoutes.js';
 import { csrfProtect } from './middleware/csrf.js';
 import { getDoubleCheckInConferenciaPagina } from './controllers/doubleCheckInConferenciaPaginaController.js';
@@ -201,6 +202,7 @@ app.use('/api/assistente', assistenteRoutes);
 app.use('/api/painel-producao', painelProducaoRoutes);
 app.use('/api/producao-camasi', producaoCamasiRoutes);
 app.use('/api/loja/estoque-kits', lojaEstoqueKitsRoutes);
+app.use('/api/almox-kits', almoxKitsRoutes);
 app.use('/api/recebimento', recebimentoRoutes);
 
 // Header em todas as respostas para conferir na outra máquina se está rodando o build novo

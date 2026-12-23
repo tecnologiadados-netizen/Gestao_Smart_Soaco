@@ -72,7 +72,9 @@ export async function listarGrupos(_req: Request, res: Response): Promise<void> 
  * GET /api/grupos/permissoes - lista códigos e labels de permissões (para UI).
  */
 export function listarPermissoes(_req: Request, res: Response): void {
-  const lista = Object.entries(LABELS_PERMISSOES).map(([codigo, label]) => ({ codigo, label }));
+  const lista = Object.entries(LABELS_PERMISSOES)
+    .filter(([codigo]) => codigo !== PERMISSOES.ALMOX_KITS_PRODUZIR)
+    .map(([codigo, label]) => ({ codigo, label }));
   res.json(lista);
 }
 

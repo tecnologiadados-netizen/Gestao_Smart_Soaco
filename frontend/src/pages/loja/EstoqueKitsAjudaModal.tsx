@@ -45,7 +45,7 @@ export default function EstoqueKitsAjudaModal({ aberto, onClose }: EstoqueKitsAj
     <AjudaTelaModal
       aberto={aberto}
       onClose={onClose}
-      titulo="Como ler — Estoque de kits da loja"
+      titulo="Como ler — Controle de estoque de kits loja"
       subtitulo="Entrada pelo Nomus, saída pela sequência Shop9, kit e inventário."
       introducao="Controle dos kits remanescentes na loja: entrada amarrada ao documento/pedido Nomus; saída amarrada à sequência de venda do Shop9."
       secoes={SECOES}

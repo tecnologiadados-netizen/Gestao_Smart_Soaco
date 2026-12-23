@@ -39,6 +39,7 @@ import ConciliacaoCartoesPage from './pages/financeiro/ConciliacaoCartoesPage';
 import JurosDescontoDuplicatasPage from './pages/financeiro/JurosDescontoDuplicatasPage';
 import FinanceiroRedirectPage from './pages/financeiro/FinanceiroRedirectPage';
 import EstoqueKitsPage from './pages/loja/EstoqueKitsPage';
+import AlmoxKitsPage from './pages/almox-kits/AlmoxKitsPage';
 import SycroOrderPage from './pages/pedidos/SycroOrderPage';
 import MRPPage from './pages/pedidos/MRPPage';
 import MRPManagerPage from './pages/pedidos/MRPManagerPage';
@@ -193,6 +194,7 @@ export const layoutChildRoutes: RouteObject[] = [
   { path: 'comercial/comissionamento', element: <ErrorBoundary><ComissionamentoPage /></ErrorBoundary> },
   { path: 'comercial/porta-pallets', element: <ErrorBoundary><PortaPalletsComercialPage /></ErrorBoundary> },
   { path: 'loja/estoque-kits', element: <ErrorBoundary><EstoqueKitsPage /></ErrorBoundary> },
+  { path: 'almox-kits', element: <ErrorBoundary><AlmoxKitsPage /></ErrorBoundary> },
   { path: 'logistica/pd-dinamico', element: <ErrorBoundary><PdDinamicoPage /></ErrorBoundary> },
   { path: 'logistica/cubagem/veiculos', element: <ErrorBoundary><VeiculosPage /></ErrorBoundary> },
   { path: 'logistica/cubagem/produtos', element: <ErrorBoundary><ProdutosCubagemPage /></ErrorBoundary> },

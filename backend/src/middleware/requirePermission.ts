@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma.js';
 import { PERMISSOES, TODAS_PERMISSOES, type CodigoPermissao } from '../config/permissoes.js';
 import { isGrupoMasterNome, isSuperLogin } from '../config/grupoMaster.js';
 import { isPermissaoPrioridadePendenciasUsuario } from '../utils/pendenciasComprasPermissao.js';
+import { expandirPermissoesAlmoxKits } from '../utils/almoxKitsPermissoes.js';
 
 const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
 
@@ -58,7 +59,7 @@ export async function getPermissoesUsuario(login: string): Promise<CodigoPermiss
   }
 
   // Demais grupos: integracao.* vem apenas do que está salvo em grupo.permissoes (ex.: Supervisor de Compras).
-  return union.filter((p): p is CodigoPermissao => typeof p === 'string');
+  return expandirPermissoesAlmoxKits(union).filter((p): p is CodigoPermissao => typeof p === 'string');
 }
 
 /**

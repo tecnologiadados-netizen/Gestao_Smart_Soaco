@@ -339,9 +339,9 @@ export function useGradeFiltrosExcel<T>({
     const handle = (e: Event) => {
       const target = e.target;
       if (!(target instanceof Node)) return;
-      if (filtroDropdownRef.current && !filtroDropdownRef.current.contains(target)) {
-        fecharFiltroExcel();
-      }
+      if (filtroDropdownRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-grade-filtro-btn]')) return;
+      fecharFiltroExcel();
     };
     document.addEventListener('mousedown', handle);
     return () => document.removeEventListener('mousedown', handle);

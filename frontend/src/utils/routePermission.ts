@@ -1,4 +1,5 @@
 import { PERMISSOES, PERMISSOES_GONDOLAS } from '../config/permissoes';
+import { PERMISSOES_ALMOX_KITS_ACESSO } from './almoxKitsPermissoes';
 import type { CodigoPermissao } from '../config/permissoes';
 import { PERMISSOES_ACESSO_FLUXOS } from './fluxosPermissoes';
 import { PERMISSOES_ACESSO_PROGRAMACAO_PRODUCAO } from './programacaoProducaoPermissoes';
@@ -188,6 +189,7 @@ export const ROTA_PERMISSAO: Record<string, CodigoPermissao[]> = {
     PERMISSOES.LOJA_KITS_MOVIMENTAR,
     PERMISSOES.LOJA_KITS_INVENTARIO,
   ],
+  '/almox-kits': PERMISSOES_ALMOX_KITS_ACESSO,
   '/logistica/pd-dinamico': [
     PERMISSOES.LOGISTICA_PD_DINAMICO_VER,
     PERMISSOES.LOGISTICA_VER,
@@ -279,6 +281,7 @@ export const ROTAS_ORDEM = [
   '/comercial/comissionamento',
   '/comercial/porta-pallets',
   '/loja/estoque-kits',
+  '/almox-kits',
   '/logistica/pd-dinamico',
   '/logistica/cubagem/veiculos',
   '/logistica/cubagem/produtos',

@@ -67,6 +67,7 @@ const SECOES_PERMISSOES: Record<string, string> = {
   integracao: 'Integração',
   financeiro: 'Financeiro',
   loja: 'Loja',
+  almox: 'Almoxarifado kits',
   logistica: 'Logística',
   rh: 'RH',
   sistema: 'Sistema',
@@ -92,6 +93,7 @@ const ORDEM_SECOES_PERMISSOES = [
   'Integração',
   'Financeiro',
   'Loja',
+  'Almoxarifado kits',
   'Logística',
   'RH',
   'Sistema',
@@ -1235,7 +1237,7 @@ export default function UsuariosPage() {
                             onChange={toggleLojaKitsModulo}
                             disabled={editandoGrupoMaster}
                           />
-                          Controle de estoque de kits
+                          Controle de estoque de kits loja
                         </label>
                         <label
                           className={`ml-6 pl-3 border-l-2 border-slate-300 dark:border-slate-600 flex items-center gap-2 text-sm text-slate-800 dark:text-slate-100 ${
