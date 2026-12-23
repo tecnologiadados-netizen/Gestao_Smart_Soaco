@@ -1,6 +1,9 @@
 import {
   NOMUS_ATRIBUTO_COMPRA_RECORRENTE,
   NOMUS_ATRIBUTO_ITEM_CRITICO,
+  PCP_ID_EMPRESA_SO_ACO,
+  SQL_COND_PRE_ENTRADA_AINDA_ABERTA,
+  SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA,
   SQL_JOIN_SALDO_CONSULTA,
   sqlFiltroRequisicoesEmpenho,
   sqlJoinSaldoConsultaPorProdutos,
@@ -9,10 +12,7 @@ import {
   sqlFundiveisMapSubquery,
   type FundivelParNomus,
 } from './ressupNaoAlmoxCatalogRepository.js';
-import {
-  SQL_DOC_PRE_ENTRADA,
-  SQL_IPC_ELEGIVEL_PRE_ENTRADA,
-} from './acompanhamentoSolicitacaoRepository.js';
+import { SQL_IPC_ELEGIVEL_PRE_ENTRADA } from './acompanhamentoSolicitacaoRepository.js';
 
 /**
  * Qtde em pré-entrada (doc tipo 46/189 + item Liberado/Parcial com saldo).
@@ -31,7 +31,11 @@ From (
   Inner Join documentoestoque de On de.id = ide.idDocumentoEstoque
   Inner Join itemdocumentoestoque_itempedidocompra ideipc On ideipc.idItemDocumentoEstoque = ide.id
   Inner Join itempedidocompra ipc On ipc.id = ideipc.idItemPedidoCompra
-  Where ${SQL_DOC_PRE_ENTRADA}
+  ${SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA}
+  Where de.idTipoMovimentacao In (46, 189)
+    And de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+    And ide.discriminador = 'ItemDocumentoEntrada'
+    And ${SQL_COND_PRE_ENTRADA_AINDA_ABERTA}
     And ${SQL_IPC_ELEGIVEL_PRE_ENTRADA}
     And Round(ide.qtde, 2) > 0
   Group By ide.id, ide.idProduto, ide.qtde

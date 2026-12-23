@@ -236,6 +236,7 @@ describe('recorte SQL do pipeline', () => {
   it('PC pendente da consulta exclui item com pré-entrada vinculada', () => {
     expect(SQL_JOIN_PC_PEND_AGREGADA).toContain('Not Exists');
     expect(SQL_JOIN_PC_PEND_AGREGADA).toContain('idTipoMovimentacao In (46, 189)');
+    expect(SQL_JOIN_PC_PEND_AGREGADA).toContain('efetivado_pe.numeroDocumentoFiscal Is Null');
     expect(SQL_IPC_COMPRADO).toContain(SQL_EXISTS_PRE_ENTRADA_DO_IPC);
   });
 

@@ -32,7 +32,8 @@ export const TIPOS_MOVIMENTACAO_PRECO_COBERTURA = [
   'Compra para industrialização',
 ] as const;
 
-const CM_CHUNK = 400;
+/** Lotes maiores: o custo destas consultas é quase fixo e o painel abre sem filtro de produto. */
+const CM_CHUNK = 4000;
 const CM_CHUNK_CONCURRENCY = 2;
 const BOBINA_MEDIA_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -553,15 +554,50 @@ Order By 1
   }
 }
 
+type PainelCoberturaResultado = {
+  data: (ReturnType<typeof agregarCoberturaEstoque> & { familiasDisponiveis: string[] }) | null;
+  erro?: string;
+};
+
+const painelCoberturaInflight = new Map<string, Promise<PainelCoberturaResultado>>();
+
+function chavePainelCobertura(params: {
+  filtros: FiltrosConsultaEstoque;
+  considerarRequisicoes: boolean;
+  status?: StatusCoberturaEstoque | null;
+  topN?: number;
+}): string {
+  return JSON.stringify({
+    filtros: params.filtros,
+    considerarRequisicoes: params.considerarRequisicoes,
+    status: params.status ?? null,
+    topN: params.topN ?? null,
+  });
+}
+
 export async function consultarPainelCoberturaEstoque(params: {
   filtros: FiltrosConsultaEstoque;
   considerarRequisicoes: boolean;
   status?: StatusCoberturaEstoque | null;
   topN?: number;
-}): Promise<{
-  data: (ReturnType<typeof agregarCoberturaEstoque> & { familiasDisponiveis: string[] }) | null;
-  erro?: string;
-}> {
+}): Promise<PainelCoberturaResultado> {
+  // StrictMode e remontagens disparam o mesmo painel em paralelo e saturam o Nomus.
+  const chave = chavePainelCobertura(params);
+  const emCurso = painelCoberturaInflight.get(chave);
+  if (emCurso) return emCurso;
+  const promessa = consultarPainelCoberturaEstoqueSemDedupe(params).finally(() => {
+    painelCoberturaInflight.delete(chave);
+  });
+  painelCoberturaInflight.set(chave, promessa);
+  return promessa;
+}
+
+async function consultarPainelCoberturaEstoqueSemDedupe(params: {
+  filtros: FiltrosConsultaEstoque;
+  considerarRequisicoes: boolean;
+  status?: StatusCoberturaEstoque | null;
+  topN?: number;
+}): Promise<PainelCoberturaResultado> {
   // comEmpenho vem do filtro do painel (toggle "somente produtos com empenho").
   // Vínculo de setor: almox secundário OU galpão bobina OU MP processada.
   // Regras de status já toleram Empenho = 0.

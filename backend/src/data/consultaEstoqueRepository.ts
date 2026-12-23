@@ -27,10 +27,11 @@ import {
   NOMUS_ATRIBUTO_COLETA,
   NOMUS_ATRIBUTO_TIPO_MATERIAL,
   OPCAO_FILTRO_VAZIO,
-  SQL_JOIN_COTACAO_AGREGADA,
-  SQL_JOIN_PC_PEND_AGREGADA,
+  SQL_COND_PRE_ENTRADA_AINDA_ABERTA,
+  SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA,
   SQL_JOINS_ATRIBUTOS_FILTRO,
   SQL_SALDO_AGREGADO_PARA_PRODUTOS_FILTRADOS,
+  PCP_ID_EMPRESA_SO_ACO,
   STATUS_COTACAO_AGPAG_SQL,
   TIPOS_PRODUTO_CONSULTA_SQL,
   NOMUS_SETOR_ESTOQUE_PADRAO,
@@ -371,6 +372,142 @@ function buildFiltroConditions(
   return { conditions, params };
 }
 
+/**
+ * Só o cadastro filtrado. Saldo, cotação, PC e pré-entrada vêm em consultas
+ * separadas: o SQL único rematerializava o filtro e varria documentoestoque.
+ */
+function buildProdutosConsultaSql(filtros: FiltrosConsultaEstoque): { sql: string; params: unknown[] } {
+  const { conditions, params } = buildFiltroConditions(filtros);
+  const whereExtra = conditions.length ? ` And ${conditions.join(' And ')}` : '';
+  const sql = `
+Select
+  p.id As idProduto,
+  p.nome As codigo,
+  Upper(p.descricao) As descricao,
+  umed.abreviatura As unidadeMedida,
+  tp.descricao As tipoProduto,
+  p.idTipoProduto
+From produto p
+Inner Join produtoempresa pe On pe.idProduto = p.id And pe.idEmpresa = 1
+Left Join unidademedida umed On p.idUnidadeMedida = umed.id
+Left Join tipoproduto tp On p.idTipoProduto = tp.id
+Left Join grupoproduto gp On p.idGrupoProduto = gp.id
+Where p.ativo = 1
+  And p.idTipoProduto In (${TIPOS_PRODUTO_CONSULTA_SQL})
+  ${whereExtra}
+Order By p.nome
+`.trim();
+  return { sql, params };
+}
+
+function placeholdersIds(n: number): string {
+  return Array.from({ length: n }, () => '?').join(', ');
+}
+
+async function consultarSaldoConsultaPorIds(ids: number[]): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  if (ids.length === 0) return map;
+  for (let i = 0; i < ids.length; i += EMPENHO_IDS_CHUNK) {
+    const chunk = ids.slice(i, i + EMPENHO_IDS_CHUNK);
+    const ph = placeholdersIds(chunk.length);
+    const sql = `
+With produtos_filtrados As (
+  Select p.id, p.idTipoProduto
+  From produto p
+  Where p.id In (${ph})
+)
+Select
+  pf_outer.id As idProduto,
+  Round(Coalesce(saldo_agg.saldo, 0), 2) As saldo
+From produtos_filtrados pf_outer
+${SQL_SALDO_AGREGADO_PARA_PRODUTOS_FILTRADOS}
+`.trim();
+    const [rows] = (await queryNomus(sql, chunk)) as [Record<string, unknown>[], unknown];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const id = Number(r.idProduto ?? 0);
+      if (id > 0) map.set(id, Math.round((Number(r.saldo) || 0) * 100) / 100);
+    }
+  }
+  return map;
+}
+
+async function consultarCotacaoConsultaPorIds(ids: number[]): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  if (ids.length === 0) return map;
+  for (let i = 0; i < ids.length; i += EMPENHO_IDS_CHUNK) {
+    const chunk = ids.slice(i, i + EMPENHO_IDS_CHUNK);
+    const ph = placeholdersIds(chunk.length);
+    const sql = `
+Select icc.idProduto As idProduto, Round(Sum(icc.qtde), 2) As qtde
+From itemcotacaocompra icc
+Inner Join cotacaocompra cc On cc.id = icc.idCotacaoCompra
+Where cc.status In (${STATUS_COTACAO_AGPAG_SQL})
+  And icc.idProduto In (${ph})
+Group By icc.idProduto
+`.trim();
+    const [rows] = (await queryNomus(sql, chunk)) as [Record<string, unknown>[], unknown];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const id = Number(r.idProduto ?? 0);
+      if (id > 0) map.set(id, Math.round((Number(r.qtde) || 0) * 100) / 100);
+    }
+  }
+  return map;
+}
+
+async function consultarPcPendenteConsultaPorIds(ids: number[]): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  if (ids.length === 0) return map;
+  for (let i = 0; i < ids.length; i += EMPENHO_IDS_CHUNK) {
+    const chunk = ids.slice(i, i + EMPENHO_IDS_CHUNK);
+    const ph = placeholdersIds(chunk.length);
+    const sql = `
+Select
+  ipc.idProduto As idProduto,
+  Round(Sum(ipc.qtde - IfNull(ipc.qtdeAtendida, 0)), 2) As qtde
+From itempedidocompra ipc
+Where ipc.idProduto In (${ph})
+  And ipc.status In (2, 3, 4)
+  And (ipc.qtde - IfNull(ipc.qtdeAtendida, 0)) > 0
+  And Not Exists (
+    Select 1
+    From itemdocumentoestoque_itempedidocompra ideipc_pe
+    Inner Join itemdocumentoestoque ide_pe On ide_pe.id = ideipc_pe.idItemDocumentoEstoque
+    Inner Join documentoestoque de On de.id = ide_pe.idDocumentoEstoque
+    ${SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA}
+    Where ideipc_pe.idItemPedidoCompra = ipc.id
+      And de.idTipoMovimentacao In (46, 189)
+      And de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
+      And ide_pe.discriminador = 'ItemDocumentoEntrada'
+      And Round(ide_pe.qtde, 2) > 0
+      And ${SQL_COND_PRE_ENTRADA_AINDA_ABERTA}
+  )
+Group By ipc.idProduto
+`.trim();
+    const [rows] = (await queryNomus(sql, chunk)) as [Record<string, unknown>[], unknown];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const id = Number(r.idProduto ?? 0);
+      if (id > 0) map.set(id, Math.round((Number(r.qtde) || 0) * 100) / 100);
+    }
+  }
+  return map;
+}
+
+async function consultarPreEntradaConsultaPorIds(ids: number[]): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  if (ids.length === 0) return map;
+  const wanted = new Set(ids);
+  const [rows] = (await queryNomus(SQL_PRE_ENTRADA_QTDE_POR_PRODUTO)) as [
+    Record<string, unknown>[],
+    unknown,
+  ];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const id = Number(r.idProduto ?? 0);
+    if (!wanted.has(id)) continue;
+    map.set(id, Math.round((Number(r.quantidade) || 0) * 100) / 100);
+  }
+  return map;
+}
+
 function sqlCondicaoSaldoEstoque(comSaldoEstoque?: FiltroSimNaoTodos): string {
   if (comSaldoEstoque === 'sim') {
     return ' Where Round(Coalesce(saldo_agg.saldo, 0), 2) > 0';
@@ -379,69 +516,6 @@ function sqlCondicaoSaldoEstoque(comSaldoEstoque?: FiltroSimNaoTodos): string {
     return ' Where Round(Coalesce(saldo_agg.saldo, 0), 2) = 0';
   }
   return '';
-}
-
-/**
- * Grade: produtos filtrados + agregados (empenho BOM em consulta separada por ids).
- */
-function buildConsultaSql(filtros: FiltrosConsultaEstoque): { sql: string; params: unknown[] } {
-  const { conditions, params } = buildFiltroConditions(filtros);
-  const whereExtra = conditions.length ? ` And ${conditions.join(' And ')}` : '';
-  const saldoWhere = sqlCondicaoSaldoEstoque(filtros.comSaldoEstoque);
-
-  const cotJoin = SQL_JOIN_COTACAO_AGREGADA.replace(
-    /Where cc\.status In/,
-    'Where icc.idProduto In (Select id From produtos_filtrados) And cc.status In'
-  ).replace(/On cot_agg\.idProduto = p\.id/, 'On cot_agg.idProduto = pf_outer.id');
-
-  const pcJoin = SQL_JOIN_PC_PEND_AGREGADA.replace(
-    /Where ipc\.status In/,
-    'Where ipc.idProduto In (Select id From produtos_filtrados) And ipc.status In'
-  ).replace(/On pc_agg\.idProduto = p\.id/, 'On pc_agg.idProduto = pf_outer.id');
-
-  const preEntradaJoin = `
-Left Join (
-${SQL_PRE_ENTRADA_QTDE_POR_PRODUTO}
-) pre_entrada_agg On pre_entrada_agg.idProduto = pf_outer.id`;
-
-  const sql = `
-With produtos_filtrados As (
-  Select
-    p.id,
-    p.nome,
-    Upper(p.descricao) As descricao,
-    umed.abreviatura As unidadeMedida,
-    tp.descricao As tipoProduto,
-    p.idTipoProduto
-  From produto p
-  Inner Join produtoempresa pe On pe.idProduto = p.id And pe.idEmpresa = 1
-  Left Join unidademedida umed On p.idUnidadeMedida = umed.id
-  Left Join tipoproduto tp On p.idTipoProduto = tp.id
-  Left Join grupoproduto gp On p.idGrupoProduto = gp.id
-  Where p.ativo = 1
-    And p.idTipoProduto In (${TIPOS_PRODUTO_CONSULTA_SQL})
-    ${whereExtra}
-)
-Select
-  pf_outer.id As idProduto,
-  pf_outer.nome As codigo,
-  pf_outer.descricao,
-  pf_outer.unidadeMedida,
-  pf_outer.tipoProduto,
-  Round(Coalesce(saldo_agg.saldo, 0), 2) As saldo,
-  Round(Coalesce(cot_agg.qtde, 0), 2) As cotacao,
-  Round(Coalesce(pc_agg.qtde, 0), 2) As pedidoCompra,
-  Round(Coalesce(pre_entrada_agg.quantidade, 0), 2) As preEntrada
-From produtos_filtrados pf_outer
-${SQL_SALDO_AGREGADO_PARA_PRODUTOS_FILTRADOS}
-${cotJoin}
-${pcJoin}
-${preEntradaJoin}
-${saldoWhere}
-Order By pf_outer.nome
-`.trim();
-
-  return { sql, params };
 }
 
 /** Contagem leve: mesmos filtros dimensionais + saldo, sem cotação/PC/empenho. */
@@ -714,8 +788,12 @@ export async function buscarOpcoesFiltroCampo(
   }
 }
 
-/** Evita um único IN gigante no empenho BOM (painel cobertura / consulta ampla). */
-const EMPENHO_IDS_CHUNK = 300;
+/**
+ * O custo do empenho BOM é quase fixo por consulta: lotes de 300 refaziam a explosão
+ * dezenas de vezes no painel de cobertura. 8000 ids × 3 binds fica abaixo do limite
+ * de placeholders do MySQL.
+ */
+const EMPENHO_IDS_CHUNK = 8000;
 const EMPENHO_CHUNK_CONCURRENCY = 2;
 
 async function mapChunksParallel<T>(
@@ -1116,11 +1194,32 @@ export async function consultarEstoque(params: {
     return { data: [], total: 0, erro: 'NOMUS_DB_URL não configurado' };
   }
 
-  const { sql, params: sqlParams } = buildConsultaSql(params.filtros);
+  const { sql, params: sqlParams } = buildProdutosConsultaSql(params.filtros);
 
   try {
     const [rows] = (await queryNomus(sql, sqlParams)) as [Record<string, unknown>[], unknown];
-    const baseRows = Array.isArray(rows) ? rows : [];
+    const produtos = Array.isArray(rows) ? rows : [];
+    const idsTodos = produtos.map((r) => Number(r.idProduto ?? 0)).filter((id) => id > 0);
+
+    const [saldoMap, cotacaoMap, pcMap, preEntradaMap] = await Promise.all([
+      consultarSaldoConsultaPorIds(idsTodos),
+      consultarCotacaoConsultaPorIds(idsTodos),
+      consultarPcPendenteConsultaPorIds(idsTodos),
+      consultarPreEntradaConsultaPorIds(idsTodos),
+    ]);
+
+    const baseRows = produtos
+      .map((r) => {
+        const id = Number(r.idProduto ?? 0);
+        return {
+          ...r,
+          saldo: saldoMap.get(id) ?? 0,
+          cotacao: cotacaoMap.get(id) ?? 0,
+          pedidoCompra: pcMap.get(id) ?? 0,
+          preEntrada: preEntradaMap.get(id) ?? 0,
+        };
+      })
+      .filter((r) => passaFiltroSimNao(Number(r.saldo) || 0, params.filtros.comSaldoEstoque));
 
     const ids = baseRows.map((r) => Number(r.idProduto ?? 0)).filter((id) => id > 0);
     // Escopo de empenho do PD prevalece; o do produto só entra quando não há PD com escopo próprio.

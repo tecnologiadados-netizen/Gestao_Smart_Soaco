@@ -199,6 +199,39 @@ Left Join (
 ) sc_liq On sc_liq.idProduto = p.id`;
 
 /**
+ * Documentos de entrada já efetivados, chave empresa + parceiro + NF.
+ * Materializado uma vez: o Not Exists correlacionado com Trim varria dezenas de
+ * milhares de documentos por item de PC.
+ * NF vazia na pré-entrada continua valendo como pré-entrada (não casa com esta chave).
+ */
+export const SQL_CHAVES_ENTRADA_EFETIVADA = `
+Select Distinct
+  deEfetivado.idEmpresaEntrada As idEmpresaEntrada,
+  Coalesce(deEfetivado.idParceiro, 0) As idParceiro,
+  Trim(deEfetivado.numeroDocumentoFiscal) As numeroDocumentoFiscal
+From documentoestoque deEfetivado
+Where deEfetivado.idTipoMovimentacao In (11, 35, 111, 112, 113, 114, 115, 116)
+  And NullIf(Trim(deEfetivado.numeroDocumentoFiscal), '') Is Not Null`;
+
+/**
+ * Pré-entrada (tipo 46/189) ainda sem documento efetivado de mesmo número fiscal.
+ * Alias do documento: `de`. Mesma regra de SQL_PRE_ENTRADA_SEM_DOCUMENTO_EFETIVADO.
+ */
+export const SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA = `
+Left Join (
+${SQL_CHAVES_ENTRADA_EFETIVADA}
+) efetivado_pe
+  On efetivado_pe.idEmpresaEntrada = de.idEmpresaEntrada
+ And efetivado_pe.idParceiro = Coalesce(de.idParceiro, 0)
+ And efetivado_pe.numeroDocumentoFiscal = Trim(de.numeroDocumentoFiscal)
+ And NullIf(Trim(de.numeroDocumentoFiscal), '') Is Not Null`;
+
+export const SQL_COND_PRE_ENTRADA_AINDA_ABERTA = `(
+  NullIf(Trim(de.numeroDocumentoFiscal), '') Is Null
+  Or efetivado_pe.numeroDocumentoFiscal Is Null
+)`;
+
+/**
  * PC pendente agregado (status 2, 3, 4), excluindo item com pré-entrada vinculada.
  * A qtde com pré-entrada (tipos 46/189, sem entrada efetivada) vai para a coluna
  * Pré Entrada — espelha SQL_EXISTS_PRE_ENTRADA_DO_IPC (sem import circular).
@@ -216,60 +249,77 @@ Left Join (
       From itemdocumentoestoque_itempedidocompra ideipc_pe
       Inner Join itemdocumentoestoque ide_pe On ide_pe.id = ideipc_pe.idItemDocumentoEstoque
       Inner Join documentoestoque de On de.id = ide_pe.idDocumentoEstoque
+      ${SQL_JOIN_PRE_ENTRADA_AINDA_ABERTA}
       Where ideipc_pe.idItemPedidoCompra = ipc.id
         And de.idTipoMovimentacao In (46, 189)
         And de.idEmpresaEntrada = ${PCP_ID_EMPRESA_SO_ACO}
         And ide_pe.discriminador = 'ItemDocumentoEntrada'
         And Round(ide_pe.qtde, 2) > 0
-        And Not Exists (
-          Select 1
-          From documentoestoque deEfetivado
-          Where deEfetivado.id <> de.id
-            And deEfetivado.idEmpresaEntrada = de.idEmpresaEntrada
-            And Coalesce(deEfetivado.idParceiro, 0) = Coalesce(de.idParceiro, 0)
-            And NullIf(Trim(de.numeroDocumentoFiscal), '') Is Not Null
-            And Trim(Coalesce(deEfetivado.numeroDocumentoFiscal, '')) =
-                Trim(de.numeroDocumentoFiscal)
-            And deEfetivado.idTipoMovimentacao In (11, 35, 111, 112, 113, 114, 115, 116)
-        )
+        And ${SQL_COND_PRE_ENTRADA_AINDA_ABERTA}
     )
   Group By ipc.idProduto
 ) pc_agg On pc_agg.idProduto = p.id`;
 /**
- * Saldo disponível por produto (regras por tipo / vínculo setor 2).
+ * Último lançamento por produto × setor: maior dataMovimentacao e, no empate, maior id.
+ * Evita a window sobre todo o histórico de saldoestoque_produto.
+ * Marcadores /*FILTRO_*\/ são preenchidos quando a consulta já conhece os produtos.
  */
-export const SQL_JOIN_SALDO_CONSULTA = `
-Left Join (
-  With ultimo_saldo_setor As (
+const SQL_ULTIMO_SALDO_SETOR_CONSULTA = `
     Select
       sep.idProduto,
       sep.idSetorEstoque,
       p.idTipoProduto,
       se.consideraComoSaldoDisponivel,
       Coalesce(attr_coleta.opcao, '') As coleta,
-      Case When sep.saldoSetorFinal <= 0 Then 0 Else sep.saldoSetorFinal End As saldo,
-      Row_Number() Over (
-        Partition By sep.idProduto, sep.idSetorEstoque
-        Order By sep.dataMovimentacao Desc, sep.id Desc
-      ) As rn
-    From saldoestoque_produto sep
+      Case When sep.saldoSetorFinal <= 0 Then 0 Else sep.saldoSetorFinal End As saldo
+    From (
+      Select sep_id.idProduto, sep_id.idSetorEstoque, Max(sep_id.id) As id
+      From saldoestoque_produto sep_id
+      Inner Join (
+        Select
+          sep.idProduto,
+          sep.idSetorEstoque,
+          Max(sep.dataMovimentacao) As dataMovimentacao
+        From saldoestoque_produto sep
+        Inner Join setorestoque se On se.id = sep.idSetorEstoque
+        Inner Join produto p On p.id = sep.idProduto
+        Where se.idEmpresa = 1 And p.ativo = 1
+          /*FILTRO_SALDO_PRODUTO*/
+        Group By sep.idProduto, sep.idSetorEstoque
+      ) ult_dt
+        On ult_dt.idProduto = sep_id.idProduto
+       And ult_dt.idSetorEstoque = sep_id.idSetorEstoque
+       And ult_dt.dataMovimentacao <=> sep_id.dataMovimentacao
+      Inner Join setorestoque se_id On se_id.id = sep_id.idSetorEstoque And se_id.idEmpresa = 1
+      Where 1 = 1
+        /*FILTRO_SALDO_PRODUTO_ID*/
+      Group By sep_id.idProduto, sep_id.idSetorEstoque
+    ) ult
+    Inner Join saldoestoque_produto sep On sep.id = ult.id
     Inner Join setorestoque se On se.id = sep.idSetorEstoque
     Inner Join produto p On p.id = sep.idProduto
-    ${SQL_JOIN_ATTR_COLETA_PRODUTO}
-    Where se.idEmpresa = 1 And p.ativo = 1
+    ${SQL_JOIN_ATTR_COLETA_PRODUTO}`;
+
+/**
+ * Saldo disponível por produto (regras por tipo / vínculo setor 2).
+ */
+export const SQL_JOIN_SALDO_CONSULTA = `
+Left Join (
+  With ultimo_saldo_setor As (
+    ${SQL_ULTIMO_SALDO_SETOR_CONSULTA}
   ),
   vinculo_setor2 As (
     Select Distinct pe.idProduto
     From produtoempresa pe
     Inner Join produtoempresa_setorestoque pese On pese.idProdutoEmpresa = pe.id
     Where pe.idEmpresa = 1 And pese.idSetorEstoque = 2
+      /*FILTRO_VINCULO_PRODUTO*/
   ),
   saldo_por_setor As (
     Select us.idProduto, us.saldo
     From ultimo_saldo_setor us
     Left Join vinculo_setor2 v2 On v2.idProduto = us.idProduto
-    Where us.rn = 1
-      And (
+    Where (
         (us.idTipoProduto = 8 And us.idSetorEstoque = 5)
         Or (us.idTipoProduto = 15 And us.idSetorEstoque = 24)
         Or (
@@ -305,8 +355,9 @@ Left Join (
   Group By idProduto
 ) saldo_agg On saldo_agg.idProduto = p.id`;
 
-const SQL_SALDO_WHERE_ULTIMO = 'Where se.idEmpresa = 1 And p.ativo = 1';
-const SQL_SALDO_WHERE_VINCULO_SETOR2 = 'Where pe.idEmpresa = 1 And pese.idSetorEstoque = 2';
+const SQL_MARCA_FILTRO_SALDO = '/*FILTRO_SALDO_PRODUTO*/';
+const SQL_MARCA_FILTRO_SALDO_ID = '/*FILTRO_SALDO_PRODUTO_ID*/';
+const SQL_MARCA_FILTRO_VINCULO = '/*FILTRO_VINCULO_PRODUTO*/';
 
 function idsProdutoSqlIn(ids: number[]): number[] {
   return [...new Set(ids.map((id) => Math.trunc(Number(id))).filter((id) => Number.isFinite(id) && id > 0))];
@@ -314,7 +365,7 @@ function idsProdutoSqlIn(ids: number[]): number[] {
 
 /**
  * Mesma regra de `SQL_JOIN_SALDO_CONSULTA`, restrita aos produtos informados.
- * Sem o filtro, a window em `saldoestoque_produto` varre o estoque inteiro (~40s)
+ * Sem o filtro, o último saldo varre o histórico inteiro de `saldoestoque_produto`
  * mesmo quando a consulta externa pede um único item.
  */
 export function sqlJoinSaldoConsultaPorProdutos(idsProduto: number[]): string {
@@ -322,18 +373,15 @@ export function sqlJoinSaldoConsultaPorProdutos(idsProduto: number[]): string {
   if (ids.length === 0) return SQL_JOIN_SALDO_CONSULTA;
   const inList = ids.join(', ');
   if (
-    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_SALDO_WHERE_ULTIMO) ||
-    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_SALDO_WHERE_VINCULO_SETOR2)
+    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_MARCA_FILTRO_SALDO) ||
+    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_MARCA_FILTRO_SALDO_ID) ||
+    !SQL_JOIN_SALDO_CONSULTA.includes(SQL_MARCA_FILTRO_VINCULO)
   ) {
     throw new Error('[sqlComprasEstoqueFragments] Falha ao restringir SQL_JOIN_SALDO_CONSULTA por produto.');
   }
-  return SQL_JOIN_SALDO_CONSULTA.replace(
-    SQL_SALDO_WHERE_ULTIMO,
-    `${SQL_SALDO_WHERE_ULTIMO} And sep.idProduto In (${inList})`
-  ).replace(
-    SQL_SALDO_WHERE_VINCULO_SETOR2,
-    `${SQL_SALDO_WHERE_VINCULO_SETOR2} And pe.idProduto In (${inList})`
-  );
+  return SQL_JOIN_SALDO_CONSULTA.replaceAll(SQL_MARCA_FILTRO_SALDO, `And sep.idProduto In (${inList})`)
+    .replaceAll(SQL_MARCA_FILTRO_SALDO_ID, `And sep_id.idProduto In (${inList})`)
+    .replaceAll(SQL_MARCA_FILTRO_VINCULO, `And pe.idProduto In (${inList})`);
 }
 
 /**
@@ -404,16 +452,32 @@ Left Join (
       pf.idTipoProduto,
       se.consideraComoSaldoDisponivel,
       Coalesce(attr_coleta.opcao, '') As coleta,
-      Case When sep.saldoSetorFinal <= 0 Then 0 Else sep.saldoSetorFinal End As saldo,
-      Row_Number() Over (
-        Partition By sep.idProduto, sep.idSetorEstoque
-        Order By sep.dataMovimentacao Desc, sep.id Desc
-      ) As rn
-    From saldoestoque_produto sep
+      Case When sep.saldoSetorFinal <= 0 Then 0 Else sep.saldoSetorFinal End As saldo
+    From (
+      Select sep_id.idProduto, sep_id.idSetorEstoque, Max(sep_id.id) As id
+      From saldoestoque_produto sep_id
+      Inner Join (
+        Select
+          sep.idProduto,
+          sep.idSetorEstoque,
+          Max(sep.dataMovimentacao) As dataMovimentacao
+        From saldoestoque_produto sep
+        Inner Join setorestoque se On se.id = sep.idSetorEstoque
+        Inner Join produtos_filtrados pf On pf.id = sep.idProduto
+        Where se.idEmpresa = 1
+        Group By sep.idProduto, sep.idSetorEstoque
+      ) ult_dt
+        On ult_dt.idProduto = sep_id.idProduto
+       And ult_dt.idSetorEstoque = sep_id.idSetorEstoque
+       And ult_dt.dataMovimentacao <=> sep_id.dataMovimentacao
+      Inner Join setorestoque se_id On se_id.id = sep_id.idSetorEstoque And se_id.idEmpresa = 1
+      Inner Join produtos_filtrados pf_id On pf_id.id = sep_id.idProduto
+      Group By sep_id.idProduto, sep_id.idSetorEstoque
+    ) ult
+    Inner Join saldoestoque_produto sep On sep.id = ult.id
     Inner Join setorestoque se On se.id = sep.idSetorEstoque
     Inner Join produtos_filtrados pf On pf.id = sep.idProduto
     ${SQL_JOIN_ATTR_COLETA_PRODUTO}
-    Where se.idEmpresa = 1
   ),
   vinculo_setor2 As (
     Select Distinct pe.idProduto
@@ -426,8 +490,7 @@ Left Join (
     Select us.idProduto, us.saldo
     From ultimo_saldo_setor us
     Left Join vinculo_setor2 v2 On v2.idProduto = us.idProduto
-    Where us.rn = 1
-      And (
+    Where (
         (us.idTipoProduto = 8 And us.idSetorEstoque = 5)
         Or (us.idTipoProduto = 15 And us.idSetorEstoque = 24)
         Or (

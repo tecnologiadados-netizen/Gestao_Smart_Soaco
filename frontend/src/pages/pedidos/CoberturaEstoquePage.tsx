@@ -178,6 +178,12 @@ const COLS = [
     title: 'IDs dos setores de estoque com vínculo do produto (2, 19 e/ou 20)',
   },
   {
+    key: 'unidadeMedida',
+    label: 'UM',
+    align: 'center' as const,
+    title: 'Unidade de medida do estoque',
+  },
+  {
     key: 'statusPainel',
     label: 'Status',
     align: 'left' as const,
@@ -189,6 +195,12 @@ const COLS = [
     label: 'Preço',
     align: 'center' as const,
     title: 'Última entrada qualificada com valor unitário > 0, já na unidade de estoque (almox secundário, almox galpões, industrialização ou ajuste de preço). Se a NF veio em outra unidade (tonelada, caixa, peça), o preço é convertido. Bobinas com a mesma chave dimensional compartilham a média desse preço na data mais recente da chave.',
+  },
+  {
+    key: 'valorEstoque',
+    label: 'Valor',
+    align: 'center' as const,
+    title: 'Preço × estoque. Sem preço, a célula fica —',
   },
   {
     key: 'atendimentoExibicao',
@@ -234,6 +246,7 @@ const COL_KEYS = COLS.map((c) => c.key);
 const NUM_KEYS: ColKey[] = [
   'consumoMedio',
   'precoUnitario',
+  'valorEstoque',
   'atendimentoExibicao',
   'faltante',
   'cobertura',
@@ -357,6 +370,17 @@ function fmtPreco(preco: number | null | undefined): string {
     currency: 'BRL',
     minimumFractionDigits: casas,
     maximumFractionDigits: casas,
+  });
+}
+
+/** Valor em estoque (preço × estoque) — 2 casas. */
+function fmtValor(valor: number | null | undefined): string {
+  if (valor == null || !Number.isFinite(valor)) return '—';
+  return valor.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
 }
 
@@ -530,6 +554,8 @@ export default function CoberturaEstoquePage() {
   }, []);
 
   useEffect(() => {
+    // A cascata disputa o Nomus com o painel. Só recalcula depois que a cobertura carregou.
+    if (loading) return;
     let cancelled = false;
     const t = window.setTimeout(() => {
       void (async () => {
@@ -548,7 +574,7 @@ export default function CoberturaEstoquePage() {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [filtros, somenteComEmpenho]);
+  }, [filtros, somenteComEmpenho, loading]);
 
   const executarPainel = useCallback(
     async (req: boolean, f: FiltrosConsultaEstoqueState, soComEmpenho: boolean) => {
@@ -706,12 +732,16 @@ export default function CoberturaEstoquePage() {
         return row.descricao;
       case 'setoresVinculo':
         return (row.setoresVinculo ?? '').trim() || '—';
+      case 'unidadeMedida':
+        return (row.unidadeMedida ?? '').trim() || '—';
       case 'statusPainel':
         return LABELS_STATUS_PAINEL[statusDaLinha(row)];
       case 'consumoMedio':
         return fmtQtde(row.consumoMedio);
       case 'precoUnitario':
         return fmtPreco(row.precoUnitario);
+      case 'valorEstoque':
+        return fmtValor(row.valorEstoque);
       case 'atendimentoExibicao':
         return fmtAtendeVenda(row.atendimentoExibicao);
       case 'faltante':
@@ -755,6 +785,9 @@ export default function CoberturaEstoquePage() {
       return row.precoUnitario != null && Number.isFinite(row.precoUnitario) && row.precoUnitario !== 0
         ? row.precoUnitario
         : NaN;
+    }
+    if (colId === 'valorEstoque') {
+      return row.valorEstoque != null && Number.isFinite(row.valorEstoque) ? row.valorEstoque : NaN;
     }
     if (colId === 'cobertura') {
       return row.cobertura != null && Number.isFinite(row.cobertura) ? row.cobertura : NaN;
@@ -825,6 +858,7 @@ export default function CoberturaEstoquePage() {
           if (c.key === 'precoUnitario') {
             return v < 0.01 ? Math.round(v * 10000) / 10000 : Math.round(v * 100) / 100;
           }
+          if (c.key === 'valorEstoque') return Math.round(v * 100) / 100;
           if (c.key === 'cobertura') return Math.round(v * 100) / 100;
           if (c.key === 'atendimentoExibicao') return Math.round(v * 10000) / 100;
           return Math.round(v);
@@ -854,9 +888,10 @@ export default function CoberturaEstoquePage() {
       if (key === 'descricao' || key === 'acaoSugerida') width = 36;
       else if (key === 'codigo') width = 14;
       else if (key === 'setoresVinculo') width = 10;
+      else if (key === 'unidadeMedida') width = 8;
       else if (key === 'statusPainel') width = 14;
       else if (key === 'atendimentoExibicao') width = 12;
-      else if (key === 'precoUnitario') width = 14;
+      else if (key === 'precoUnitario' || key === 'valorEstoque') width = 14;
       ws.getColumn(c + 1).width = width;
       if ((NUM_KEYS as string[]).includes(key)) {
         for (let r = 2; r <= lastRow; r++) {
@@ -866,6 +901,8 @@ export default function CoberturaEstoquePage() {
             const n = typeof raw === 'number' ? raw : Number(raw);
             cell.numFmt =
               Number.isFinite(n) && n > 0 && n < 0.01 ? '"R$"#,##0.0000' : '"R$"#,##0.00';
+          } else if (key === 'valorEstoque') {
+            cell.numFmt = '"R$"#,##0.00';
           } else if (key === 'cobertura' || key === 'atendimentoExibicao') {
             cell.numFmt = '#,##0.00';
           } else {
@@ -1692,6 +1729,12 @@ export default function CoberturaEstoquePage() {
                         >
                           {(row.setoresVinculo ?? '').trim() || '—'}
                         </td>
+                        <td
+                          className="px-2 py-1.5 text-center text-slate-700 dark:text-slate-200"
+                          title="Unidade de medida do estoque"
+                        >
+                          {(row.unidadeMedida ?? '').trim() || '—'}
+                        </td>
                         <td className="px-2 py-1.5">
                           <span
                             className={`inline-block rounded px-1.5 py-0.5 text-xs font-medium ${KPI_NUMERO[st]} border-l-2 ${KPI_ACCENT[st]}`}
@@ -1707,6 +1750,12 @@ export default function CoberturaEstoquePage() {
                           title="Última entrada qualificada com preço > 0, na unidade de estoque"
                         >
                           {fmtPreco(row.precoUnitario)}
+                        </td>
+                        <td
+                          className="px-2 py-1.5 text-center tabular-nums text-slate-800 dark:text-slate-100"
+                          title="Preço × estoque"
+                        >
+                          {fmtValor(row.valorEstoque)}
                         </td>
                         <td className="px-2 py-1.5 text-center" title="Estoque ÷ empenho (cap 100%)">
                           {row.atendimentoExibicao == null || !row.classeAtendimento ? (

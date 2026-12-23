@@ -90,7 +90,7 @@ type Props = {
    */
   avisoEscolhaProdutoPendente?: boolean;
   opcoes: OpcoesFiltroConsultaEstoque;
-  /** `cobertura` oculta pedido, tipo de produto, tipo de material, grupo, setor, subgrupos e sim/não de empenho/saldo. */
+  /** `cobertura` oculta pedido, grupo, setor, subgrupos e sim/não de empenho/saldo. */
   modo?: 'consulta' | 'cobertura';
   origensEmpenho?: string;
   onOrigensEmpenhoChange?: (v: string) => void;
@@ -583,42 +583,38 @@ export default function ModalFiltrosConsultaEstoque({
                     </div>
                   </div>
                 )}
-                {!isCobertura && (
-                  <div className="min-w-0">
-                    <MultiSelectWithSearch
-                      label="Tipo de produto"
-                      placeholder="Todos"
-                      options={opcoes.tiposProduto ?? []}
-                      value={filtros.tiposProduto}
-                      onChange={(v) => onChange({ tiposProduto: v })}
-                      labelClass={labelClass}
-                      inputClass={inputClass}
-                      optionLabel="tipos de produto"
-                      valueSeparator="|"
-                      fillContainer
+                <div className="min-w-0">
+                  <MultiSelectWithSearch
+                    label="Tipo de produto"
+                    placeholder="Todos"
+                    options={opcoes.tiposProduto ?? []}
+                    value={filtros.tiposProduto}
+                    onChange={(v) => onChange({ tiposProduto: v })}
+                    labelClass={labelClass}
+                    inputClass={inputClass}
+                    optionLabel="tipos de produto"
+                    valueSeparator="|"
+                    fillContainer
                     dropdownPortal
                     dropdownZIndex={10100}
-                    />
-                  </div>
-                )}
-                {!isCobertura && (
-                  <div className="min-w-0">
-                    <MultiSelectWithSearch
-                      label="Tipo de material"
-                      placeholder="Todos"
-                      options={opcoes.tipos}
-                      value={filtros.tipos}
-                      onChange={(v) => onChange({ tipos: v })}
-                      labelClass={labelClass}
-                      inputClass={inputClass}
-                      optionLabel="tipos de material"
-                      valueSeparator="|"
-                      fillContainer
+                  />
+                </div>
+                <div className="min-w-0">
+                  <MultiSelectWithSearch
+                    label="Tipo de material"
+                    placeholder="Todos"
+                    options={opcoes.tipos}
+                    value={filtros.tipos}
+                    onChange={(v) => onChange({ tipos: v })}
+                    labelClass={labelClass}
+                    inputClass={inputClass}
+                    optionLabel="tipos de material"
+                    valueSeparator="|"
+                    fillContainer
                     dropdownPortal
                     dropdownZIndex={10100}
-                    />
-                  </div>
-                )}
+                  />
+                </div>
                 {!isCobertura && (
                   <div className="min-w-0">
                     <MultiSelectWithSearch

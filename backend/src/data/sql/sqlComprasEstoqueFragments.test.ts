@@ -18,9 +18,12 @@ describe('sqlJoinSaldoConsultaPorProdutos', () => {
   it('restringe a window de saldo e o vínculo do setor 2 aos IDs pedidos', () => {
     const sql = sqlJoinSaldoConsultaPorProdutos([36225, 36225, 0, -1]);
     expect(sql).toContain('And sep.idProduto In (36225)');
+    expect(sql).toContain('And sep_id.idProduto In (36225)');
     expect(sql).toContain('And pe.idProduto In (36225)');
+    expect(sql).not.toContain('/*FILTRO_SALDO_PRODUTO*/');
     expect(sql).not.toBe(SQL_JOIN_SALDO_CONSULTA);
     expect(SQL_JOIN_SALDO_CONSULTA).not.toContain('sep.idProduto In');
+    expect(SQL_JOIN_SALDO_CONSULTA).toContain('Max(sep.dataMovimentacao)');
   });
 
   it('sem IDs válidos mantém o join global', () => {
