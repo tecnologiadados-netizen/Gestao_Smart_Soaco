@@ -9,18 +9,10 @@ import { resolveTelaInicialPathParaUsuario } from '../config/telaPrincipalGrupo.
 import { isGrupoMasterNome, isSuperLogin, usuarioTemAcessoMaster } from '../config/grupoMaster.js';
 import { usuarioNaListaEmailQualidade } from '../services/recebimentoQualidadeEmail.js';
 import { listarNotificacoesMenu } from '../services/notificacoesMenuService.js';
-
-const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
-
-function parsePermissoes(json: string | null | undefined): string[] {
-  if (!json) return [];
-  try {
-    const arr = JSON.parse(json) as string[];
-    return arr.filter((p) => typeof p === 'string');
-  } catch {
-    return [];
-  }
-}
+import {
+  isCommercialTeamTime,
+  timeComercialFromPermsJson,
+} from '../utils/timeComercial.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -92,12 +84,14 @@ router.get('/', async (req: Request, res: Response) => {
     }
 
     const logoutInatividadeMinutos = usuario?.grupo?.logoutInatividadeMinutos ?? null;
+    const timeComercial = timeComercialFromPermsJson(usuario?.permissoes);
 
     res.json({
       login: usuario?.login ?? login,
       nome: usuario?.nome ?? null,
       grupo: usuario?.grupo?.nome ?? null,
-      isCommercialTeam: parsePermissoes(usuario?.permissoes).includes(COMMERCIAL_TEAM_FLAG),
+      timeComercial,
+      isCommercialTeam: isCommercialTeamTime(timeComercial),
       mustChangePassword: !!usuario?.mustChangePassword,
       permissoes,
       telaInicialPath,

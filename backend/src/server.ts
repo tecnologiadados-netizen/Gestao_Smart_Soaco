@@ -29,6 +29,7 @@ import { iniciarCronCamasiTempoProducao } from './scheduler/camasiTempoProducaoC
 import { iniciarCronEspelhoVinculoDoubleCheck } from './scheduler/doubleCheckInEspelhoCron.js';
 import { logStatusEnvioNotificacoes } from './config/envioNotificacoes.js';
 import { backfillAguardaRespostaLabelsForPendingOrders } from './services/sycroOrderAguardaRespostaLabel.js';
+import { migrarFlagTimeComercialLegado } from './utils/timeComercial.js';
 import { sincronizarDescricaoEscopoWhatsAppComunicacaoPd } from './services/sycroOrderEscopoWhatsAppSync.js';
 import { ensureGrupoMaster } from './config/ensureGrupoMaster.js';
 import { ensureDoubleCheckInPermissao } from './config/ensureDoubleCheckInPermissao.js';
@@ -227,6 +228,14 @@ function main(): void {
     ensureDbReady()
       .then(async () => {
         console.log('[startup] Banco verificado.');
+        try {
+          const nTime = await migrarFlagTimeComercialLegado();
+          if (nTime > 0) {
+            console.log(`[startup] Time comercial: ${nTime} usuário(s) migrado(s) do flag antigo para Só Aço.`);
+          }
+        } catch (e) {
+          console.warn('[startup] Migrar flag Time comercial:', (e as Error)?.message ?? e);
+        }
         try {
           const r = await backfillAguardaRespostaLabelsForPendingOrders();
           if (r.updated > 0) {

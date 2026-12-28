@@ -19,6 +19,11 @@ import {
   resolveAguardaRespostaDeLabel,
   resolveSycroOrderResponsibleRecipientUserIds,
 } from '../services/sycroOrderAguardaRespostaLabel.js';
+import { resolverTimeComercialDoPd } from '../services/sycroOrderEquipeComercialNomus.js';
+import {
+  rotuloTimeComercial,
+  timeComercialFromPermsJson,
+} from '../utils/timeComercial.js';
 import { invalidateSycroCardSinalizacaoCache } from '../services/sycroOrderPedidoSinalizacao.js';
 import { isCarradaEmFormacao, LABEL_CARRADA_EM_FORMACAO, rotaFromPedidoRow } from '../utils/rotaCarrada.js';
 import {
@@ -92,7 +97,7 @@ async function getUsuarioAtual(login: string) {
   if (!login) return null;
   const u = await prisma.usuario.findUnique({
     where: { login },
-    select: { id: true, nome: true, login: true, grupo: { select: { nome: true } } },
+    select: { id: true, nome: true, login: true, permissoes: true, grupo: { select: { nome: true } } },
   });
   return u;
 }
@@ -748,11 +753,19 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     });
     const created_by = usuario?.id ?? null;
     const creator_name = usuario?.nome ?? login;
+    const creatorTime = timeComercialFromPermsJson(usuario?.permissoes);
     const creatorIsCommercialTeam = isUserCommercialTeamByPermsJson(usuario?.permissoes);
     const creatorPerms = await getPermissoesUsuario(login);
     const canEditResponsible =
       creatorPerms.includes(PERMISSOES.COMUNICACAO_EDITAR_RESPONSAVEL_CARD) ||
       creatorPerms.includes(PERMISSOES.COMUNICACAO_TOTAL);
+
+    const equipePd = await resolverTimeComercialDoPd(String(order_number).trim());
+    if (!equipePd.ok) {
+      res.status(400).json({ error: equipePd.error });
+      return;
+    }
+    const criadorMesmoTime = creatorIsCommercialTeam && creatorTime === equipePd.time;
 
     // Resolver itens do pedido no Gerenciador (para deduplicação por itens)
     let itensDoPedido: Array<{ id_pedido: string; cod: string; rota: string }> = [];
@@ -834,19 +847,21 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     const selectedCodes = sortedUnique(selectedIds.map((id) => idToCod.get(id) ?? '').filter(Boolean));
 
     let responsibleUserId: number | null = null;
-    if (creatorIsCommercialTeam) {
+    if (criadorMesmoTime) {
       if (!created_by) {
         res.status(400).json({ error: 'Não foi possível identificar o usuário criador para definir o responsável adicional.' });
         return;
       }
       responsibleUserId = created_by;
     } else {
-      if (!canEditResponsible) {
+      if (!creatorIsCommercialTeam && !canEditResponsible) {
         res.status(403).json({ error: 'Seu perfil não possui permissão para editar responsável pelo card.' });
         return;
       }
       if (responsible_user_id == null || String(responsible_user_id).trim() === '') {
-        res.status(400).json({ error: 'Para este perfil, o responsável adicional é obrigatório e deve pertencer ao Time comercial.' });
+        res.status(400).json({
+          error: `O responsável adicional é obrigatório e deve pertencer ao Time comercial ${rotuloTimeComercial(equipePd.time)}.`,
+        });
         return;
       }
       const rid =
@@ -865,8 +880,10 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
         res.status(400).json({ error: 'Usuário responsável não encontrado ou inativo.' });
         return;
       }
-      if (!isUserCommercialTeamByPermsJson(ru.permissoes)) {
-        res.status(400).json({ error: 'O responsável adicional deve pertencer ao Time comercial.' });
+      if (timeComercialFromPermsJson(ru.permissoes) !== equipePd.time) {
+        res.status(400).json({
+          error: `O responsável adicional deve pertencer ao Time comercial ${rotuloTimeComercial(equipePd.time)}, conforme a equipe do vendedor no Nomus.`,
+        });
         return;
       }
       const ruPerms = await getPermissoesUsuario(ru.login);
@@ -1823,8 +1840,15 @@ export async function setOrderResponsible(req: Request, res: Response): Promise<
       res.status(400).json({ error: 'Usuário responsável não encontrado ou inativo.' });
       return;
     }
-    if (!isUserCommercialTeamByPermsJson(ru.permissoes)) {
-      res.status(400).json({ error: 'O segundo responsável deve pertencer ao Time comercial.' });
+    const equipePd = await resolverTimeComercialDoPd(String(order.order_number ?? ''));
+    if (!equipePd.ok) {
+      res.status(400).json({ error: equipePd.error });
+      return;
+    }
+    if (timeComercialFromPermsJson(ru.permissoes) !== equipePd.time) {
+      res.status(400).json({
+        error: `O segundo responsável deve pertencer ao Time comercial ${rotuloTimeComercial(equipePd.time)}, conforme a equipe do vendedor no Nomus.`,
+      });
       return;
     }
     const ruPerms = await getPermissoesUsuario(ru.login);
@@ -2287,9 +2311,19 @@ export async function getNotifications(req: Request, res: Response): Promise<voi
 }
 
 /** GET /api/sycroorder/users?query=... — busca usuários por login (para autocomplete de menções no comentário). */
-/** GET /api/sycroorder/users-responsavel — usuários que podem ser marcados como responsáveis adicionais (mesma regra do PATCH). */
+/** GET /api/sycroorder/users-responsavel?pd= — usuários do time comercial equivalente à equipe do vendedor do PD. */
 export async function listUsersResponsavelCard(req: Request, res: Response): Promise<void> {
+  const pd = String(req.query.pd ?? req.query.order_number ?? '').trim();
+  if (!pd) {
+    res.status(400).json({ error: 'Informe o pedido para listar o responsável adicional.' });
+    return;
+  }
   try {
+    const equipePd = await resolverTimeComercialDoPd(pd);
+    if (!equipePd.ok) {
+      res.status(400).json({ error: equipePd.error });
+      return;
+    }
     const users = await prisma.usuario.findMany({
       where: { ativo: true },
       select: { id: true, login: true, nome: true, permissoes: true, grupo: { select: { ativo: true } } },
@@ -2298,7 +2332,7 @@ export async function listUsersResponsavelCard(req: Request, res: Response): Pro
     const out: Array<{ id: number; login: string; nome: string | null }> = [];
     for (const u of users) {
       if (u.grupo && u.grupo.ativo === false) continue;
-      if (!isUserCommercialTeamByPermsJson(u.permissoes)) continue;
+      if (timeComercialFromPermsJson(u.permissoes) !== equipePd.time) continue;
 
       const perms = await getPermissoesUsuario(u.login);
       const canViewPd = perms.includes(PERMISSOES.COMUNICACAO_TELA_VER) || perms.includes(PERMISSOES.COMUNICACAO_TOTAL);
@@ -2306,7 +2340,12 @@ export async function listUsersResponsavelCard(req: Request, res: Response): Pro
 
       out.push({ id: u.id, login: u.login, nome: u.nome ?? null });
     }
-    res.json(out);
+    res.json({
+      timeComercial: equipePd.time,
+      vendedorNome: equipePd.vendedorNome,
+      equipeNomus: equipePd.equipeNomus,
+      users: out,
+    });
   } catch (e) {
     console.error('sycroorder listUsersResponsavelCard', e);
     res.status(503).json({ error: 'Erro ao listar usuários.' });

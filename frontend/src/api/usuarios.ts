@@ -8,6 +8,7 @@ export interface Usuario {
   telefone?: string | null;
   ativo: boolean;
   isCommercialTeam?: boolean;
+  timeComercial?: 'nao' | 'so_aco' | 'lojas';
   permissoes: string[];
   grupoId: number | null;
   grupo: string | null;
@@ -28,6 +29,7 @@ export async function criarUsuario(payload: {
   grupoId: number;
   ativo?: boolean;
   isCommercialTeam?: boolean;
+  timeComercial?: 'nao' | 'so_aco' | 'lojas';
   fotoUrl?: string | null;
 }): Promise<Usuario> {
   const res = await apiFetch('/api/usuarios', {
@@ -51,6 +53,7 @@ export async function atualizarUsuario(
     grupoId?: number | null;
     ativo?: boolean;
     isCommercialTeam?: boolean;
+    timeComercial?: 'nao' | 'so_aco' | 'lojas';
     permissoes?: string[];
     fotoUrl?: string | null;
   }

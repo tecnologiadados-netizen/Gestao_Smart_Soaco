@@ -10,8 +10,14 @@ import {
   podeGerenciarAtribuicaoGrupoMaster,
   podeGerenciarRemocaoGrupoMaster,
 } from '../config/grupoMaster.js';
-
-const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
+import {
+  isCommercialTeamTime,
+  parseTimeComercial,
+  stripCommercialTeamFlags,
+  timeComercialFromPerms,
+  withTimeComercialFlag,
+  type TimeComercial,
+} from '../utils/timeComercial.js';
 
 function parsePermissoes(json: string | null | undefined): string[] {
   if (!json) return [];
@@ -27,15 +33,47 @@ function serializePermissoes(permissoes: string[] | null | undefined): string {
   return JSON.stringify(Array.isArray(permissoes) ? permissoes : []);
 }
 
-function withCommercialFlag(perms: string[] | null | undefined, isCommercialTeam: boolean | undefined): string[] {
-  const base = Array.isArray(perms) ? [...new Set(perms.map((p) => String(p).trim()).filter(Boolean))] : [];
-  if (isCommercialTeam === undefined) return base;
-  const withoutFlag = base.filter((p) => p !== COMMERCIAL_TEAM_FLAG);
-  return isCommercialTeam ? [...withoutFlag, COMMERCIAL_TEAM_FLAG] : withoutFlag;
+function resolverTimeComercialPayload(
+  timeComercial: unknown,
+  isCommercialTeam: boolean | undefined
+): TimeComercial | undefined {
+  const parsed = parseTimeComercial(timeComercial);
+  if (parsed) return parsed;
+  if (isCommercialTeam === true) return 'so_aco';
+  if (isCommercialTeam === false) return 'nao';
+  return undefined;
 }
 
-function isCommercialTeamFromPerms(perms: string[] | null | undefined): boolean {
-  return Array.isArray(perms) && perms.includes(COMMERCIAL_TEAM_FLAG);
+function usuarioPublico(u: {
+  id: number;
+  login: string;
+  nome: string | null;
+  email: string | null;
+  telefone: string | null;
+  ativo: boolean;
+  permissoes: string | null;
+  grupoId: number | null;
+  fotoUrl: string | null;
+  createdAt: Date;
+  grupo?: { nome: string } | null;
+}) {
+  const perms = parsePermissoes(u.permissoes);
+  const timeComercial = timeComercialFromPerms(perms);
+  return {
+    id: u.id,
+    login: u.login,
+    nome: u.nome,
+    email: u.email ?? null,
+    telefone: u.telefone ?? null,
+    ativo: u.ativo,
+    permissoes: stripCommercialTeamFlags(perms),
+    timeComercial,
+    isCommercialTeam: isCommercialTeamTime(timeComercial),
+    grupoId: u.grupoId,
+    fotoUrl: u.fotoUrl ?? null,
+    grupo: u.grupo?.nome ?? null,
+    createdAt: u.createdAt,
+  };
 }
 
 /**
@@ -59,25 +97,7 @@ export async function listarUsuarios(_req: Request, res: Response): Promise<void
       },
       orderBy: { login: 'asc' },
     });
-    res.json(
-      usuarios.map((u) => {
-        const perms = parsePermissoes(u.permissoes);
-        return {
-          id: u.id,
-          login: u.login,
-          nome: u.nome,
-          email: u.email ?? null,
-          telefone: u.telefone ?? null,
-          ativo: u.ativo,
-          permissoes: perms.filter((p) => p !== COMMERCIAL_TEAM_FLAG),
-          isCommercialTeam: isCommercialTeamFromPerms(perms),
-          grupoId: u.grupoId,
-          fotoUrl: u.fotoUrl ?? null,
-          grupo: u.grupo?.nome ?? null,
-          createdAt: u.createdAt,
-        };
-      })
-    );
+    res.json(usuarios.map((u) => usuarioPublico(u)));
   } catch (err) {
     console.error('listarUsuarios', err);
     res.status(503).json({ error: 'Erro ao listar usuários.' });
@@ -93,7 +113,9 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: 'Dados inválidos', details: parsed.error.flatten() });
     return;
   }
-  const { login: loginUser, senha, nome, email, telefone, grupoId, fotoUrl, ativo, permissoes, isCommercialTeam } = parsed.data;
+  const { login: loginUser, senha, nome, email, telefone, grupoId, fotoUrl, ativo, permissoes, isCommercialTeam, timeComercial } =
+    parsed.data;
+  const time = resolverTimeComercialPayload(timeComercial, isCommercialTeam) ?? 'nao';
 
   const loginReq = req.user?.login;
   if (loginReq && grupoId) {
@@ -119,7 +141,7 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
         grupoId: grupoId ?? null,
         fotoUrl: fotoUrl ?? null,
         ativo: ativo ?? true,
-        permissoes: serializePermissoes(withCommercialFlag(permissoes ?? [], isCommercialTeam)),
+        permissoes: serializePermissoes(withTimeComercialFlag(permissoes ?? [], time)),
         mustChangePassword: true,
       },
       select: {
@@ -136,20 +158,7 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
         grupo: { select: { nome: true } },
       },
     });
-    res.status(201).json({
-      id: usuario.id,
-      login: usuario.login,
-      nome: usuario.nome,
-      email: usuario.email ?? null,
-      telefone: usuario.telefone ?? null,
-      ativo: usuario.ativo,
-      permissoes: parsePermissoes(usuario.permissoes).filter((p) => p !== COMMERCIAL_TEAM_FLAG),
-      isCommercialTeam: isCommercialTeamFromPerms(parsePermissoes(usuario.permissoes)),
-      grupoId: usuario.grupoId,
-      fotoUrl: usuario.fotoUrl ?? null,
-      grupo: usuario.grupo?.nome ?? null,
-      createdAt: usuario.createdAt,
-    });
+    res.status(201).json(usuarioPublico(usuario));
   } catch (err) {
     const e = err as { code?: string };
     if (e.code === 'P2002') {
@@ -177,7 +186,9 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     return;
   }
 
-  const { senha, nome, email, telefone, grupoId, fotoUrl, ativo, isCommercialTeam, permissoes } = parsed.data;
+  const { senha, nome, email, telefone, grupoId, fotoUrl, ativo, isCommercialTeam, timeComercial, permissoes } =
+    parsed.data;
+  const timePayload = resolverTimeComercialPayload(timeComercial, isCommercialTeam);
   const temAlgumaAlteracao =
     senha !== undefined ||
     nome !== undefined ||
@@ -186,7 +197,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     grupoId !== undefined ||
     fotoUrl !== undefined ||
     ativo !== undefined ||
-    isCommercialTeam !== undefined ||
+    timePayload !== undefined ||
     permissoes !== undefined;
   if (!temAlgumaAlteracao) {
     res.status(400).json({ error: 'Informe ao menos um campo para atualizar.' });
@@ -220,7 +231,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     telefone !== undefined ||
     grupoId !== undefined ||
     fotoUrl !== undefined ||
-    isCommercialTeam !== undefined ||
+    timePayload !== undefined ||
     permissoes !== undefined;
   if (teveOutrosCampos && !podeEditar) {
     res.status(403).json({ error: 'Sem permissão para editar usuário.' });
@@ -296,15 +307,12 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
       dataUpdate.ativo = ativo;
     }
     if (permissoes !== undefined) {
-      const commercial =
-        isCommercialTeam !== undefined
-          ? isCommercialTeam
-          : isCommercialTeamFromPerms(parsePermissoes(existente.permissoes));
-      dataUpdate.permissoes = serializePermissoes(withCommercialFlag(permissoes, commercial));
-    } else if (isCommercialTeam !== undefined) {
+      const time =
+        timePayload !== undefined ? timePayload : timeComercialFromPerms(parsePermissoes(existente.permissoes));
+      dataUpdate.permissoes = serializePermissoes(withTimeComercialFlag(permissoes, time));
+    } else if (timePayload !== undefined) {
       const currentPerms = existente ? parsePermissoes(existente.permissoes) : [];
-      const nextPerms = withCommercialFlag(currentPerms, isCommercialTeam);
-      dataUpdate.permissoes = serializePermissoes(nextPerms);
+      dataUpdate.permissoes = serializePermissoes(withTimeComercialFlag(currentPerms, timePayload));
     }
 
     const usuario = await prisma.usuario.update({
@@ -325,20 +333,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
       },
     });
 
-    res.json({
-      id: usuario.id,
-      login: usuario.login,
-      nome: usuario.nome,
-      email: usuario.email ?? null,
-      telefone: usuario.telefone ?? null,
-      ativo: usuario.ativo,
-      permissoes: parsePermissoes(usuario.permissoes).filter((p) => p !== COMMERCIAL_TEAM_FLAG),
-      isCommercialTeam: isCommercialTeamFromPerms(parsePermissoes(usuario.permissoes)),
-      grupoId: usuario.grupoId,
-      fotoUrl: usuario.fotoUrl ?? null,
-      grupo: usuario.grupo?.nome ?? null,
-      createdAt: usuario.createdAt,
-    });
+    res.json(usuarioPublico(usuario));
   } catch (err) {
     const e = err as { code?: string };
     if (e.code === 'P2002') {

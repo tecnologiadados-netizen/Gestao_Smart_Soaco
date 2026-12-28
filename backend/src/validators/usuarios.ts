@@ -8,7 +8,9 @@ export const criarUsuarioSchema = z.object({
   telefone: z.string().max(20).optional().nullable(),
   grupoId: z.number().int().positive(),
   ativo: z.boolean().optional().default(true),
-  isCommercialTeam: z.boolean().optional().default(false),
+  timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
+  /** @deprecated use timeComercial */
+  isCommercialTeam: z.boolean().optional(),
   permissoes: z.array(z.string()).optional().default([]),
   /** Foto do usuário (data URL base64 ou URL). Opcional; máx. 500KB em base64. */
   fotoUrl: z.string().max(700000).optional().nullable(),
@@ -24,6 +26,8 @@ export const atualizarUsuarioSchema = z.object({
   /** Se `null`, remove do grupo. Se `undefined`, não altera. */
   grupoId: z.number().int().positive().optional().nullable(),
   ativo: z.boolean().optional(),
+  timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
+  /** @deprecated use timeComercial */
   isCommercialTeam: z.boolean().optional(),
   permissoes: z.array(z.string()).optional(),
   /** Se `null`, remove a foto. Se `undefined`, não altera. */

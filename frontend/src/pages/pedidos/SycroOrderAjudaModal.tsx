@@ -34,9 +34,9 @@ const SECOES: SecaoAjuda[] = [
     id: 'acao',
     titulo: 'Ação e responsáveis',
     oQueE:
-      'Rótulo “🔴 AÇÃO: …” indica quem precisa responder. Há responsável principal e, quando aplicável, segundo responsável.',
+      'Rótulo “🔴 AÇÃO: …” indica quem precisa responder. Há responsável principal e, quando aplicável, segundo responsável. No Novo Card, o responsável adicional sai do Time comercial do usuário (Só Aço ou Lojas), conforme a Equipe comercial do vendedor/representante no Nomus: Só Móveis equivale a Lojas; Só Aço - Televendas, Só Aço - Projetos e Só Aço - Representantes equivalem a Só Aço. Pedido sem vendedor, ou vendedor sem essa equipe, não permite criar o card.',
     comoLe:
-      'Se o card está na sua fila com AÇÃO, a próxima mensagem/decisão é sua. Trocar responsável move a bola sem fechar o card.',
+      'Se o card está na sua fila com AÇÃO, a próxima mensagem/decisão é sua. Trocar responsável move a bola sem fechar o card. Ao criar, escolha alguém do mesmo time comercial do vendedor; se você já for desse time, o sistema usa você como responsável adicional.',
   },
   {
     id: 'previsao',

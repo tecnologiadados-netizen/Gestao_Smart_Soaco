@@ -4,8 +4,7 @@ import { PERMISSOES, TODAS_PERMISSOES, type CodigoPermissao } from '../config/pe
 import { isGrupoMasterNome, isSuperLogin } from '../config/grupoMaster.js';
 import { isPermissaoPrioridadePendenciasUsuario } from '../utils/pendenciasComprasPermissao.js';
 import { expandirPermissoesAlmoxKits } from '../utils/almoxKitsPermissoes.js';
-
-const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
+import { isCommercialTeamFlag } from '../utils/timeComercial.js';
 
 function parsePermissoesJSON(json: string | null | undefined): string[] {
   if (!json) return [];
@@ -46,7 +45,7 @@ export async function getPermissoesUsuario(login: string): Promise<CodigoPermiss
   const groupPerms = parsePermissoesJSON(usuario.grupo?.permissoes).filter(
     (p) => !isPermissaoPrioridadePendenciasUsuario(p)
   );
-  const userPerms = parsePermissoesJSON(usuario.permissoes).filter((p) => p !== COMMERCIAL_TEAM_FLAG);
+  const userPerms = parsePermissoesJSON(usuario.permissoes).filter((p) => !isCommercialTeamFlag(p));
   const union = [...new Set([...groupPerms, ...userPerms])];
 
   const grupoNome = usuario.grupo?.nome ?? '';

@@ -10,6 +10,7 @@ interface AuthContextValue {
   nome: string | null;
   grupo: string | null;
   isCommercialTeam: boolean;
+  timeComercial: 'nao' | 'so_aco' | 'lojas';
   mustChangePassword: boolean;
   /** Primeira tela após login (definida no grupo). */
   telaInicialPath: string | null;
@@ -24,7 +25,13 @@ interface AuthContextValue {
   hasPermission: (codigo: CodigoPermissao) => boolean;
   setUser: (
     login: string | null,
-    data?: { nome?: string | null; grupo?: string | null; isCommercialTeam?: boolean; permissoes?: string[] }
+    data?: {
+      nome?: string | null;
+      grupo?: string | null;
+      isCommercialTeam?: boolean;
+      timeComercial?: 'nao' | 'so_aco' | 'lojas';
+      permissoes?: string[];
+    }
   ) => void;
   refreshUser: () => Promise<void>;
 }
@@ -36,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [nome, setNome] = useState<string | null>(null);
   const [grupo, setGrupo] = useState<string | null>(null);
   const [isCommercialTeam, setIsCommercialTeam] = useState(false);
+  const [timeComercial, setTimeComercial] = useState<'nao' | 'so_aco' | 'lojas'>('nao');
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [telaInicialPath, setTelaInicialPath] = useState<string | null>(null);
   const [permissoes, setPermissoes] = useState<string[]>([]);
@@ -49,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNome(null);
     setGrupo(null);
     setIsCommercialTeam(false);
+    setTimeComercial('nao');
     setMustChangePassword(false);
     setTelaInicialPath(null);
     setPermissoes([]);
@@ -69,7 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLogin(me.login ?? null);
       setNome(me.nome ?? null);
       setGrupo(me.grupo ?? null);
-      setIsCommercialTeam(!!me.isCommercialTeam);
+      setTimeComercial(me.timeComercial === 'so_aco' || me.timeComercial === 'lojas' ? me.timeComercial : 'nao');
+      setIsCommercialTeam(!!me.isCommercialTeam || me.timeComercial === 'so_aco' || me.timeComercial === 'lojas');
       setMustChangePassword(!!me.mustChangePassword);
       setTelaInicialPath(me.telaInicialPath ?? null);
       setPermissoes(me.permissoes ?? []);
@@ -114,14 +124,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setUser = useCallback(
     (
       l: string | null,
-      data?: { nome?: string | null; grupo?: string | null; isCommercialTeam?: boolean; permissoes?: string[] }
+      data?: {
+        nome?: string | null;
+        grupo?: string | null;
+        isCommercialTeam?: boolean;
+        timeComercial?: 'nao' | 'so_aco' | 'lojas';
+        permissoes?: string[];
+      }
     ) => {
       setLogin(l);
       if (data) {
         if (data.nome !== undefined) setNome(data.nome);
         if (data.grupo !== undefined) setGrupo(data.grupo);
-        if ((data as { isCommercialTeam?: boolean }).isCommercialTeam !== undefined) {
-          setIsCommercialTeam(!!(data as { isCommercialTeam?: boolean }).isCommercialTeam);
+        if (data.timeComercial !== undefined) {
+          setTimeComercial(data.timeComercial === 'so_aco' || data.timeComercial === 'lojas' ? data.timeComercial : 'nao');
+        }
+        if (data.isCommercialTeam !== undefined) {
+          setIsCommercialTeam(!!data.isCommercialTeam);
+        } else if (data.timeComercial !== undefined) {
+          setIsCommercialTeam(data.timeComercial === 'so_aco' || data.timeComercial === 'lojas');
         }
         if (data.permissoes !== undefined) setPermissoes(data.permissoes);
       }
@@ -135,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       nome,
       grupo,
       isCommercialTeam,
+      timeComercial,
       mustChangePassword,
       telaInicialPath,
       permissoes,
@@ -146,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser,
       refreshUser,
     }),
-    [login, nome, grupo, isCommercialTeam, mustChangePassword, telaInicialPath, permissoes, isMaster, recebeEmailQualidade, logoutInatividadeMinutos, profileLoaded, hasPermission, setUser, refreshUser]
+    [login, nome, grupo, isCommercialTeam, timeComercial, mustChangePassword, telaInicialPath, permissoes, isMaster, recebeEmailQualidade, logoutInatividadeMinutos, profileLoaded, hasPermission, setUser, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

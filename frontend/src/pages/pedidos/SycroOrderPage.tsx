@@ -84,6 +84,12 @@ function formatResponsavelLine(deliveryMethod: string, extraLogin: string | null
   return `Responsável por responder: ${base}`;
 }
 
+/** Texto da opção de responsável adicional: só o nome; login só se o cadastro não tiver nome. */
+function rotuloUsuarioResponsavel(u: { login: string; nome: string | null }): string {
+  const nome = (u.nome ?? '').trim();
+  return nome || u.login;
+}
+
 /** Rótulo exibido no card (🔴 AÇÃO: …) e usado no filtro "Ação". */
 function acaoLabelForCard(o: Pick<Order, 'aguarda_resposta_pendente' | 'aguarda_resposta_de_label'>): string {
   if (!o.aguarda_resposta_pendente) return 'Sem ação pendente';
@@ -455,6 +461,7 @@ export default function SycroOrderPage() {
   const [modalEditarResponsavel, setModalEditarResponsavel] = useState<Order | null>(null);
   const [usersResponsavel, setUsersResponsavel] = useState<Array<{ id: number; login: string; nome: string | null }>>([]);
   const [loadingUsersResp, setLoadingUsersResp] = useState(false);
+  const [erroUsersResp, setErroUsersResp] = useState<string | null>(null);
   const [savingResponsible, setSavingResponsible] = useState(false);
   const [filtros, setFiltros] = useState<SycroOrderFiltrosState>({
     pedido: '',
@@ -496,12 +503,16 @@ export default function SycroOrderPage() {
     if (!modalEditarResponsavel) return;
     let cancelled = false;
     setLoadingUsersResp(true);
-    getSycroOrderUsersResponsavel()
-      .then((list) => {
-        if (!cancelled) setUsersResponsavel(list);
+    setErroUsersResp(null);
+    getSycroOrderUsersResponsavel(modalEditarResponsavel.order_number)
+      .then((res) => {
+        if (!cancelled) setUsersResponsavel(res.users);
       })
-      .catch(() => {
-        if (!cancelled) setUsersResponsavel([]);
+      .catch((err) => {
+        if (!cancelled) {
+          setUsersResponsavel([]);
+          setErroUsersResp(err instanceof Error ? err.message : 'Não foi possível listar o time comercial do vendedor.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingUsersResp(false);
@@ -1407,6 +1418,7 @@ export default function SycroOrderPage() {
           order={modalEditarResponsavel}
           users={usersResponsavel}
           loadingUsers={loadingUsersResp}
+          erroLista={erroUsersResp}
           saving={savingResponsible}
           onClose={() => setModalEditarResponsavel(null)}
           onSubmit={async (userId) => {
@@ -1649,7 +1661,7 @@ function ModalNovoPedido({
   saving: boolean;
   setSaving: (v: boolean) => void;
 }) {
-  const { isCommercialTeam, login, hasPermission } = useAuth();
+  const { isCommercialTeam, timeComercial, login, hasPermission } = useAuth();
   const canEditResponsible =
     hasPermission(PERMISSOES.COMUNICACAO_EDITAR_RESPONSAVEL_CARD) ||
     hasPermission(PERMISSOES.COMUNICACAO_TOTAL);
@@ -1669,8 +1681,13 @@ function ModalNovoPedido({
   const [carradaEscolhida, setCarradaEscolhida] = useState<string>('');
   const [usersResponsavel, setUsersResponsavel] = useState<Array<{ id: number; login: string; nome: string | null }>>([]);
   const [loadingUsersResp, setLoadingUsersResp] = useState(false);
+  const [timeComercialPd, setTimeComercialPd] = useState<'so_aco' | 'lojas' | null>(null);
+  const [erroEquipePd, setErroEquipePd] = useState<string | null>(null);
   /** Um único usuário opcional com permissão de atualizar card. */
   const [responsibleUserId, setResponsibleUserId] = useState<number | ''>('');
+  const criadorMesmoTime =
+    isCommercialTeam && timeComercialPd != null && timeComercial === timeComercialPd;
+  const precisaEscolherResponsavel = !!selectedPedido && !criadorMesmoTime;
   // Na criação, o card SEMPRE nasce como "aguarda resposta" (toggle travado em "Sim").
   const [aguardaRespostaTri, setAguardaRespostaTri] = useState<AguardaRespostaTri>('sim');
   /** Só fecha pelo overlay se o pressionar começou no backdrop (evita fechar ao soltar após redimensionar o modal). */
@@ -1678,26 +1695,33 @@ function ModalNovoPedido({
 
   const selectedPedidoFull = selectedPedido ? pedidosErpList.find((p) => p.id === selectedPedido.id) : null;
 
-  const usersResponsavelSorted = [...usersResponsavel].sort((a, b) => {
-    const aa = String(a.login ?? '').trim();
-    const bb = String(b.login ?? '').trim();
-    return aa.localeCompare(bb, 'pt-BR');
-  });
+  const usersResponsavelSorted = [...usersResponsavel].sort((a, b) =>
+    rotuloUsuarioResponsavel(a).localeCompare(rotuloUsuarioResponsavel(b), 'pt-BR')
+  );
 
   useEffect(() => {
     let cancelled = false;
-    if (isCommercialTeam) {
+    const pd = (selectedPedido?.nome ?? '').trim();
+    setResponsibleUserId('');
+    setTimeComercialPd(null);
+    setErroEquipePd(null);
+    if (!pd) {
       setUsersResponsavel([]);
       setLoadingUsersResp(false);
       return;
     }
     setLoadingUsersResp(true);
-    getSycroOrderUsersResponsavel()
-      .then((list) => {
-        if (!cancelled) setUsersResponsavel(list);
+    getSycroOrderUsersResponsavel(pd)
+      .then((res) => {
+        if (cancelled) return;
+        setTimeComercialPd(res.timeComercial);
+        setUsersResponsavel(res.users);
       })
-      .catch(() => {
-        if (!cancelled) setUsersResponsavel([]);
+      .catch((err) => {
+        if (cancelled) return;
+        setUsersResponsavel([]);
+        setTimeComercialPd(null);
+        setErroEquipePd(err instanceof Error ? err.message : 'Não foi possível identificar o time comercial do vendedor.');
       })
       .finally(() => {
         if (!cancelled) setLoadingUsersResp(false);
@@ -1705,7 +1729,7 @@ function ModalNovoPedido({
     return () => {
       cancelled = true;
     };
-  }, [isCommercialTeam]);
+  }, [selectedPedido?.nome]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1869,13 +1893,21 @@ function ModalNovoPedido({
       setErro('Selecione ao menos um item do pedido.');
       return;
     }
-    if (!isCommercialTeam) {
-      if (!canEditResponsible) {
+    if (erroEquipePd) {
+      setErro(erroEquipePd);
+      return;
+    }
+    if (loadingUsersResp) {
+      setErro('Aguarde a identificação do time comercial do vendedor.');
+      return;
+    }
+    if (precisaEscolherResponsavel) {
+      if (!isCommercialTeam && !canEditResponsible) {
         setErro('Seu perfil não possui permissão para editar responsável pelo card.');
         return;
       }
       if (responsibleUserId === '') {
-        setErro('Para este perfil, o responsável adicional é obrigatório e deve pertencer ao Time comercial.');
+        setErro('O responsável adicional é obrigatório e deve pertencer ao time comercial do vendedor.');
         return;
       }
     }
@@ -1889,7 +1921,7 @@ function ModalNovoPedido({
         promised_date: promisedDate,
         observation: observation.trim() || undefined,
         id_pedidos: [...selectedIdPedidos],
-        responsible_user_id: isCommercialTeam ? undefined : (responsibleUserId === '' ? undefined : responsibleUserId),
+        responsible_user_id: criadorMesmoTime ? undefined : (responsibleUserId === '' ? undefined : responsibleUserId),
         // Força o comportamento: na criação, nasce como "aguarda resposta".
         aguarda_resposta: true,
       });
@@ -1986,7 +2018,7 @@ function ModalNovoPedido({
               <p className="mt-1.5 text-sm text-primary-600 dark:text-primary-400 font-medium">
                 {formatResponsavelLine(
                   delivery_method,
-                  isCommercialTeam
+                  criadorMesmoTime
                     ? (login ?? null)
                     : responsibleUserId === ''
                       ? null
@@ -1995,13 +2027,16 @@ function ModalNovoPedido({
               </p>
             ) : null}
           </div>
-          {!isCommercialTeam && (
+          {selectedPedido && erroEquipePd ? (
+            <p className="text-sm text-amber-700 dark:text-amber-300">{erroEquipePd}</p>
+          ) : null}
+          {precisaEscolherResponsavel && !erroEquipePd && (
             <div>
               <div className="flex items-center gap-2">
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Responsável adicional por responder (obrigatório)
                 </label>
-                <HelpTooltipIcon text="Selecione o segundo responsável do card. A lista traz apenas usuários do Time comercial com acesso à Comunicação PD." />
+                <HelpTooltipIcon text="Selecione o segundo responsável do card. A lista traz só o time comercial equivalente à Equipe comercial do vendedor/representante no Nomus: Só Móveis corresponde a Lojas; Só Aço - Televendas, Só Aço - Projetos e Só Aço - Representantes correspondem a Só Aço." />
               </div>
               {loadingUsersResp ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400 py-2">Carregando usuários...</p>
@@ -2018,8 +2053,7 @@ function ModalNovoPedido({
                   <option value="">Selecione...</option>
                   {usersResponsavelSorted.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.login}
-                      {u.nome ? ` — ${u.nome}` : ''}
+                      {rotuloUsuarioResponsavel(u)}
                     </option>
                   ))}
                 </select>
@@ -2088,7 +2122,7 @@ function ModalNovoPedido({
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 text-sm">Cancelar</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium disabled:opacity-50">Criar</button>
+            <button type="submit" disabled={saving || !!erroEquipePd || loadingUsersResp} className="px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium disabled:opacity-50">Criar</button>
           </div>
         </form>
 
@@ -2178,6 +2212,7 @@ function ModalEditarResponsavel({
   order,
   users,
   loadingUsers,
+  erroLista,
   saving,
   onClose,
   onSubmit,
@@ -2185,6 +2220,7 @@ function ModalEditarResponsavel({
   order: Order;
   users: Array<{ id: number; login: string; nome: string | null }>;
   loadingUsers: boolean;
+  erroLista: string | null;
   saving: boolean;
   onClose: () => void;
   onSubmit: (userId: number) => Promise<void>;
@@ -2192,7 +2228,9 @@ function ModalEditarResponsavel({
   const [selectedUserId, setSelectedUserId] = useState<number | ''>(order.responsible_user_id ?? '');
   const [erro, setErro] = useState<string | null>(null);
   const pointerStartedOnBackdropResp = useRef(false);
-  const usersSorted = [...users].sort((a, b) => String(a.login ?? '').localeCompare(String(b.login ?? ''), 'pt-BR'));
+  const usersSorted = [...users].sort((a, b) =>
+    rotuloUsuarioResponsavel(a).localeCompare(rotuloUsuarioResponsavel(b), 'pt-BR')
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2222,9 +2260,10 @@ function ModalEditarResponsavel({
         </p>
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">
           {erro && <p className="text-sm text-red-600 dark:text-red-400">{erro}</p>}
+          {erroLista && <p className="text-sm text-amber-700 dark:text-amber-300">{erroLista}</p>}
           {loadingUsers ? (
             <p className="text-sm text-slate-500 dark:text-slate-400 py-2">Carregando usuários...</p>
-          ) : (
+          ) : erroLista ? null : (
             <select
               value={selectedUserId === '' ? '' : String(selectedUserId)}
               onChange={(e) => setSelectedUserId(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
@@ -2234,8 +2273,7 @@ function ModalEditarResponsavel({
               <option value="">Selecione...</option>
               {usersSorted.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.login}
-                  {u.nome ? ` — ${u.nome}` : ''}
+                  {rotuloUsuarioResponsavel(u)}
                 </option>
               ))}
             </select>
@@ -2244,7 +2282,7 @@ function ModalEditarResponsavel({
             <button type="button" onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 text-sm">
               Cancelar
             </button>
-            <button type="submit" disabled={saving || loadingUsers} className="px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium disabled:opacity-50">
+            <button type="submit" disabled={saving || loadingUsers || !!erroLista} className="px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium disabled:opacity-50">
               {saving ? 'Salvando...' : 'Salvar'}
             </button>
           </div>

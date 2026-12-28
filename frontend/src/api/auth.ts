@@ -121,6 +121,7 @@ export interface MeResponse {
   nome: string | null;
   grupo: string | null;
   isCommercialTeam?: boolean;
+  timeComercial?: 'nao' | 'so_aco' | 'lojas';
   mustChangePassword?: boolean;
   permissoes: string[];
   /** Rota (pathname) para abrir após login quando definida no grupo do usuário. */

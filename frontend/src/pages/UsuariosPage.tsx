@@ -17,6 +17,7 @@ import {
   PERMISSOES_PRIORIDADE_PENDENCIAS_COMPRADOR,
   prioridadePendenciasDePermissoesUsuario,
 } from '../utils/pendenciasComprasPermissao';
+import { OPCOES_TIME_COMERCIAL, parseTimeComercial, rotuloTimeComercial, type TimeComercial } from '../utils/timeComercial';
 import { z } from 'zod';
 
 const MAX_FOTO_BASE64 = 700000;
@@ -30,7 +31,7 @@ const criarUsuarioSchema = z.object({
   telefone: z.string().max(20).optional().nullable(),
   grupoId: z.number().int().positive('Grupo é obrigatório'),
   ativo: z.boolean().optional(),
-  isCommercialTeam: z.boolean().optional(),
+  timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
   fotoUrl: z.string().max(MAX_FOTO_BASE64).optional().nullable(),
 });
 
@@ -41,7 +42,7 @@ const atualizarUsuarioSchema = z.object({
   telefone: z.string().max(20).optional().nullable(),
   grupoId: z.number().int().positive().optional().nullable(),
   ativo: z.boolean().optional(),
-  isCommercialTeam: z.boolean().optional(),
+  timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
   permissoes: z.array(z.string()).optional(),
   fotoUrl: z.string().max(MAX_FOTO_BASE64).optional().nullable(),
 });
@@ -295,7 +296,7 @@ export default function UsuariosPage() {
 
   const [filtroUsuario, setFiltroUsuario] = useState('');
   const [filtroGrupo, setFiltroGrupo] = useState<number | ''>('');
-  const [filtroTime, setFiltroTime] = useState<'todos' | 'comercial' | 'nao-comercial'>('todos');
+  const [filtroTime, setFiltroTime] = useState<'todos' | TimeComercial>('todos');
 
   const [modalCriarUsuarioOpen, setModalCriarUsuarioOpen] = useState(false);
   const [modalEditarUsuarioOpen, setModalEditarUsuarioOpen] = useState(false);
@@ -314,7 +315,7 @@ export default function UsuariosPage() {
   const [telefone, setTelefone] = useState('');
   const [grupoId, setGrupoId] = useState<number | ''>('');
   const [ativoNovo, setAtivoNovo] = useState(true);
-  const [isCommercialTeamNovo, setIsCommercialTeamNovo] = useState(false);
+  const [timeComercialNovo, setTimeComercialNovo] = useState<TimeComercial>('nao');
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [fotoBase64, setFotoBase64] = useState<string | null>(null);
   const [salvandoUsuario, setSalvandoUsuario] = useState(false);
@@ -329,7 +330,7 @@ export default function UsuariosPage() {
   const [editGrupoId, setEditGrupoId] = useState<number | ''>('');
   const [editFotoPreview, setEditFotoPreview] = useState<string | null>(null);
   const [editAtivo, setEditAtivo] = useState(true);
-  const [editIsCommercialTeam, setEditIsCommercialTeam] = useState(false);
+  const [editTimeComercial, setEditTimeComercial] = useState<TimeComercial>('nao');
   const [editFotoBase64, setEditFotoBase64] = useState<string | null | undefined>(undefined);
   const [salvandoEditarUsuario, setSalvandoEditarUsuario] = useState(false);
   const [formErrorEditarUsuario, setFormErrorEditarUsuario] = useState('');
@@ -405,8 +406,9 @@ export default function UsuariosPage() {
         if (!alvo.includes(q)) return false;
       }
       if (filtroGrupo !== '' && u.grupoId !== filtroGrupo) return false;
-      if (filtroTime === 'comercial' && !u.isCommercialTeam) return false;
-      if (filtroTime === 'nao-comercial' && !!u.isCommercialTeam) return false;
+      if (filtroTime !== 'todos' && parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')) !== filtroTime) {
+        return false;
+      }
       return true;
     });
   }, [usuarios, filtroUsuario, filtroGrupo, filtroTime]);
@@ -419,7 +421,7 @@ export default function UsuariosPage() {
     setTelefone('');
     setGrupoId('');
     setAtivoNovo(true);
-    setIsCommercialTeamNovo(false);
+    setTimeComercialNovo('nao');
     setFotoPreview(null);
     setFotoBase64(null);
     setFormErrorUsuario('');
@@ -478,7 +480,7 @@ export default function UsuariosPage() {
       telefone: telefone.trim() ? normalizarTelefoneParaSalvar(telefone) : null,
       grupoId: grupoId === '' ? undefined : grupoId,
       ativo: ativoNovo,
-      isCommercialTeam: isCommercialTeamNovo,
+      timeComercial: timeComercialNovo,
       fotoUrl: fotoBase64 || undefined,
     });
     if (!parsed.success) {
@@ -508,7 +510,7 @@ export default function UsuariosPage() {
     setEditTelefone(u.telefone ?? '');
     setEditGrupoId(u.grupoId ?? '');
     setEditAtivo(u.ativo);
-    setEditIsCommercialTeam(!!u.isCommercialTeam);
+    setEditTimeComercial(parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')));
     setEditFotoPreview(u.fotoUrl ?? null);
     setEditFotoBase64(undefined);
     setFormErrorEditarUsuario('');
@@ -528,7 +530,7 @@ export default function UsuariosPage() {
     setFormErrorEditarUsuario('');
     setSalvandoEditarUsuario(false);
     setEditAtivo(true);
-    setEditIsCommercialTeam(false);
+    setEditTimeComercial('nao');
     setModalEditarUsuarioOpen(false);
   };
 
@@ -543,7 +545,7 @@ export default function UsuariosPage() {
       telefone: editTelefone.trim() === '' ? null : normalizarTelefoneParaSalvar(editTelefone),
       grupoId: editGrupoId === '' ? null : Number(editGrupoId),
       ativo: editAtivo,
-      isCommercialTeam: editIsCommercialTeam,
+      timeComercial: editTimeComercial,
     };
     if (editSenha.trim()) payloadBase.senha = editSenha.trim();
     if (editFotoBase64 !== undefined) payloadBase.fotoUrl = editFotoBase64;
@@ -791,7 +793,7 @@ export default function UsuariosPage() {
         for (const u of usuariosDoGrupoEditando) {
           await atualizarUsuario(u.id, {
             permissoes: prioridadePendenciasPorUsuario[u.id] ?? [],
-            isCommercialTeam: u.isCommercialTeam,
+            timeComercial: parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')),
           });
         }
         await carregar();
@@ -935,8 +937,9 @@ export default function UsuariosPage() {
           </select>
           <select value={filtroTime} onChange={(e) => setFiltroTime(e.target.value as typeof filtroTime)} className="rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-sm px-3 py-2">
             <option value="todos">Todos os times</option>
-            <option value="comercial">Time comercial</option>
-            <option value="nao-comercial">Não comercial</option>
+            <option value="so_aco">Só Aço</option>
+            <option value="lojas">Lojas</option>
+            <option value="nao">Não</option>
           </select>
           <button type="button" onClick={() => { setFiltroUsuario(''); setFiltroGrupo(''); setFiltroTime('todos'); }} className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700">
             Limpar filtros
@@ -959,7 +962,7 @@ export default function UsuariosPage() {
                 <div className="flex-1 min-w-0">
                   <span className="font-medium text-slate-800 dark:text-slate-200 block truncate">{u.login}</span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 block truncate">
-                    {u.nome || '—'} · {u.grupo || 'Sem grupo'} · {u.ativo ? 'Ativo' : 'Inativo'} · {u.isCommercialTeam ? 'Time comercial' : 'Não comercial'}
+                    {u.nome || '—'} · {u.grupo || 'Sem grupo'} · {u.ativo ? 'Ativo' : 'Inativo'} · Time comercial: {rotuloTimeComercial(parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')))}
                   </span>
                 </div>
                 <button type="button" onClick={() => abrirEditarUsuario(u)} className="shrink-0 text-primary-600 dark:text-primary-400 hover:underline text-sm">Editar</button>
@@ -1034,7 +1037,14 @@ export default function UsuariosPage() {
                   </p>
                 </div>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ativoNovo} onChange={(e) => setAtivoNovo(e.target.checked)} /> Usuário ativo</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isCommercialTeamNovo} onChange={(e) => setIsCommercialTeamNovo(e.target.checked)} /> Time comercial</label>
+                <div>
+                  <label className="block text-xs mb-1">Time comercial</label>
+                  <select value={timeComercialNovo} onChange={(e) => setTimeComercialNovo(parseTimeComercial(e.target.value))} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm">
+                    {OPCOES_TIME_COMERCIAL.map((op) => (
+                      <option key={op.value} value={op.value}>{op.label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
             {formErrorUsuario && <p className="text-amber-600 dark:text-amber-400 text-sm">{formErrorUsuario}</p>}
@@ -1071,7 +1081,14 @@ export default function UsuariosPage() {
               </div>
               <div className="flex items-center gap-5">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editAtivo} onChange={(e) => setEditAtivo(e.target.checked)} /> Usuário ativo</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editIsCommercialTeam} onChange={(e) => setEditIsCommercialTeam(e.target.checked)} /> Time comercial</label>
+                <div>
+                  <label className="block text-xs mb-1">Time comercial</label>
+                  <select value={editTimeComercial} onChange={(e) => setEditTimeComercial(parseTimeComercial(e.target.value))} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm">
+                    {OPCOES_TIME_COMERCIAL.map((op) => (
+                      <option key={op.value} value={op.value}>{op.label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block text-xs mb-1">Foto</label>

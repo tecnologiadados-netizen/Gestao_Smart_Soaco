@@ -1,6 +1,5 @@
 import { prisma } from '../config/prisma.js';
-
-const COMMERCIAL_TEAM_FLAG = '__time_comercial__';
+import { isUserCommercialTeamByPermsJson as isUserCommercialTeamByPermsJsonUtil } from '../utils/timeComercial.js';
 
 function parseJsonArray(value: string | null | undefined): string[] | null {
   if (value == null) return null;
@@ -15,13 +14,8 @@ function parseJsonArray(value: string | null | undefined): string[] | null {
   }
 }
 
-function parsePermissoesJson(value: string | null | undefined): string[] {
-  const arr = parseJsonArray(value);
-  return arr ?? [];
-}
-
 export function isUserCommercialTeamByPermsJson(permissoesJson: string | null | undefined): boolean {
-  return parsePermissoesJson(permissoesJson).includes(COMMERCIAL_TEAM_FLAG);
+  return isUserCommercialTeamByPermsJsonUtil(permissoesJson);
 }
 
 export type AguardaRespostaDestinoTime = 'comercial' | 'nao_comercial';

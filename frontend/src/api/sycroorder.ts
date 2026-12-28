@@ -120,9 +120,17 @@ export async function getSycroOrderOrders(): Promise<SycroOrderOrder[]> {
   return apiJson<SycroOrderOrder[]>('/api/sycroorder/orders');
 }
 
-/** Usuários que podem ser marcados como responsáveis adicionais (permissão de atualizar card). */
-export async function getSycroOrderUsersResponsavel(): Promise<Array<{ id: number; login: string; nome: string | null }>> {
-  return apiJson<Array<{ id: number; login: string; nome: string | null }>>('/api/sycroorder/users-responsavel');
+export type SycroOrderUsersResponsavelResponse = {
+  timeComercial: 'so_aco' | 'lojas';
+  vendedorNome: string;
+  equipeNomus: string;
+  users: Array<{ id: number; login: string; nome: string | null }>;
+};
+
+/** Usuários do time comercial equivalente à equipe do vendedor do PD. */
+export async function getSycroOrderUsersResponsavel(pd: string): Promise<SycroOrderUsersResponsavelResponse> {
+  const qs = new URLSearchParams({ pd: pd.trim() });
+  return apiJson<SycroOrderUsersResponsavelResponse>(`/api/sycroorder/users-responsavel?${qs.toString()}`);
 }
 
 /** Números de pedido (PD) que existem no Sycro — usado para bloquear importação na gestão. */
