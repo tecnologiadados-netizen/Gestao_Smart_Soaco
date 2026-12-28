@@ -39,6 +39,9 @@ export interface SingleSelectWithSearchProps {
   fillContainer?: boolean;
   /** Abre a lista no fluxo (não sobrepõe). Evita corte em modais com rolagem. */
   dropdownInFlow?: boolean;
+  /** Permite arrastar para redimensionar a lista e exibe o texto completo das opções. */
+  dropdownRedimensionavel?: boolean;
+  searchPlaceholder?: string;
 }
 
 const SEARCH_DEBOUNCE_MS = 350;
@@ -65,6 +68,8 @@ export default function SingleSelectWithSearch({
   dropdownZIndex = 200,
   fillContainer = false,
   dropdownInFlow = false,
+  dropdownRedimensionavel = false,
+  searchPlaceholder = 'Pesquisar...',
 }: SingleSelectWithSearchProps) {
   const buscaServidor = Boolean(onSearchAsync ?? onSearchChange);
   const minCharsBusca = minSearchChars ?? (buscaServidor ? 2 : 0);
@@ -75,6 +80,15 @@ export default function SingleSelectWithSearch({
   const [asyncOptions, setAsyncOptions] = useState<OptionItem[]>([]);
   const [asyncLoading, setAsyncLoading] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [tamanhoDropdown, setTamanhoDropdown] = useState<{ largura: number; altura: number } | null>(null);
+  const arrasteRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    largura: number;
+    altura: number;
+  } | null>(null);
   const inputSearchRef = useRef<HTMLInputElement>(null);
   const onSearchChangeRef = useRef(onSearchChange);
   onSearchChangeRef.current = onSearchChange;
@@ -153,6 +167,90 @@ export default function SingleSelectWithSearch({
     };
   }, [open]);
 
+  const limitarTamanhoDropdown = (largura: number, altura: number) => {
+    const el = dropdownRef.current;
+    if (!el) return { largura, altura };
+    const rect = el.getBoundingClientRect();
+    const area = el.closest<HTMLElement>('[data-app-main-scroll]');
+    const direitaArea = area
+      ? area.getBoundingClientRect().left + area.clientLeft + area.clientWidth
+      : window.innerWidth;
+    const direita = Math.min(document.documentElement.clientWidth || window.innerWidth, direitaArea);
+    const larguraBase = ref.current?.getBoundingClientRect().width ?? rect.width;
+    const maxLargura = Math.max(1, Math.floor(direita - rect.left - 8));
+    const minLargura = Math.min(240, larguraBase, maxLargura);
+    const maxAltura = Math.max(200, window.innerHeight - 100);
+    return {
+      largura: Math.min(maxLargura, Math.max(minLargura, largura)),
+      altura: Math.min(maxAltura, Math.max(120, altura)),
+    };
+  };
+  const limitarTamanhoRef = useRef(limitarTamanhoDropdown);
+  limitarTamanhoRef.current = limitarTamanhoDropdown;
+
+  useEffect(() => {
+    if (!open || !dropdownRedimensionavel) {
+      arrasteRef.current = null;
+      return;
+    }
+    const ajustar = () => {
+      setTamanhoDropdown((atual) => {
+        if (!atual) return atual;
+        const novo = limitarTamanhoRef.current(atual.largura, atual.altura);
+        return novo.largura === atual.largura && novo.altura === atual.altura ? atual : novo;
+      });
+    };
+    ajustar();
+    window.addEventListener('resize', ajustar);
+    return () => window.removeEventListener('resize', ajustar);
+  }, [open, dropdownRedimensionavel]);
+
+  const iniciarRedimensionamento = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !dropdownRef.current) return;
+    e.preventDefault();
+    const rect = dropdownRef.current.getBoundingClientRect();
+    arrasteRef.current = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      largura: rect.width,
+      altura: rect.height,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const moverRedimensionamento = (e: React.PointerEvent<HTMLDivElement>) => {
+    const arraste = arrasteRef.current;
+    if (!arraste || arraste.pointerId !== e.pointerId) return;
+    const dx = e.clientX - arraste.x;
+    const dy = e.clientY - arraste.y;
+    if (dx === 0 && dy === 0) return;
+    setTamanhoDropdown(limitarTamanhoDropdown(arraste.largura + dx, arraste.altura + dy));
+  };
+
+  const finalizarRedimensionamento = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (arrasteRef.current?.pointerId !== e.pointerId) return;
+    arrasteRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const redimensionarPeloTeclado = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const passos: Record<string, [number, number]> = {
+      ArrowLeft: [-40, 0],
+      ArrowRight: [40, 0],
+      ArrowUp: [0, -40],
+      ArrowDown: [0, 40],
+    };
+    const passo = passos[e.key];
+    if (!passo || !dropdownRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = dropdownRef.current.getBoundingClientRect();
+    setTamanhoDropdown(limitarTamanhoDropdown(rect.width + passo[0], rect.height + passo[1]));
+  };
+
   const isSameOption = (a: OptionItem | null, b: OptionItem) => {
     if (!a) return false;
     if (a.uniqueKey != null && b.uniqueKey != null) return a.uniqueKey === b.uniqueKey;
@@ -213,7 +311,15 @@ export default function SingleSelectWithSearch({
           aria-haspopup="listbox"
           aria-label={label}
         >
-          <span className="min-w-0 flex-1 truncate">{labelText}</span>
+          <span
+            className={
+              dropdownRedimensionavel && value
+                ? 'min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'
+                : 'min-w-0 flex-1 truncate'
+            }
+          >
+            {labelText}
+          </span>
           <span className="text-slate-400 shrink-0">{open ? '▲' : '▼'}</span>
         </button>
         {mostrarLimpar && (
@@ -236,7 +342,19 @@ export default function SingleSelectWithSearch({
               ? 'relative mt-1 flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg dark:border-slate-600 dark:bg-slate-700'
               : 'absolute left-0 top-full mt-1 flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg dark:border-slate-600 dark:bg-slate-700'
           }
-          style={{ zIndex: dropdownZIndex, maxHeight: listMaxPx + 52 }}
+          ref={dropdownRef}
+          style={{
+            zIndex: dropdownZIndex,
+            maxHeight: listMaxPx + (dropdownRedimensionavel ? 80 : 52),
+            ...(dropdownRedimensionavel && tamanhoDropdown
+              ? {
+                  width: tamanhoDropdown.largura,
+                  height: tamanhoDropdown.altura,
+                  maxHeight: 'none',
+                  boxSizing: 'border-box' as const,
+                }
+              : {}),
+          }}
           role="listbox"
         >
           <form
@@ -252,7 +370,7 @@ export default function SingleSelectWithSearch({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
-              placeholder="Pesquisar..."
+              placeholder={searchPlaceholder}
               aria-label={label ? `Buscar em ${label}` : 'Buscar'}
               role="combobox"
               aria-autocomplete="list"
@@ -260,8 +378,16 @@ export default function SingleSelectWithSearch({
             />
           </form>
           <div
-            className="overflow-y-auto overflow-x-hidden py-1 [overflow-anchor:none]"
-            style={{ maxHeight: listMaxPx, minHeight: '2.5rem' }}
+            className={
+              dropdownRedimensionavel
+                ? 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1 [overflow-anchor:none]'
+                : 'overflow-y-auto overflow-x-hidden py-1 [overflow-anchor:none]'
+            }
+            style={
+              dropdownRedimensionavel && tamanhoDropdown
+                ? { minHeight: 0 }
+                : { maxHeight: listMaxPx, minHeight: '2.5rem' }
+            }
           >
             {termoCurto ? (
               <p className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">
@@ -286,9 +412,23 @@ export default function SingleSelectWithSearch({
                   role="option"
                   aria-selected={value ? isSameOption(value, opt) : false}
                 >
-                  <span className="block truncate">{opt.nome}</span>
+                  <span
+                    className={
+                      dropdownRedimensionavel
+                        ? 'block whitespace-normal [overflow-wrap:anywhere]'
+                        : 'block truncate'
+                    }
+                  >
+                    {opt.nome}
+                  </span>
                   {opt.descricao && (
-                    <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                    <span
+                      className={`${
+                        dropdownRedimensionavel
+                          ? 'block whitespace-normal [overflow-wrap:anywhere]'
+                          : 'block truncate'
+                      } text-xs text-slate-500 dark:text-slate-400`}
+                    >
                       {opt.descricao}
                     </span>
                   )}
@@ -296,6 +436,40 @@ export default function SingleSelectWithSearch({
               ))
             )}
           </div>
+          {dropdownRedimensionavel && (
+            <div
+              role="separator"
+              tabIndex={0}
+              aria-label={`Redimensionar lista de ${label}`}
+              aria-orientation="horizontal"
+              title="Arraste para aumentar ou diminuir a lista. Clique duas vezes para restaurar o tamanho inicial."
+              onPointerDown={iniciarRedimensionamento}
+              onPointerMove={moverRedimensionamento}
+              onPointerUp={finalizarRedimensionamento}
+              onPointerCancel={finalizarRedimensionamento}
+              onLostPointerCapture={() => {
+                arrasteRef.current = null;
+              }}
+              onKeyDown={redimensionarPeloTeclado}
+              onDoubleClick={() => setTamanhoDropdown(null)}
+              className="flex h-7 shrink-0 cursor-nwse-resize touch-none select-none items-center justify-between gap-2 border-t border-slate-200 px-2 text-xs text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-600"
+            >
+              <span className="truncate">Arraste para redimensionar</span>
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                className="shrink-0"
+              >
+                <path d="M12 4 4 12M12 8l-4 4M12 12h.01" />
+              </svg>
+            </div>
+          )}
         </div>
       )}
     </div>

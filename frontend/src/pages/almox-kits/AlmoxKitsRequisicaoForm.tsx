@@ -144,7 +144,9 @@ export default function AlmoxKitsRequisicaoForm({
         ) : (
           <SingleSelectWithSearch
             label="Setor requisitante"
-            placeholder="Busque o setor de produção. Use % como curinga."
+            placeholder="Selecione o setor de produção"
+            searchPlaceholder="Pesquisar setor..."
+            dropdownRedimensionavel
             options={opcoesSetor}
             value={setorSelecionado}
             onChange={(opcao) => setSetorId(opcao ? opcao.id : '')}
@@ -160,7 +162,9 @@ export default function AlmoxKitsRequisicaoForm({
         ) : (
           <SingleSelectWithSearch
             label="Kit"
-            placeholder="Busque pelo código ou descrição. Use % como curinga."
+            placeholder="Selecione um kit"
+            searchPlaceholder="Pesquisar por código ou descrição..."
+            dropdownRedimensionavel
             options={opcoesKit}
             value={kitSelecionado}
             onChange={(opcao) => setKitId(opcao ? opcao.id : '')}
