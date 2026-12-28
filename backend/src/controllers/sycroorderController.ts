@@ -574,15 +574,16 @@ export async function getOrders(req: Request, res: Response): Promise<void> {
 
     let readOrderIds = new Set<number>();
     if (currentUserId != null && ordersParaListar.length > 0) {
+      // Não filtrar por `order_id IN (...)` + `read_at NOT NULL`: com ~1000 cards o SQLite
+      // estoura o limite de parâmetros (Prisma P2029) e a lista inteira volta 503.
+      const idsNaLista = new Set(ordersParaListar.map((o) => o.id));
       const reads = await prisma.sycroOrderOrderRead.findMany({
-        where: {
-          user_id: currentUserId,
-          order_id: { in: ordersParaListar.map((o) => o.id) },
-          read_at: { not: null },
-        },
-        select: { order_id: true },
+        where: { user_id: currentUserId },
+        select: { order_id: true, read_at: true },
       });
-      readOrderIds = new Set(reads.map((r) => r.order_id));
+      readOrderIds = new Set(
+        reads.filter((r) => r.read_at != null && idsNaLista.has(r.order_id)).map((r) => r.order_id)
+      );
     }
 
     const pdToRows = new Map<string, Array<Record<string, unknown>>>();
