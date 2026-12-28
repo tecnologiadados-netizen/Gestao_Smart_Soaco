@@ -1337,7 +1337,9 @@ export default function AlmoxKitsPage() {
                 <h2 className="text-sm font-semibold">Apontar kit montado</h2>
                 <SingleSelectWithSearch
                   label="Kit"
-                  placeholder="Busque pelo código ou descrição. Use % como curinga."
+                  placeholder="Selecione um kit"
+                  searchPlaceholder="Pesquisar por código ou descrição..."
+                  dropdownRedimensionavel
                   options={opcoesKit}
                   value={kitSelecionado}
                   onChange={(opcao) => setKitId(opcao ? opcao.id : '')}
