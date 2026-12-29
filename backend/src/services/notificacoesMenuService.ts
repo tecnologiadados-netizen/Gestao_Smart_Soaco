@@ -74,6 +74,30 @@ function plural(n: number, um: string, varios: string): string {
   return `${n} ${n === 1 ? um : varios}`;
 }
 
+function loginNaLista(login: string, valores: Array<string | null | undefined>): boolean {
+  const alvo = login.trim().toLowerCase();
+  if (!alvo) return false;
+  return valores.some((v) => String(v ?? '').trim().toLowerCase() === alvo);
+}
+
+function idsJson(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return [
+      ...new Set(
+        parsed
+          .map((v) => Number(v))
+          .filter((n) => Number.isFinite(n) && n > 0)
+          .map((n) => Math.trunc(n)),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 function item(path: string, resumo: string, chavePartes: Array<string | number>): NotificacaoMenuItem {
   return { path, resumo, chave: `${path}:${chavePartes.join(':')}` };
 }
@@ -87,6 +111,24 @@ export function documentoValidadeEmAlerta(
   if (!validade?.ativa || !validade.dataValidade) return false;
   const dias = calcularDiasRestantes(validade.dataValidade, hoje);
   return dias !== null && dias <= JANELA_ALERTA_DIAS;
+}
+
+/** Mesmos destinatários do e-mail de validade: elaborador da versão atual ou lista de aviso. */
+export function documentoValidadeDestinadoAoLogin(
+  login: string,
+  doc: {
+    validadeJson?: string | null;
+    publicacaoJson?: string | null;
+    permissoesJson?: string | null;
+    elaboradorLogin?: string | null;
+  },
+  hoje = new Date(),
+): boolean {
+  if (!documentoValidadeEmAlerta(doc.validadeJson, hoje)) return false;
+  const publicacao = parseJson<{ avisarPorEmail?: boolean }>(doc.publicacaoJson);
+  if (publicacao?.avisarPorEmail === false) return false;
+  const permissoes = parseJson<{ avisoPublicacaoEmailIds?: string[] }>(doc.permissoesJson);
+  return loginNaLista(login, [doc.elaboradorLogin, ...(permissoes?.avisoPublicacaoEmailIds ?? [])]);
 }
 
 export function equipamentoCalibracaoEmAlerta(
@@ -138,18 +180,32 @@ async function qualidadeDocumentosPendentes(
 ): Promise<NotificacaoMenuItem | null> {
   if (!tem(perms, PERMISSOES.QUALIDADE_VER, PERMISSOES.QUALIDADE_DOCUMENTOS)) return null;
 
-  const tarefaWhere = tem(perms, PERMISSOES.QUALIDADE_VER)
-    ? { concluida: false, tipo: { in: [...TIPOS_TAREFA_WORKFLOW] } }
-    : { concluida: false, tipo: { in: [...TIPOS_TAREFA_WORKFLOW] }, responsavelLogin: login };
-
   const [tarefas, docs] = await Promise.all([
-    prisma.sgqTarefa.count({ where: tarefaWhere }),
+    prisma.sgqTarefa.count({
+      where: {
+        concluida: false,
+        tipo: { in: [...TIPOS_TAREFA_WORKFLOW] },
+        responsavelLogin: login,
+      },
+    }),
     prisma.sgqDocumento.findMany({
       where: { status: 'vigente' },
-      select: { validadeJson: true },
+      select: {
+        validadeJson: true,
+        publicacaoJson: true,
+        permissoesJson: true,
+        versoes: { orderBy: { createdAt: 'desc' }, take: 1, select: { elaboradorLogin: true } },
+      },
     }),
   ]);
-  const docsAlerta = docs.filter((d) => documentoValidadeEmAlerta(d.validadeJson)).length;
+  const docsAlerta = docs.filter((d) =>
+    documentoValidadeDestinadoAoLogin(login, {
+      validadeJson: d.validadeJson,
+      publicacaoJson: d.publicacaoJson,
+      permissoesJson: d.permissoesJson,
+      elaboradorLogin: d.versoes[0]?.elaboradorLogin,
+    }),
+  ).length;
   if (tarefas === 0 && docsAlerta === 0) return null;
 
   const partes: string[] = [];
@@ -162,10 +218,13 @@ async function qualidadeDocumentosPendentes(
   return item('/qualidade/documentos', partes.join(' e '), [docsAlerta, tarefas]);
 }
 
-async function qualidadeCalibracoesPendentes(perms: Perms): Promise<NotificacaoMenuItem | null> {
+async function qualidadeCalibracoesPendentes(
+  login: string,
+  perms: Perms,
+): Promise<NotificacaoMenuItem | null> {
   if (!tem(perms, PERMISSOES.QUALIDADE_VER, PERMISSOES.QUALIDADE_CALIBRACOES)) return null;
   const eqs = await prisma.sgqEquipamento.findMany({
-    where: { ativo: true },
+    where: { ativo: true, responsavelLogin: login },
     select: {
       proximaCalibracao: true,
       ultimaCalibracao: true,
@@ -183,7 +242,10 @@ async function qualidadeCalibracoesPendentes(perms: Perms): Promise<NotificacaoM
   );
 }
 
-async function qualidadeRegistrosPendentes(perms: Perms): Promise<NotificacaoMenuItem | null> {
+async function qualidadeRegistrosPendentes(
+  login: string,
+  perms: Perms,
+): Promise<NotificacaoMenuItem | null> {
   const tipos: string[] = [];
   if (tem(perms, PERMISSOES.QUALIDADE_VER, PERMISSOES.QUALIDADE_REGISTROS, PERMISSOES.QUALIDADE_REGISTROS_RNC)) {
     tipos.push('rnc');
@@ -193,7 +255,7 @@ async function qualidadeRegistrosPendentes(perms: Perms): Promise<NotificacaoMen
   }
   if (tipos.length === 0) return null;
   const n = await prisma.sgqRegistro.count({
-    where: { tipo: { in: tipos }, status: { not: 'encerrado' } },
+    where: { tipo: { in: tipos }, status: { not: 'encerrado' }, responsavelLogin: login },
   });
   if (n === 0) return null;
   return item(
@@ -252,7 +314,11 @@ async function recebimentoDigitacaoPendente(
   );
 }
 
-async function doubleCheckPendente(perms: Perms): Promise<NotificacaoMenuItem | null> {
+async function doubleCheckPendente(
+  usuarioId: number | null,
+  perms: Perms,
+): Promise<NotificacaoMenuItem | null> {
+  if (usuarioId == null) return null;
   if (
     !tem(
       perms,
@@ -263,7 +329,12 @@ async function doubleCheckPendente(perms: Perms): Promise<NotificacaoMenuItem | 
   ) {
     return null;
   }
-  const n = await prisma.doubleCheckInTarefaItem.count({ where: { status: 'pendente' } });
+  const n = await prisma.doubleCheckInTarefaItem.count({
+    where: {
+      status: 'pendente',
+      tarefa: { destinatarios: { some: { usuarioId } } },
+    },
+  });
   if (n === 0) return null;
   return item(
     '/compras/double-checkin',
@@ -307,7 +378,23 @@ async function suporteNaoLidas(
   );
 }
 
-async function crmPendente(perms: Perms): Promise<NotificacaoMenuItem | null> {
+async function usuarioRecebeAlertaCrmCredito(usuarioId: number): Promise<boolean> {
+  const row = await prisma.crmCreditoPendenciaEmailConfig.findUnique({ where: { id: 1 } });
+  if (!row) return false;
+  const ids = new Set([
+    ...idsJson(row.destinatariosTo),
+    ...idsJson(row.destinatariosCc),
+    ...idsJson(row.destinatariosGestorTo),
+    ...idsJson(row.destinatariosGestorCc),
+  ]);
+  return ids.has(usuarioId);
+}
+
+async function crmPendente(
+  usuarioId: number | null,
+  perms: Perms,
+): Promise<NotificacaoMenuItem | null> {
+  if (usuarioId == null) return null;
   if (
     !tem(
       perms,
@@ -320,12 +407,15 @@ async function crmPendente(perms: Perms): Promise<NotificacaoMenuItem | null> {
   ) {
     return null;
   }
+  const recebeCredito = await usuarioRecebeAlertaCrmCredito(usuarioId);
   const [credito, inadimplente] = await Promise.all([
-    prisma.crmCreditoPendencia.count({
-      where: { encerrada: false, arquivadaEm: null, acao: null },
-    }),
+    recebeCredito
+      ? prisma.crmCreditoPendencia.count({
+          where: { encerrada: false, arquivadaEm: null, acao: null },
+        })
+      : Promise.resolve(0),
     prisma.crmInadimplenteTarefa.count({
-      where: { status: { not: 'concluida' } },
+      where: { status: { not: 'concluida' }, responsavelUsuarioId: usuarioId },
     }),
   ]);
   if (credito === 0 && inadimplente === 0) return null;
@@ -363,14 +453,14 @@ export async function listarNotificacoesMenu(login: string): Promise<Notificacao
 
   const checks = await Promise.all([
     seguro('documentos', () => qualidadeDocumentosPendentes(login, perms)),
-    seguro('calibracoes', () => qualidadeCalibracoesPendentes(perms)),
-    seguro('registros', () => qualidadeRegistrosPendentes(perms)),
+    seguro('calibracoes', () => qualidadeCalibracoesPendentes(login, perms)),
+    seguro('registros', () => qualidadeRegistrosPendentes(login, perms)),
     seguro('mesa', () => recebimentoMesaPendente(usuarioId, perms, isMaster)),
     seguro('digitacao', () => recebimentoDigitacaoPendente(usuarioId, perms, isMaster)),
-    seguro('double-checkin', () => doubleCheckPendente(perms)),
+    seguro('double-checkin', () => doubleCheckPendente(usuarioId, perms)),
     seguro('sycro', () => sycroNaoLidas(usuarioId, perms)),
     seguro('suporte', () => suporteNaoLidas(login, perms, isMaster)),
-    seguro('crm', () => crmPendente(perms)),
+    seguro('crm', () => crmPendente(usuarioId, perms)),
     seguro('faltas', () => rhFaltasPendente(perms)),
   ]);
 

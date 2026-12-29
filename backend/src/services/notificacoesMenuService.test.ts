@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { documentoValidadeEmAlerta, equipamentoCalibracaoEmAlerta } from './notificacoesMenuService.js';
+import {
+  documentoValidadeDestinadoAoLogin,
+  documentoValidadeEmAlerta,
+  equipamentoCalibracaoEmAlerta,
+} from './notificacoesMenuService.js';
 
 const HOJE = new Date('2026-12-21T12:00:00');
 
@@ -24,6 +28,37 @@ describe('documentoValidadeEmAlerta', () => {
       documentoValidadeEmAlerta(JSON.stringify({ ativa: false, dataValidade: '2026-12-21' }), HOJE),
     ).toBe(false);
     expect(documentoValidadeEmAlerta(null, HOJE)).toBe(false);
+  });
+});
+
+describe('documentoValidadeDestinadoAoLogin', () => {
+  const validade = JSON.stringify({ ativa: true, dataValidade: '2026-12-21' });
+
+  it('só acusa validade para elaborador ou lista de aviso do documento', () => {
+    expect(
+      documentoValidadeDestinadoAoLogin(
+        'davi.lucas',
+        { validadeJson: validade, elaboradorLogin: 'davi.lucas' },
+        HOJE,
+      ),
+    ).toBe(true);
+    expect(
+      documentoValidadeDestinadoAoLogin(
+        'davi.lucas',
+        {
+          validadeJson: validade,
+          permissoesJson: JSON.stringify({ avisoPublicacaoEmailIds: ['davi.lucas'] }),
+        },
+        HOJE,
+      ),
+    ).toBe(true);
+    expect(
+      documentoValidadeDestinadoAoLogin(
+        'davi.lucas',
+        { validadeJson: validade, elaboradorLogin: 'outro.usuario' },
+        HOJE,
+      ),
+    ).toBe(false);
   });
 });
 
