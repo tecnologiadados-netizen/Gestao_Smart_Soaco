@@ -43,6 +43,7 @@ import producaoCamasiRoutes from './routes/producaoCamasiRoutes.js';
 import lojaEstoqueKitsRoutes from './routes/lojaEstoqueKitsRoutes.js';
 import almoxKitsRoutes from './routes/almoxKitsRoutes.js';
 import recebimentoRoutes from './routes/recebimentoRoutes.js';
+import otimizaPublicRoutes from './routes/otimizaPublicRoutes.js';
 import { csrfProtect } from './middleware/csrf.js';
 import { getDoubleCheckInConferenciaPagina } from './controllers/doubleCheckInConferenciaPaginaController.js';
 import { getDoubleCheckInEvidenciaPublica } from './controllers/doubleCheckInController.js';
@@ -138,7 +139,7 @@ app.use(
     origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-csrf-token', 'X-Api-Key', 'Accept'],
   })
 );
 
@@ -204,6 +205,8 @@ app.use('/api/producao-camasi', producaoCamasiRoutes);
 app.use('/api/loja/estoque-kits', lojaEstoqueKitsRoutes);
 app.use('/api/almox-kits', almoxKitsRoutes);
 app.use('/api/recebimento', recebimentoRoutes);
+// Otimiza consulta a previsão atual do Gerenciador (chave X-Api-Key, sem login).
+app.use('/api/public/otimiza', otimizaPublicRoutes);
 
 // Header em todas as respostas para conferir na outra máquina se está rodando o build novo
 export const BUILD_ID = 'pedidos-no-csrf-v1';
