@@ -137,6 +137,12 @@ export const JUSTIFICATIVA_SEED: readonly JustificativaSeed[] = [
     campos: ['condicao_pagamento'],
   },
   {
+    codigo: 'boleto_fisico_anexado_nf',
+    label: 'Boleto que chegou fisicamente anexado na NF',
+    sortOrder: 46,
+    campos: ['condicao_pagamento'],
+  },
+  {
     codigo: 'condicao_pagamento',
     label: 'Condição de pagamento divergente',
     sortOrder: 43,

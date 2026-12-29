@@ -130,11 +130,18 @@ function fmtAliquotaIpi(n: number | null | undefined): string {
 
 const CODIGO_PAGO_DINHEIRO = 'pago_em_dinheiro_fatura_equivocada';
 const LABEL_PAGO_DINHEIRO = 'Pago em dinheiro, fornecedor lançou fatura equivocadamente';
+const CODIGO_BOLETO_FISICO = 'boleto_fisico_anexado_nf';
+const LABEL_BOLETO_FISICO = 'Boleto que chegou fisicamente anexado na NF';
+const JUSTIFICATIVAS_PAGAMENTO_ABONAM = [
+  { codigo: CODIGO_PAGO_DINHEIRO, label: LABEL_PAGO_DINHEIRO, fallback: 'pago-dinheiro-local' },
+  { codigo: CODIGO_BOLETO_FISICO, label: LABEL_BOLETO_FISICO, fallback: 'boleto-fisico-local' },
+] as const;
 const JUSTIFICATIVAS_QUE_ABONAM = [
   'arredondamento',
   'ipi_reflexo',
   'pedido_faturado_parcial',
   CODIGO_PAGO_DINHEIRO,
+  CODIGO_BOLETO_FISICO,
 ] as const;
 
 const inputClass =
@@ -582,7 +589,7 @@ export default function DoubleCheckInComparativoPcTab({
   const [faturadoParcialNaoKeys, setFaturadoParcialNaoKeys] = useState<Set<string>>(
     () => new Set()
   );
-  const [pagoDinheiroKeys, setPagoDinheiroKeys] = useState<Set<string>>(() => new Set());
+  const [pagamentoAbonadoKeys, setPagamentoAbonadoKeys] = useState<Set<string>>(() => new Set());
   const [justificativaChamadoId, setJustificativaChamadoId] = useState<number | ''>('');
   const [opcaoId, setOpcaoId] = useState<number | ''>('');
   const [obs, setObs] = useState('');
@@ -828,12 +835,12 @@ export default function DoubleCheckInComparativoPcTab({
     if (conferido && existente?.vigente !== false) return;
     const salva = solicitacaoMap.get(chave);
     const marcadoParcial = campo === 'qtde' && faturadoParcialKeys.has(chave);
-    const marcadoPagoDinheiro =
-      campo === 'condicao_pagamento' && pagoDinheiroKeys.has(chave);
+    const marcadoPagamentoAbonado =
+      campo === 'condicao_pagamento' && pagamentoAbonadoKeys.has(chave);
     const benigna =
       opts?.forcarBenigna ||
       marcadoParcial ||
-      marcadoPagoDinheiro ||
+      marcadoPagamentoAbonado ||
       linha.naturezaDivergencias?.[campo] === 'benigna';
     const chamadoFinalizado =
       salva?.status === 'completed' || salva?.status === 'cancelled';
@@ -886,9 +893,9 @@ export default function DoubleCheckInComparativoPcTab({
     });
   };
 
-  const marcarPagoEmDinheiro = (linha: DoubleCheckInComparativoLinha) => {
+  const marcarPagamentoAbonado = (linha: DoubleCheckInComparativoLinha, codigo: string) => {
     const idPc = linha.idPedidoCompra ?? null;
-    setPagoDinheiroKeys((prev) => {
+    setPagamentoAbonadoKeys((prev) => {
       const next = new Set(prev);
       for (const item of linhas) {
         if ((item.idPedidoCompra ?? null) !== idPc) continue;
@@ -898,7 +905,7 @@ export default function DoubleCheckInComparativoPcTab({
       }
       return next;
     });
-    const opcao = justificativas.find((j) => j.codigo === CODIGO_PAGO_DINHEIRO);
+    const opcao = justificativas.find((j) => j.codigo === codigo);
     setChamadoAlvo(null);
     setJustificativaChamadoId('');
     abrirJustificativa(linha, 'condicao_pagamento', 'aceita', {
@@ -937,7 +944,7 @@ export default function DoubleCheckInComparativoPcTab({
           )
         )) ||
       (draft.campo === 'condicao_pagamento' &&
-        pagoDinheiroKeys.has(
+        pagamentoAbonadoKeys.has(
           chaveDecisao(
             draft.linha.idItemDocumentoEstoque,
             draft.linha.idItemPedidoCompra,
@@ -1273,9 +1280,9 @@ export default function DoubleCheckInComparativoPcTab({
       faturadoParcialKeys.has(
         chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
       );
-    const marcadoPagoDinheiro =
+    const marcadoPagamentoAbonado =
       c.id === 'condicao_pagamento' &&
-      pagoDinheiroKeys.has(
+      pagamentoAbonadoKeys.has(
         chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'condicao_pagamento')
       );
     const aceitoFaturadoParcial =
@@ -1288,7 +1295,7 @@ export default function DoubleCheckInComparativoPcTab({
     const natureza = aliquotaIpiMaiorNaNota
       ? 'real'
       : marcadoFaturadoParcial ||
-          marcadoPagoDinheiro ||
+          marcadoPagamentoAbonado ||
           (decVigente &&
             (JUSTIFICATIVAS_QUE_ABONAM as readonly string[]).includes(
               decVigente.justificativaCodigo
@@ -2497,32 +2504,34 @@ export default function DoubleCheckInComparativoPcTab({
                           setJustificativaChamadoId('');
                           return;
                         }
-                        const opcao = justificativas.find((j) => j.codigo === CODIGO_PAGO_DINHEIRO);
-                        if (opcao && String(opcao.id) === valor) {
-                          setJustificativaChamadoId(opcao.id);
-                          marcarPagoEmDinheiro(chamadoAlvo.linha);
+                        const local = JUSTIFICATIVAS_PAGAMENTO_ABONAM.find((j) => j.fallback === valor);
+                        if (local) {
+                          marcarPagamentoAbonado(chamadoAlvo.linha, local.codigo);
                           return;
                         }
-                        if (valor === 'pago-dinheiro-local') {
-                          marcarPagoEmDinheiro(chamadoAlvo.linha);
+                        const opcao = justificativas.find((j) => String(j.id) === valor);
+                        if (
+                          opcao &&
+                          JUSTIFICATIVAS_PAGAMENTO_ABONAM.some((j) => j.codigo === opcao.codigo)
+                        ) {
+                          setJustificativaChamadoId(opcao.id);
+                          marcarPagamentoAbonado(chamadoAlvo.linha, opcao.codigo);
                         }
                       }}
                     >
                       <option value="">Selecione…</option>
-                      {justificativas
-                        .filter((j) => j.codigo === CODIGO_PAGO_DINHEIRO)
-                        .map((j) => (
-                          <option key={j.id} value={j.id}>
-                            {j.label}
+                      {JUSTIFICATIVAS_PAGAMENTO_ABONAM.map((item) => {
+                        const opcao = justificativas.find((j) => j.codigo === item.codigo);
+                        return (
+                          <option key={item.codigo} value={opcao ? String(opcao.id) : item.fallback}>
+                            {opcao?.label ?? item.label}
                           </option>
-                        ))}
-                      {!justificativas.some((j) => j.codigo === CODIGO_PAGO_DINHEIRO) ? (
-                        <option value="pago-dinheiro-local">{LABEL_PAGO_DINHEIRO}</option>
-                      ) : null}
+                        );
+                      })}
                     </select>
                     <p className="mt-1 text-[11px] leading-relaxed text-emerald-800 dark:text-emerald-200">
-                      Ao selecionar esta justificativa, a divergência de pagamento fica benigna e o
-                      chamado do Otimiza deixa de ser obrigatório.
+                      Ao selecionar uma destas justificativas, a divergência de pagamento fica benigna
+                      e o chamado do Otimiza deixa de ser obrigatório.
                     </p>
                   </div>
                 )}

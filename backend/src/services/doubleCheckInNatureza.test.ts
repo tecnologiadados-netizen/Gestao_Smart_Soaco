@@ -391,6 +391,16 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('real');
   });
 
+  it('abona o pagamento quando o boleto chegou fisicamente anexado na NF', () => {
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { prazosDiasNF: [0], prazosDiasPC: [28] },
+        campo: 'condicao_pagamento',
+        justificativaCodigo: 'boleto_fisico_anexado_nf',
+      })
+    ).toBe('benigna');
+  });
+
   it('classifica como benigna quando o pedido de compra não tem data base', () => {
     const linha = {
       dataBaseParcelasNF: '2026-11-26',

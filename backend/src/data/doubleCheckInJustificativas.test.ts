@@ -35,6 +35,15 @@ describe('justificativas do Double Check', () => {
           s.label === 'Pago em dinheiro, fornecedor lançou fatura equivocadamente'
       )
     ).toBe(true);
+    expect(justificativaAplicavelAoCampo('boleto_fisico_anexado_nf', 'condicao_pagamento')).toBe(true);
+    expect(justificativaAplicavelAoCampo('boleto_fisico_anexado_nf', 'qtde')).toBe(false);
+    expect(
+      JUSTIFICATIVA_SEED.some(
+        (s) =>
+          s.codigo === 'boleto_fisico_anexado_nf' &&
+          s.label === 'Boleto que chegou fisicamente anexado na NF'
+      )
+    ).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'ipi')).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'valor_unitario')).toBe(false);
   });
