@@ -1489,7 +1489,8 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
       (campo === 'qtde' && justificativaOpcao?.codigo === 'pedido_faturado_parcial') ||
       (campo === 'condicao_pagamento' &&
         (justificativaOpcao?.codigo === 'pago_em_dinheiro_fatura_equivocada' ||
-          justificativaOpcao?.codigo === 'boleto_fisico_anexado_nf'));
+          justificativaOpcao?.codigo === 'boleto_fisico_anexado_nf' ||
+          justificativaOpcao?.codigo === 'quitada_no_faturamento'));
     if (decisaoRaw === 'aceita') {
       const precisaNatureza =
         dispensarOtimiza || !String(observacao ?? '').trim();

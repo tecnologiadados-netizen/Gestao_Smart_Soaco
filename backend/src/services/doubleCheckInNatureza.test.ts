@@ -401,6 +401,16 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
   });
 
+  it('abona o pagamento quando a nota foi quitada no ato do faturamento', () => {
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { prazosDiasNF: [0], prazosDiasPC: [28] },
+        campo: 'condicao_pagamento',
+        justificativaCodigo: 'quitada_no_faturamento',
+      })
+    ).toBe('benigna');
+  });
+
   it('classifica como benigna quando o pedido de compra não tem data base', () => {
     const linha = {
       dataBaseParcelasNF: '2026-11-26',

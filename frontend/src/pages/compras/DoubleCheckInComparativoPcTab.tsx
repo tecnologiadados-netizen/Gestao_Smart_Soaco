@@ -132,9 +132,17 @@ const CODIGO_PAGO_DINHEIRO = 'pago_em_dinheiro_fatura_equivocada';
 const LABEL_PAGO_DINHEIRO = 'Pago em dinheiro, fornecedor lançou fatura equivocadamente';
 const CODIGO_BOLETO_FISICO = 'boleto_fisico_anexado_nf';
 const LABEL_BOLETO_FISICO = 'Boleto que chegou fisicamente anexado na NF';
+const CODIGO_QUITADA_FATURAMENTO = 'quitada_no_faturamento';
+const LABEL_QUITADA_FATURAMENTO =
+  'Quitada no ato do faturamento, parcelas da NF desconsideradas';
 const JUSTIFICATIVAS_PAGAMENTO_ABONAM = [
   { codigo: CODIGO_PAGO_DINHEIRO, label: LABEL_PAGO_DINHEIRO, fallback: 'pago-dinheiro-local' },
   { codigo: CODIGO_BOLETO_FISICO, label: LABEL_BOLETO_FISICO, fallback: 'boleto-fisico-local' },
+  {
+    codigo: CODIGO_QUITADA_FATURAMENTO,
+    label: LABEL_QUITADA_FATURAMENTO,
+    fallback: 'quitada-faturamento-local',
+  },
 ] as const;
 const JUSTIFICATIVAS_QUE_ABONAM = [
   'arredondamento',
@@ -142,6 +150,7 @@ const JUSTIFICATIVAS_QUE_ABONAM = [
   'pedido_faturado_parcial',
   CODIGO_PAGO_DINHEIRO,
   CODIGO_BOLETO_FISICO,
+  CODIGO_QUITADA_FATURAMENTO,
 ] as const;
 
 const inputClass =

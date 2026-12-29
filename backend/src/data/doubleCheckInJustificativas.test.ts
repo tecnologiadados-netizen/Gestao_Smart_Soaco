@@ -44,6 +44,15 @@ describe('justificativas do Double Check', () => {
           s.label === 'Boleto que chegou fisicamente anexado na NF'
       )
     ).toBe(true);
+    expect(justificativaAplicavelAoCampo('quitada_no_faturamento', 'condicao_pagamento')).toBe(true);
+    expect(justificativaAplicavelAoCampo('quitada_no_faturamento', 'qtde')).toBe(false);
+    expect(
+      JUSTIFICATIVA_SEED.some(
+        (s) =>
+          s.codigo === 'quitada_no_faturamento' &&
+          s.label === 'Quitada no ato do faturamento, parcelas da NF desconsideradas'
+      )
+    ).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'ipi')).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'valor_unitario')).toBe(false);
   });

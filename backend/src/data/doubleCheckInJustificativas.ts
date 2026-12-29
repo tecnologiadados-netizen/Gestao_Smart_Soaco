@@ -143,6 +143,12 @@ export const JUSTIFICATIVA_SEED: readonly JustificativaSeed[] = [
     campos: ['condicao_pagamento'],
   },
   {
+    codigo: 'quitada_no_faturamento',
+    label: 'Quitada no ato do faturamento, parcelas da NF desconsideradas',
+    sortOrder: 47,
+    campos: ['condicao_pagamento'],
+  },
+  {
     codigo: 'condicao_pagamento',
     label: 'Condição de pagamento divergente',
     sortOrder: 43,

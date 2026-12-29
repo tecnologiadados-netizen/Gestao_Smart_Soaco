@@ -64,6 +64,7 @@ const JUSTIFICATIVAS_BENIGNAS = new Set([
   'ipi_reflexo',
   'boleto_fisico_anexado_nf',
   'pago_em_dinheiro_fatura_equivocada',
+  'quitada_no_faturamento',
   'pedido_faturado_parcial',
 ]);
 
