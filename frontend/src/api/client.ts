@@ -74,6 +74,15 @@ export function getStoredToken(): string | null {
   }
 }
 
+/** Remove o JWT local e avisa a árvore React que a sessão acabou. */
+export function clearStoredSession(): void {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {}
+  setAuthToken(null);
+  notifySessionCleared();
+}
+
 /** Converte falhas de rede do browser em mensagem compreensível (evita "Failed to fetch" cru). */
 export function toApiError(e: unknown): Error {
   const msg = e instanceof Error ? e.message : String(e);
@@ -132,13 +141,10 @@ export async function apiFetch(
   } catch (e) {
     throw toApiError(e);
   }
-  // 401 em /api/me é tratado pelo AuthContext (evita limpar sessão em cascata no console)
-  if (res.status === 401 && !path.startsWith('/api/me')) {
-    try {
-      sessionStorage.removeItem(TOKEN_KEY);
-      setAuthToken(null);
-    } catch {}
-    notifySessionCleared();
+  // 401 em rota autenticada encerra a sessão. Login inválido não entra aqui.
+  // Sem isso, /api/me 401 limpava o perfil e o Layout ficava autenticado e vazio.
+  if (res.status === 401 && !isAuthRoute) {
+    clearStoredSession();
   }
   return res;
 }

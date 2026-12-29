@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { getMe } from '../api/auth';
-import { getStoredToken, SESSION_CLEARED_EVENT } from '../api/client';
+import { clearStoredSession, SESSION_CLEARED_EVENT } from '../api/client';
 import { clearRhUiSessionCache } from '../modules/rh/lib/clear-rh-ui-session-cache';
 import { touchLastActivity } from '../utils/sessaoInatividade';
 import type { CodigoPermissao } from '../config/permissoes';
@@ -22,6 +22,8 @@ interface AuthContextValue {
   logoutInatividadeMinutos: number | null;
   /** True após a primeira tentativa de carregar o perfil (independente de sucesso/falha). */
   profileLoaded: boolean;
+  /** Falha ao carregar /api/me depois das tentativas; a tela inicial usa isso para não ficar em branco. */
+  profileError: string | null;
   hasPermission: (codigo: CodigoPermissao) => boolean;
   setUser: (
     login: string | null,
@@ -51,6 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [recebeEmailQualidade, setRecebeEmailQualidade] = useState(false);
   const [logoutInatividadeMinutos, setLogoutInatividadeMinutos] = useState<number | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const perfilOkRef = useRef(false);
 
   const clearUser = useCallback(() => {
     setLogin(null);
@@ -64,42 +68,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsMaster(false);
     setRecebeEmailQualidade(false);
     setLogoutInatividadeMinutos(null);
+    setProfileError(null);
+    perfilOkRef.current = false;
   }, []);
 
   const refreshUser = useCallback(async () => {
-    try {
-      const me = await getMe();
-      const minutosInatividade =
-        me.logoutInatividadeMinutos != null && me.logoutInatividadeMinutos > 0 ? me.logoutInatividadeMinutos : null;
-      // Sessão validada pelo backend: sincroniza timestamp local para o timer de inatividade.
-      if (me.login && minutosInatividade != null) {
-        touchLastActivity(me.login);
+    const tentar = async (tentativa: number): Promise<void> => {
+      try {
+        const me = await getMe();
+        const minutosInatividade =
+          me.logoutInatividadeMinutos != null && me.logoutInatividadeMinutos > 0 ? me.logoutInatividadeMinutos : null;
+        // Sessão validada pelo backend: sincroniza timestamp local para o timer de inatividade.
+        if (me.login && minutosInatividade != null) {
+          touchLastActivity(me.login);
+        }
+        setLogin(me.login ?? null);
+        setNome(me.nome ?? null);
+        setGrupo(me.grupo ?? null);
+        setTimeComercial(me.timeComercial === 'so_aco' || me.timeComercial === 'lojas' ? me.timeComercial : 'nao');
+        setIsCommercialTeam(!!me.isCommercialTeam || me.timeComercial === 'so_aco' || me.timeComercial === 'lojas');
+        setMustChangePassword(!!me.mustChangePassword);
+        setTelaInicialPath(me.telaInicialPath ?? null);
+        setPermissoes(me.permissoes ?? []);
+        setIsMaster(!!me.isMaster);
+        setRecebeEmailQualidade(!!me.recebeEmailQualidade);
+        setLogoutInatividadeMinutos(
+          me.logoutInatividadeMinutos != null && me.logoutInatividadeMinutos > 0 ? me.logoutInatividadeMinutos : null
+        );
+        setProfileError(null);
+        perfilOkRef.current = !!me.login;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        const unauthorized = msg.toLowerCase().includes('não autorizado') || msg.toLowerCase().includes('nao autorizado');
+        if (unauthorized) {
+          clearRhUiSessionCache();
+          clearStoredSession();
+          clearUser();
+          return;
+        }
+        // Restart/queda do backend: tenta de novo antes de desistir.
+        if (tentativa < 3) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400 * tentativa));
+          return tentar(tentativa + 1);
+        }
+        // Perfil já carregado: mantém a sessão visível durante falha transitória.
+        if (perfilOkRef.current) {
+          return;
+        }
+        setProfileError('Não foi possível carregar o perfil. Tente novamente.');
       }
-      setLogin(me.login ?? null);
-      setNome(me.nome ?? null);
-      setGrupo(me.grupo ?? null);
-      setTimeComercial(me.timeComercial === 'so_aco' || me.timeComercial === 'lojas' ? me.timeComercial : 'nao');
-      setIsCommercialTeam(!!me.isCommercialTeam || me.timeComercial === 'so_aco' || me.timeComercial === 'lojas');
-      setMustChangePassword(!!me.mustChangePassword);
-      setTelaInicialPath(me.telaInicialPath ?? null);
-      setPermissoes(me.permissoes ?? []);
-      setIsMaster(!!me.isMaster);
-      setRecebeEmailQualidade(!!me.recebeEmailQualidade);
-      setLogoutInatividadeMinutos(
-        me.logoutInatividadeMinutos != null && me.logoutInatividadeMinutos > 0 ? me.logoutInatividadeMinutos : null
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err ?? '');
-      const unauthorized = msg.toLowerCase().includes('não autorizado') || msg.toLowerCase().includes('nao autorizado');
-      // Em queda/restart do backend com token existente, mantém perfil para evitar "deslogar" por falha transitória.
-      if (!unauthorized && getStoredToken()) {
-        return;
-      }
-      if (unauthorized) clearRhUiSessionCache();
-      clearUser();
-    } finally {
-      setProfileLoaded(true);
-    }
+    };
+    if (!perfilOkRef.current) setProfileLoaded(false);
+    await tentar(1);
+    setProfileLoaded(true);
   }, [clearUser]);
 
   useEffect(() => {
@@ -111,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearRhUiSessionCache();
       clearUser();
       setProfileLoaded(true);
+      setProfileError(null);
     };
     window.addEventListener(SESSION_CLEARED_EVENT, onSessionCleared);
     return () => window.removeEventListener(SESSION_CLEARED_EVENT, onSessionCleared);
@@ -164,11 +186,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       recebeEmailQualidade,
       logoutInatividadeMinutos,
       profileLoaded,
+      profileError,
       hasPermission,
       setUser,
       refreshUser,
     }),
-    [login, nome, grupo, isCommercialTeam, timeComercial, mustChangePassword, telaInicialPath, permissoes, isMaster, recebeEmailQualidade, logoutInatividadeMinutos, profileLoaded, hasPermission, setUser, refreshUser]
+    [login, nome, grupo, isCommercialTeam, timeComercial, mustChangePassword, telaInicialPath, permissoes, isMaster, recebeEmailQualidade, logoutInatividadeMinutos, profileLoaded, profileError, hasPermission, setUser, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

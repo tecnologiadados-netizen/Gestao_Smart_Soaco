@@ -111,9 +111,22 @@ export async function logout(login?: string | null): Promise<void> {
   await apiFetch('/auth/logout', { method: 'POST' });
 }
 
+export type SessaoStatus = 'ok' | 'unauthorized' | 'unavailable';
+
+/** Distingue sessão válida, sessão encerrada e falha transitória do servidor. */
+export async function verificarSessao(): Promise<SessaoStatus> {
+  try {
+    const res = await apiFetch('/api/me', { method: 'GET' });
+    if (res.ok) return 'ok';
+    if (res.status === 401) return 'unauthorized';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function checkAuth(): Promise<boolean> {
-  const res = await apiFetch('/api/me', { method: 'GET' });
-  return res.ok;
+  return (await verificarSessao()) === 'ok';
 }
 
 export interface MeResponse {
