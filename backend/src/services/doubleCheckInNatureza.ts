@@ -62,6 +62,7 @@ const JUSTIFICATIVAS_BENIGNAS = new Set([
   'arredondamento',
   'frete_lancado_na_entrada',
   'ipi_reflexo',
+  'pago_em_dinheiro_fatura_equivocada',
   'pedido_faturado_parcial',
 ]);
 

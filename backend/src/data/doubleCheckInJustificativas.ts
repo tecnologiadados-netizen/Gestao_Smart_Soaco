@@ -131,6 +131,12 @@ export const JUSTIFICATIVA_SEED: readonly JustificativaSeed[] = [
     campos: ['condicao_pagamento'],
   },
   {
+    codigo: 'pago_em_dinheiro_fatura_equivocada',
+    label: 'Pago em dinheiro, fornecedor lançou fatura equivocadamente',
+    sortOrder: 45,
+    campos: ['condicao_pagamento'],
+  },
+  {
     codigo: 'condicao_pagamento',
     label: 'Condição de pagamento divergente',
     sortOrder: 43,

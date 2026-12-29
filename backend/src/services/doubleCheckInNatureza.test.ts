@@ -375,6 +375,22 @@ describe('classificarNaturezaDivergencia', () => {
     ).toBe('benigna');
   });
 
+  it('abona o pagamento quando foi pago em dinheiro e a fatura saiu equivocada', () => {
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { prazosDiasNF: [0], prazosDiasPC: [28] },
+        campo: 'condicao_pagamento',
+        justificativaCodigo: 'pago_em_dinheiro_fatura_equivocada',
+      })
+    ).toBe('benigna');
+    expect(
+      classificarNaturezaDivergencia({
+        linha: { prazosDiasNF: [0], prazosDiasPC: [28] },
+        campo: 'condicao_pagamento',
+      })
+    ).toBe('real');
+  });
+
   it('classifica como benigna quando o pedido de compra não tem data base', () => {
     const linha = {
       dataBaseParcelasNF: '2026-11-26',

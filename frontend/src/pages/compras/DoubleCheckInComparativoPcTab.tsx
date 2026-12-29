@@ -128,6 +128,15 @@ function fmtAliquotaIpi(n: number | null | undefined): string {
   return `${nfNum.format(Number.isFinite(v) ? v : 0)}%`;
 }
 
+const CODIGO_PAGO_DINHEIRO = 'pago_em_dinheiro_fatura_equivocada';
+const LABEL_PAGO_DINHEIRO = 'Pago em dinheiro, fornecedor lançou fatura equivocadamente';
+const JUSTIFICATIVAS_QUE_ABONAM = [
+  'arredondamento',
+  'ipi_reflexo',
+  'pedido_faturado_parcial',
+  CODIGO_PAGO_DINHEIRO,
+] as const;
+
 const inputClass =
   'rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 w-full';
 const labelClass = 'block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1';
@@ -573,6 +582,8 @@ export default function DoubleCheckInComparativoPcTab({
   const [faturadoParcialNaoKeys, setFaturadoParcialNaoKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [pagoDinheiroKeys, setPagoDinheiroKeys] = useState<Set<string>>(() => new Set());
+  const [justificativaChamadoId, setJustificativaChamadoId] = useState<number | ''>('');
   const [opcaoId, setOpcaoId] = useState<number | ''>('');
   const [obs, setObs] = useState('');
   const [numeroOtimiza, setNumeroOtimiza] = useState('');
@@ -817,9 +828,12 @@ export default function DoubleCheckInComparativoPcTab({
     if (conferido && existente?.vigente !== false) return;
     const salva = solicitacaoMap.get(chave);
     const marcadoParcial = campo === 'qtde' && faturadoParcialKeys.has(chave);
+    const marcadoPagoDinheiro =
+      campo === 'condicao_pagamento' && pagoDinheiroKeys.has(chave);
     const benigna =
       opts?.forcarBenigna ||
       marcadoParcial ||
+      marcadoPagoDinheiro ||
       linha.naturezaDivergencias?.[campo] === 'benigna';
     const chamadoFinalizado =
       salva?.status === 'completed' || salva?.status === 'cancelled';
@@ -872,6 +886,28 @@ export default function DoubleCheckInComparativoPcTab({
     });
   };
 
+  const marcarPagoEmDinheiro = (linha: DoubleCheckInComparativoLinha) => {
+    const idPc = linha.idPedidoCompra ?? null;
+    setPagoDinheiroKeys((prev) => {
+      const next = new Set(prev);
+      for (const item of linhas) {
+        if ((item.idPedidoCompra ?? null) !== idPc) continue;
+        next.add(
+          chaveDecisao(item.idItemDocumentoEstoque, item.idItemPedidoCompra, 'condicao_pagamento')
+        );
+      }
+      return next;
+    });
+    const opcao = justificativas.find((j) => j.codigo === CODIGO_PAGO_DINHEIRO);
+    setChamadoAlvo(null);
+    setJustificativaChamadoId('');
+    abrirJustificativa(linha, 'condicao_pagamento', 'aceita', {
+      forcarBenigna: true,
+      justificativaOpcaoId: opcao?.id,
+      dispensarOtimiza: true,
+    });
+  };
+
   const abrirNovaObservacao = (
     linha: DoubleCheckInComparativoLinha,
     campo: DoubleCheckInCampoComparativo
@@ -898,6 +934,14 @@ export default function DoubleCheckInComparativoPcTab({
             draft.linha.idItemDocumentoEstoque,
             draft.linha.idItemPedidoCompra,
             'qtde'
+          )
+        )) ||
+      (draft.campo === 'condicao_pagamento' &&
+        pagoDinheiroKeys.has(
+          chaveDecisao(
+            draft.linha.idItemDocumentoEstoque,
+            draft.linha.idItemPedidoCompra,
+            'condicao_pagamento'
           )
         )));
   const dispensouOtimiza = divergenciaBenigna && querInserirOtimiza === false;
@@ -1024,6 +1068,7 @@ export default function DoubleCheckInComparativoPcTab({
     setNumeroChamadoGravado(salva?.numero ?? null);
     setStatusChamado(salva?.status ?? null);
     setAplicouChamadoNasDemais(false);
+    setJustificativaChamadoId('');
     setErroChamado(null);
     setAvisoChamado(
       salva?.status === 'in_progress'
@@ -1228,6 +1273,11 @@ export default function DoubleCheckInComparativoPcTab({
       faturadoParcialKeys.has(
         chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'qtde')
       );
+    const marcadoPagoDinheiro =
+      c.id === 'condicao_pagamento' &&
+      pagoDinheiroKeys.has(
+        chaveDecisao(linha.idItemDocumentoEstoque, linha.idItemPedidoCompra, 'condicao_pagamento')
+      );
     const aceitoFaturadoParcial =
       c.id === 'qtde' && decVigente?.justificativaCodigo === 'pedido_faturado_parcial';
     const saldoAChegarParcial =
@@ -1238,8 +1288,9 @@ export default function DoubleCheckInComparativoPcTab({
     const natureza = aliquotaIpiMaiorNaNota
       ? 'real'
       : marcadoFaturadoParcial ||
+          marcadoPagoDinheiro ||
           (decVigente &&
-            ['arredondamento', 'ipi_reflexo', 'pedido_faturado_parcial'].includes(
+            (JUSTIFICATIVAS_QUE_ABONAM as readonly string[]).includes(
               decVigente.justificativaCodigo
             ))
         ? 'benigna'
@@ -2429,6 +2480,51 @@ export default function DoubleCheckInComparativoPcTab({
                       ? 'Consultando…'
                       : `Vale para as demais divergências (${outrasDoChamado})`}
                   </button>
+                )}
+                {chamadoAlvo.campo === 'condicao_pagamento' && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-3 dark:border-emerald-800 dark:bg-emerald-950/30">
+                    <label className={labelClass} htmlFor="chamado-justificativa-pagamento">
+                      Justificativa
+                    </label>
+                    <select
+                      id="chamado-justificativa-pagamento"
+                      className={inputClass}
+                      value={justificativaChamadoId === '' ? '' : String(justificativaChamadoId)}
+                      disabled={salvandoChamado}
+                      onChange={(e) => {
+                        const valor = e.target.value;
+                        if (!valor) {
+                          setJustificativaChamadoId('');
+                          return;
+                        }
+                        const opcao = justificativas.find((j) => j.codigo === CODIGO_PAGO_DINHEIRO);
+                        if (opcao && String(opcao.id) === valor) {
+                          setJustificativaChamadoId(opcao.id);
+                          marcarPagoEmDinheiro(chamadoAlvo.linha);
+                          return;
+                        }
+                        if (valor === 'pago-dinheiro-local') {
+                          marcarPagoEmDinheiro(chamadoAlvo.linha);
+                        }
+                      }}
+                    >
+                      <option value="">Selecione…</option>
+                      {justificativas
+                        .filter((j) => j.codigo === CODIGO_PAGO_DINHEIRO)
+                        .map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.label}
+                          </option>
+                        ))}
+                      {!justificativas.some((j) => j.codigo === CODIGO_PAGO_DINHEIRO) ? (
+                        <option value="pago-dinheiro-local">{LABEL_PAGO_DINHEIRO}</option>
+                      ) : null}
+                    </select>
+                    <p className="mt-1 text-[11px] leading-relaxed text-emerald-800 dark:text-emerald-200">
+                      Ao selecionar esta justificativa, a divergência de pagamento fica benigna e o
+                      chamado do Otimiza deixa de ser obrigatório.
+                    </p>
+                  </div>
                 )}
                 {erroChamado && <p className="text-sm text-rose-600">{erroChamado}</p>}
               </div>

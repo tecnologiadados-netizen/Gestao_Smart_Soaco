@@ -24,6 +24,17 @@ describe('justificativas do Double Check', () => {
     expect(justificativaAplicavelAoCampo('entrada_avulsa', 'condicao_pagamento')).toBe(true);
     expect(justificativaAplicavelAoCampo('frete_lancado_na_entrada', 'condicao_pagamento')).toBe(true);
     expect(justificativaAplicavelAoCampo('frete_lancado_na_entrada', 'qtde')).toBe(false);
+    expect(justificativaAplicavelAoCampo('pago_em_dinheiro_fatura_equivocada', 'condicao_pagamento')).toBe(
+      true
+    );
+    expect(justificativaAplicavelAoCampo('pago_em_dinheiro_fatura_equivocada', 'qtde')).toBe(false);
+    expect(
+      JUSTIFICATIVA_SEED.some(
+        (s) =>
+          s.codigo === 'pago_em_dinheiro_fatura_equivocada' &&
+          s.label === 'Pago em dinheiro, fornecedor lançou fatura equivocadamente'
+      )
+    ).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'ipi')).toBe(true);
     expect(justificativaAplicavelAoCampo('ipi_reflexo', 'valor_unitario')).toBe(false);
   });

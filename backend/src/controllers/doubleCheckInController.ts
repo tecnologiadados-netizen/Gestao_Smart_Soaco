@@ -1478,6 +1478,17 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
 
     let dispensarSolicitacaoOtimiza = false;
     let observacaoOpcionalNoAceite = false;
+    const justificativaOpcao =
+      justificativaOpcaoId != null
+        ? await prisma.doubleCheckInJustificativaOpcao.findUnique({
+            where: { id: justificativaOpcaoId },
+            select: { codigo: true },
+          })
+        : null;
+    const justificativaAbonaSemOtimiza =
+      (campo === 'qtde' && justificativaOpcao?.codigo === 'pedido_faturado_parcial') ||
+      (campo === 'condicao_pagamento' &&
+        justificativaOpcao?.codigo === 'pago_em_dinheiro_fatura_equivocada');
     if (decisaoRaw === 'aceita') {
       const precisaNatureza =
         dispensarOtimiza || !String(observacao ?? '').trim();
@@ -1496,14 +1507,8 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
             item.idItemPedidoCompra === idItemPedidoCompra
         );
         natureza = linha ? classificarNaturezaDivergencia({ linha, campo }) : 'real';
-        if (natureza !== 'benigna' && campo === 'qtde' && justificativaOpcaoId != null) {
-          const opcao = await prisma.doubleCheckInJustificativaOpcao.findUnique({
-            where: { id: justificativaOpcaoId },
-            select: { codigo: true },
-          });
-          if (opcao?.codigo === 'pedido_faturado_parcial') {
-            natureza = 'benigna';
-          }
+        if (natureza !== 'benigna' && justificativaAbonaSemOtimiza) {
+          natureza = 'benigna';
         }
       }
       if (dispensarOtimiza) {
@@ -1582,7 +1587,10 @@ export async function putDoubleCheckInComparativoDecisao(req: Request, res: Resp
               usuarioLogin: usuario.login,
             });
           }
-          const naturezaIrmao = classificarNaturezaDivergencia({ linha: irmao, campo });
+          let naturezaIrmao = classificarNaturezaDivergencia({ linha: irmao, campo });
+          if (naturezaIrmao !== 'benigna' && justificativaAbonaSemOtimiza) {
+            naturezaIrmao = 'benigna';
+          }
           const dispensarIrmao = dispensarSolicitacaoOtimiza && naturezaIrmao === 'benigna';
           const d = await upsertDecisaoComparativo({
             ...baseParams,
