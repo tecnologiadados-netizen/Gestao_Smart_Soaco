@@ -950,6 +950,7 @@ export interface PrecoCotacaoSalvarItem {
   percIPI: number;
   percCOFINS: number;
   precoTotal: number;
+  comentario?: string;
 }
 
 /** Preço salvo da cotação (resposta do GET precos-cotacao). idProduto presente quando lista toda a coleta. */
@@ -962,6 +963,7 @@ export interface PrecoCotacaoSalvoItem {
   percIPI: number;
   percCOFINS: number;
   precoTotal: number;
+  comentario?: string | null;
 }
 
 /**

@@ -3276,6 +3276,7 @@ export async function getPrecosCotacao(req: Request, res: Response): Promise<voi
         percIPI: true,
         percCOFINS: true,
         precoTotal: true,
+        comentario: true,
       },
     });
     res.json({ data: rows });
@@ -3337,6 +3338,7 @@ export async function postPrecosCotacao(req: Request, res: Response): Promise<vo
         percIPI: safe(Number(o.percIPI)),
         percCOFINS: safe(Number(o.percCOFINS)),
         precoTotal,
+        comentario: typeof o.comentario === 'string' ? o.comentario.trim().slice(0, 500) : '',
       };
     })
     .filter((p): p is NonNullable<typeof p> => p !== null);
@@ -3351,6 +3353,20 @@ export async function postPrecosCotacao(req: Request, res: Response): Promise<vo
       return;
     }
     const statusColeta = String(coleta.status ?? 'Em cotação').trim();
+    if (statusColeta === 'Em Aprovação') {
+      for (const p of precos) {
+        await prisma.coletaPrecosCotacao.updateMany({
+          where: { coletaPrecosId: id, idProduto, idFornecedor: p.idFornecedor },
+          data: { comentario: p.comentario || null },
+        });
+      }
+      await prisma.coletaPrecos.update({
+        where: { id },
+        data: { dataUltimaMovimentacao: dataUltimaMovimentacao() },
+      });
+      res.status(201).json({ ok: true });
+      return;
+    }
     if (statusColeta !== 'Em cotação' && statusColeta !== 'Finalizada' && statusColeta !== 'Reavaliar') {
       res.status(400).json({
         error: 'Só é possível cadastrar ou alterar preços quando o status é "Em cotação", "Reavaliar" ou "Finalizada".',
@@ -3371,6 +3387,7 @@ export async function postPrecosCotacao(req: Request, res: Response): Promise<vo
         percIPI: p.percIPI,
         percCOFINS: p.percCOFINS,
         precoTotal: p.precoTotal,
+        comentario: p.comentario || null,
       })),
     });
     await prisma.coletaPrecos.update({

@@ -38,7 +38,7 @@ const retrato: RetratoColetaAprovacao = {
       qtdSolicitada: '80.540000000000000000000000000000',
       qtdeAprovada: 10,
       rejeitado: false,
-      precos: [{ idFornecedor: 10, precoNF: 12.5, percIPI: 5, percICMS: 18, precoTotal: 15 }],
+      precos: [{ idFornecedor: 10, precoNF: 12.5, percIPI: 5, percICMS: 18, precoTotal: 15, comentario: 'Prazo 7 dias' }],
       idFornecedorVencedor: 10,
       detalhes: [
         { rotulo: 'Descrição', valor: 'Chapa' },
@@ -139,6 +139,10 @@ describe('link de aprovação da coleta', () => {
     expect(html).toContain('Preço Anterior');
     expect(html).toContain('linha destaque');
     expect(html).toContain('white-space: normal');
+    expect(html).toContain('class="resumo-nome"');
+    expect(html).toContain('flex-direction: column');
+    expect(html).toContain('Prazo 7 dias');
+    expect(html).toContain('comentario-forn');
     expect(html).not.toContain('Código do Produto');
     expect(html).not.toContain('Estoque de Segurança');
     expect(html).not.toContain('Estoque Máximo');

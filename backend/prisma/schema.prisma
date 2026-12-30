@@ -978,6 +978,8 @@ model ColetaPrecosCotacao {
   percIPI        Float
   percCOFINS     Float
   precoTotal     Float
+  /// Comentário deste item para este fornecedor, visto na aprovação e no mapa.
+  comentario     String?
 
   coletaPrecos ColetaPrecos @relation(fields: [coletaPrecosId], references: [id], onDelete: Cascade)
 
