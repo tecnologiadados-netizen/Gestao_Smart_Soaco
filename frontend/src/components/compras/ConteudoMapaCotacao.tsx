@@ -464,33 +464,72 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
         <div
           ref={reportRef}
           className="mapa-cotacao-pdf bg-white text-black rounded-lg border border-slate-200 print:border-0 print:shadow-none [color:black]"
-          style={{ fontSize: '9px', padding: '6px', width: '100%', minWidth: '100%', maxWidth: '100%', color: 'black', boxSizing: 'border-box' }}
+          style={{ fontSize: '10px', padding: '6px', width: '100%', minWidth: '100%', maxWidth: '100%', color: 'black', boxSizing: 'border-box' }}
         >
-          {/* Cabeçalho fiel ao PDF */}
-          <div className="mb-2 space-y-0.5 text-black" style={{ fontSize: '9px', color: 'black' }}>
-            <p className="font-semibold">Sistema de Qualidade - Só Aço</p>
-            <p>01.001.004 - Coleta de Preços</p>
-            <p>{formatarDataShort(coleta.dataCriacao)}</p>
-            <p>Usuário Criação: {(coleta.usuarioCriacao ?? '—').toUpperCase()}</p>
-            <p>Data Coleta: {formatarData(coleta.dataCriacao)}</p>
-            <p>Coleta: Itens Selecionados - Só Aço</p>
-            <p>Nº Coleta: {coleta.id}</p>
-            <p>Nº Pedido de Compra: {nomesPedidos || '—'}</p>
-            <p>Nº Cotação: {nomesCotacoes || '—'}</p>
-            {modoExtrato && extrato && (
-              <>
-                <p>Documento: Aprovação</p>
-                <p>Itens destacados em verde: fornecedor vencedor de cada item.</p>
-                <p>Aprovado por: {(extrato.aprovadorNome ?? coleta.usuarioAprovacao ?? '—').toUpperCase()}</p>
-                <p>Login do aprovador: {(extrato.loginDecisao ?? extrato.aprovadorLogin ?? '—').toUpperCase()}</p>
-                <p>Data e horário da aprovação: {formatarDataHora(extrato.decididoEm ?? extrato.enviadoEm)}</p>
-                <p>Resultado: {extrato.decisao ?? coleta.status ?? '—'}</p>
-                <p>Enviado por: {(extrato.enviadoPorLogin ?? '—').toUpperCase()} em {formatarDataHora(extrato.enviadoEm)}</p>
-                <p>IP de origem: {extrato.ipDecisao || '—'}</p>
-                <p>Máquina / aparelho: {[extrato.hostnameDecisao, extrato.origemDecisao].filter(Boolean).join(' · ') || '—'}</p>
-              </>
-            )}
-          </div>
+          {/* Cabeçalho em grade: usa a largura da folha e deixa a letra legível. */}
+          <table className="w-full border-collapse border border-slate-300 mb-2 text-black" style={{ fontSize: '11px', color: 'black', tableLayout: 'fixed' }}>
+            <tbody>
+              <tr>
+                <td className="border border-slate-300 px-1.5 py-1 align-top font-semibold">Sistema de Qualidade - Só Aço</td>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Usuário Criação: {(coleta.usuarioCriacao ?? '—').toUpperCase()}</td>
+                <td className={`border border-slate-300 px-1.5 py-1 align-top ${modoExtrato ? 'bg-emerald-50 font-semibold' : ''}`}>
+                  {modoExtrato ? 'Documento: Aprovação' : 'Coleta: Itens Selecionados - Só Aço'}
+                </td>
+                {modoExtrato && extrato && (
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">
+                    Enviado por: {(extrato.enviadoPorLogin ?? '—').toUpperCase()} em {formatarDataHora(extrato.enviadoEm)}
+                  </td>
+                )}
+              </tr>
+              <tr>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">01.001.004 - Coleta de Preços</td>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Data Coleta: {formatarData(coleta.dataCriacao)}</td>
+                <td className={`border border-slate-300 px-1.5 py-1 align-top ${modoExtrato ? 'bg-emerald-50' : ''}`}>
+                  {modoExtrato && extrato
+                    ? `Aprovado por: ${(extrato.aprovadorNome ?? coleta.usuarioAprovacao ?? '—').toUpperCase()}`
+                    : `Nº Pedido de Compra: ${nomesPedidos || '—'}`}
+                </td>
+                {modoExtrato && extrato && (
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">IP de origem: {extrato.ipDecisao || '—'}</td>
+                )}
+              </tr>
+              <tr>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Nº Coleta: {coleta.id}</td>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Nº Pedido de Compra: {nomesPedidos || '—'}</td>
+                <td className={`border border-slate-300 px-1.5 py-1 align-top ${modoExtrato ? 'bg-emerald-50' : ''}`}>
+                  {modoExtrato && extrato
+                    ? `Login: ${(extrato.loginDecisao ?? extrato.aprovadorLogin ?? '—').toUpperCase()}`
+                    : `Nº Cotação: ${nomesCotacoes || '—'}`}
+                </td>
+                {modoExtrato && extrato && (
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">
+                    Máquina / aparelho: {[extrato.hostnameDecisao, extrato.origemDecisao].filter(Boolean).join(' · ') || '—'}
+                  </td>
+                )}
+              </tr>
+              <tr>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Data: {formatarDataShort(coleta.dataCriacao)}</td>
+                <td className="border border-slate-300 px-1.5 py-1 align-top">Nº Cotação: {nomesCotacoes || '—'}</td>
+                <td className={`border border-slate-300 px-1.5 py-1 align-top ${modoExtrato ? 'bg-emerald-50' : ''}`}>
+                  {modoExtrato && extrato
+                    ? `Data e horário: ${formatarDataHora(extrato.decididoEm ?? extrato.enviadoEm)}`
+                    : 'Mapa de cotação'}
+                </td>
+                {modoExtrato && extrato && (
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">Itens em verde = fornecedor vencedor</td>
+                )}
+              </tr>
+              {modoExtrato && extrato && (
+                <tr>
+                  <td className="border border-slate-300 px-1.5 py-1 align-top" colSpan={2}>Coleta: Itens Selecionados - Só Aço</td>
+                  <td className="border border-slate-300 px-1.5 py-1 align-top bg-emerald-50 font-semibold">
+                    Resultado: {extrato.decisao ?? coleta.status ?? '—'}
+                  </td>
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">Os demais fornecedores ficam sem preço neste documento.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
 
           <table className="w-full border-collapse border border-slate-300 table-fixed" style={{ fontSize: 'inherit', writingMode: 'horizontal-tb', width: '100%', minWidth: '100%', tableLayout: 'fixed' }}>
             <colgroup>
@@ -654,7 +693,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
           {(() => {
             const obs = (modoExtrato ? (extrato?.observacoes ?? coleta.observacoes) : coleta.observacoes);
             return obs != null && String(obs).trim() !== '' ? (
-            <div className="mt-3 pt-3 border-t border-slate-300 text-black" style={{ fontSize: '9px', color: 'black' }}>
+            <div className="mt-3 pt-3 border-t border-slate-300 text-black" style={{ fontSize: '11px', color: 'black' }}>
               <strong>Observações da coleta:</strong>
               <p className="mt-1 whitespace-pre-wrap break-words" style={{ maxWidth: '100%' }}>{String(obs).trim()}</p>
             </div>

@@ -49,6 +49,8 @@
     "express-rate-limit": "^7.4.0",
     "gestorpedidos-soaco": "file:..",
     "jsonwebtoken": "^9.0.2",
+    "jspdf": "^4.2.0",
+    "jspdf-autotable": "^5.0.7",
     "mssql": "^12.5.4",
     "multer": "^2.2.0",
     "mysql2": "^3.11.0",
