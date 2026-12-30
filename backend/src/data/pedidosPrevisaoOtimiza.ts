@@ -9,15 +9,18 @@ import { LABEL_CARRADA_EM_FORMACAO } from '../utils/rotaCarrada.js';
 import { criarMatcherTextoLivre, normalizarTextoBusca } from '../utils/textoLivreBusca.js';
 
 export const LIMITE_PAGINA_PREVISAO_OTIMIZA = 200;
+export const LABEL_SEM_INFORMACAO = 'Sem informação';
+export const MOTIVO_PEDIDO_EM_STANDBY = 'Pedido em standby';
 
 export type ItemPrevisaoOtimiza = {
   codigoPedido: string;
   codigoItem: string;
-  /** YYYY-MM-DD da previsão atual do Gerenciador. Nulo quando a linha está em formação. */
+  /** YYYY-MM-DD da previsão atual. "Sem informação" quando o último motivo é Pedido em standby. Nulo em formação. */
   previsaoAtual: string | null;
-  /** Rótulo da grade quando não há data (Carrada em formação). */
+  /** Rótulo quando não há data útil (standby ou Carrada em formação). */
   previsaoAtualRotulo: string | null;
   carradaEmFormacao: boolean;
+  pedidoEmStandby: boolean;
 };
 
 export type FiltroPrevisaoOtimiza = {
@@ -107,10 +110,29 @@ function itemCasa(codigoItem: string, filtros: string[]): boolean {
   });
 }
 
+/** Último ajuste com motivo Pedido em standby: a previsão gravada não vale para o Otimiza. */
+export function pedidoEmStandby(row: PedidoRow): boolean {
+  const motivo = String(
+    (row as PedidoRow & { motivo_ultimo_ajuste?: string | null }).motivo_ultimo_ajuste ?? ''
+  );
+  const n = normalizarTextoBusca(motivo);
+  return n === normalizarTextoBusca(MOTIVO_PEDIDO_EM_STANDBY) || n.includes('standby') || n.includes('stand by');
+}
+
 export function itemPrevisaoDoPedido(row: PedidoRow): ItemPrevisaoOtimiza | null {
   const codigoPedido = textoCampo(row, ['PD', 'pd']);
   const codigoItem = textoCampo(row, ['Cod', 'cod']);
   if (!codigoPedido || !codigoItem) return null;
+  if (pedidoEmStandby(row)) {
+    return {
+      codigoPedido,
+      codigoItem,
+      previsaoAtual: LABEL_SEM_INFORMACAO,
+      previsaoAtualRotulo: LABEL_SEM_INFORMACAO,
+      carradaEmFormacao: false,
+      pedidoEmStandby: true,
+    };
+  }
   const formacao = isPedidoEmFormacao(row);
   if (formacao) {
     return {
@@ -119,6 +141,7 @@ export function itemPrevisaoDoPedido(row: PedidoRow): ItemPrevisaoOtimiza | null
       previsaoAtual: null,
       previsaoAtualRotulo: LABEL_CARRADA_EM_FORMACAO,
       carradaEmFormacao: true,
+      pedidoEmStandby: false,
     };
   }
   const previsaoAtual = toIsoDateYmd(row.previsao_entrega_atualizada ?? row.previsao_entrega) || null;
@@ -128,6 +151,7 @@ export function itemPrevisaoDoPedido(row: PedidoRow): ItemPrevisaoOtimiza | null
     previsaoAtual,
     previsaoAtualRotulo: null,
     carradaEmFormacao: false,
+    pedidoEmStandby: false,
   };
 }
 

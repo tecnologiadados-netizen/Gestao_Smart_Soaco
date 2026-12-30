@@ -48,6 +48,25 @@ describe('contrato previsão Otimiza', () => {
       previsaoAtual: '2026-12-30',
       previsaoAtualRotulo: null,
       carradaEmFormacao: false,
+      pedidoEmStandby: false,
+    });
+  });
+
+  it('em standby devolve Sem informação no lugar da data', () => {
+    expect(
+      itemPrevisaoDoPedido(
+        linha({
+          motivo_ultimo_ajuste: 'Pedido em standby',
+          previsao_entrega_atualizada: new Date(2027, 11, 30),
+        })
+      )
+    ).toEqual({
+      codigoPedido: 'PD 48466',
+      codigoItem: 'ABC123',
+      previsaoAtual: 'Sem informação',
+      previsaoAtualRotulo: 'Sem informação',
+      carradaEmFormacao: false,
+      pedidoEmStandby: true,
     });
   });
 
@@ -62,6 +81,7 @@ describe('contrato previsão Otimiza', () => {
       previsaoAtual: null,
       previsaoAtualRotulo: 'Carrada em formação',
       carradaEmFormacao: true,
+      pedidoEmStandby: false,
     });
   });
 
