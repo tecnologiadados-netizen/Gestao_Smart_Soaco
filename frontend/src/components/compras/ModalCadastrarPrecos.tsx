@@ -40,6 +40,7 @@ interface PrecosFornecedor {
   percPIS: string;
   percIPI: string;
   percCOFINS: string;
+  comentario: string;
 }
 
 const DEFAULT_PIS = '1.65';
@@ -142,8 +143,10 @@ export default function ModalCadastrarPrecos({
       percPIS: DEFAULT_PIS,
       percIPI: '',
       percCOFINS: DEFAULT_COFINS,
+      comentario: '',
     }))
   );
+  const [comentarioAberto, setComentarioAberto] = useState<number | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,6 +177,7 @@ export default function ModalCadastrarPrecos({
               percPIS: String(salvo.percPIS),
               percIPI: String(salvo.percIPI),
               percCOFINS: String(salvo.percCOFINS),
+              comentario: String(salvo.comentario ?? ''),
             };
           })
         );
@@ -214,7 +218,7 @@ export default function ModalCadastrarPrecos({
         setSaving(false);
         return;
       }
-      if (!apenasVisualizacaoPrecos && idProduto > 0) {
+      if (idProduto > 0) {
         const payload = precos.map((p) => ({
           idPessoa: p.idPessoa,
           precoNF: parseFloat(p.precoNF) || 0,
@@ -223,6 +227,7 @@ export default function ModalCadastrarPrecos({
           percIPI: parseFloat(p.percIPI) || 0,
           percCOFINS: parseFloat(p.percCOFINS) || 0,
           precoTotal: precoTotal(p),
+          comentario: p.comentario.trim(),
         }));
         const { ok, error: err } = await salvarPrecosCotacao(coletaId, idProduto, payload);
         if (!ok) {
@@ -275,7 +280,7 @@ export default function ModalCadastrarPrecos({
 
         <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/30 text-sm">
           <span className="font-medium text-slate-700 dark:text-slate-200">{codigo}</span>
-          {descricao && <span className="text-slate-500 dark:text-slate-400 ml-2 truncate">{descricao}</span>}
+          {descricao && <span className="text-slate-500 dark:text-slate-400 ml-2 break-words whitespace-normal">{descricao}</span>}
         </div>
 
         {(ultimoFornecedor != null || ultimoPrecoFormatado != null) && (
@@ -323,20 +328,51 @@ export default function ModalCadastrarPrecos({
           {!loadingPrecos && precos.map((p, idx) => (
             <div
               key={`${p.idPessoa}-${idx}`}
-              className={`rounded-lg border border-slate-200 dark:border-slate-600 p-4 bg-slate-50/50 dark:bg-slate-700/20 ${apenasVisualizacaoPrecos ? 'opacity-75' : ''}`}
+              className="rounded-lg border border-slate-200 dark:border-slate-600 p-4 bg-slate-50/50 dark:bg-slate-700/20"
             >
               <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
                 <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{p.nome}</h3>
-                <label className="inline-flex items-center gap-2 select-none cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={idFornecedorVencedor === p.idPessoa}
-                    onChange={() => setIdFornecedorVencedor(idFornecedorVencedor === p.idPessoa ? null : p.idPessoa)}
-                    className="rounded border-slate-400 text-primary-600 focus:ring-primary-500"
-                  />
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Vencedor</span>
-                </label>
+                <div className="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setComentarioAberto((atual) => (atual === p.idPessoa ? null : p.idPessoa))}
+                    className={`inline-flex items-center justify-center rounded-md border p-1.5 ${
+                      p.comentario.trim()
+                        ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500 dark:bg-amber-900/30 dark:text-amber-200'
+                        : 'border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-500 dark:text-slate-300 dark:hover:bg-slate-700'
+                    }`}
+                    title={p.comentario.trim() ? 'Editar comentário deste fornecedor' : 'Inserir comentário deste fornecedor'}
+                    aria-label={`Comentário de ${p.nome}`}
+                    aria-expanded={comentarioAberto === p.idPessoa}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    </svg>
+                  </button>
+                  <label className="inline-flex items-center gap-2 select-none cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={idFornecedorVencedor === p.idPessoa}
+                      onChange={() => setIdFornecedorVencedor(idFornecedorVencedor === p.idPessoa ? null : p.idPessoa)}
+                      className="rounded border-slate-400 text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Vencedor</span>
+                  </label>
+                </div>
               </div>
+              {(comentarioAberto === p.idPessoa || p.comentario.trim() !== '') && (
+                <div className="mb-3">
+                  <label className={labelClass}>Comentário deste item para este fornecedor</label>
+                  <textarea
+                    value={p.comentario}
+                    onChange={(e) => update(idx, 'comentario', e.target.value.slice(0, 500))}
+                    maxLength={500}
+                    rows={3}
+                    className={inputClass + ' resize-y'}
+                    placeholder="Ex.: prazo, marca, observação da cotação"
+                  />
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className={labelClass}>Preço NF c/ IPI</label>

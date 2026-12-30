@@ -64,6 +64,7 @@ export type RetratoPreco = {
   percIPI: number;
   percICMS: number;
   precoTotal: number;
+  comentario?: string | null;
 };
 
 export type RetratoDetalhe = { rotulo: string; valor: string; destaque?: boolean };
@@ -684,6 +685,7 @@ async function montarRetrato(coletaId: number): Promise<RetratoColetaAprovacao> 
           percIPI: true,
           percICMS: true,
           precoTotal: true,
+          comentario: true,
         },
       },
     },
@@ -707,6 +709,7 @@ async function montarRetrato(coletaId: number): Promise<RetratoColetaAprovacao> 
         percIPI: c.percIPI,
         percICMS: c.percICMS,
         precoTotal: c.precoTotal,
+        comentario: c.comentario?.trim() ? c.comentario.trim() : null,
       }));
     return {
       registroId: reg.id,
@@ -1000,6 +1003,9 @@ function htmlFornecedores(
         ? `<div class="preco-nf"><span>Preço NF</span><strong>R$ ${esc(fmtMoeda(item.precoNF))}</strong></div><div class="preco-total"><span>Preço total</span><strong>R$ ${esc(fmtMoeda(item.precoTotal))}</strong></div><span class="preco-extra">IPI ${esc(fmtPerc(item.percIPI))} · ICMS ${esc(fmtPerc(item.percICMS))}</span>`
         : '<span class="preco-extra">Sem preço informado</span>';
       const extras = condicoes ? `<span class="preco-extra">${condicoes}</span>` : '';
+      const comentario = item?.comentario?.trim()
+        ? `<span class="comentario-forn">${esc(item.comentario.trim())}</span>`
+        : '';
       const podeMarcar = f.idPessoa > 0;
       const checked = podeMarcar && f.idPessoa === marcado ? ' checked' : '';
       const travado = editavel ? '' : ' disabled';
@@ -1008,7 +1014,7 @@ function htmlFornecedores(
         : '';
       const menor = menores.has(f.idPessoa);
       const tagMenor = menor ? '<span class="tag menor">Menor preço</span>' : '';
-      return `<label class="forn${menor ? ' menor' : ''}">${radio}<span class="forn-corpo"><span class="forn-topo"><b>${nome}</b><span class="forn-tags">${tagMenor}<span class="tag">Comprar deste</span></span></span>${precos}${extras}</span></label>`;
+      return `<label class="forn${menor ? ' menor' : ''}">${radio}<span class="forn-corpo"><span class="forn-topo"><b>${nome}</b><span class="forn-tags">${tagMenor}<span class="tag">Comprar deste</span></span></span>${precos}${extras}${comentario}</span></label>`;
     })
     .join('');
 }
@@ -1084,7 +1090,7 @@ function htmlCartao(
         : 'Aguardando avaliação';
   const aberto = comErro ? ' aberto' : '';
   const visto = qtdePositiva ? `<span class="visto">${ICONE_CHECK}</span>` : '';
-  return `<article class="card ${estado}${aberto}" id="item-${produto.registroId}"><button type="button" class="resumo" aria-expanded="${comErro ? 'true' : 'false'}" aria-controls="miolo-${produto.registroId}">${visto}<span class="resumo-corpo"><span class="resumo-linha"><strong>${codigo}</strong><strong class="resumo-nome">${descricao}</strong></span><span class="resumo-status">${status}</span></span><span class="chevron" aria-hidden="true"></span></button><div class="miolo" id="miolo-${produto.registroId}"><div class="miolo-inner">${miolo}</div></div>${dialog}${dialogMotivo}</article>`;
+  return `<article class="card ${estado}${aberto}" id="item-${produto.registroId}"><button type="button" class="resumo" aria-expanded="${comErro ? 'true' : 'false'}" aria-controls="miolo-${produto.registroId}">${visto}<span class="resumo-corpo"><span class="resumo-linha"><strong class="resumo-codigo">${codigo}</strong><strong class="resumo-nome">${descricao}</strong></span><span class="resumo-status">${status}</span></span><span class="chevron" aria-hidden="true"></span></button><div class="miolo" id="miolo-${produto.registroId}"><div class="miolo-inner">${miolo}</div></div>${dialog}${dialogMotivo}</article>`;
 }
 
 function resumoDoItemAprovado(produto: RetratoProduto, fornecedores: RetratoFornecedor[]): string {
@@ -1133,17 +1139,16 @@ const ESTILO = `
   .obs p { margin: 6px 0 0; }
   .cards { display: flex; flex-direction: column; gap: 12px; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .card.avaliado, .card.rejeitado, .card.aguardando, .card.reavaliacao { padding: 0; overflow: hidden; }
+  .card.avaliado, .card.rejeitado, .card.aguardando, .card.reavaliacao { padding: 0; overflow: visible; }
   .card.avaliado { border-left: 4px solid var(--ok); }
   .card.rejeitado { border-left: 4px solid var(--no); }
   .card.aguardando { border-left: 4px solid var(--gold); }
   .card.reavaliacao { border-left: 4px solid var(--blue); }
-  .resumo { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #fff; color: var(--navy); text-align: left; border-radius: 0; }
-  .resumo-corpo { flex: 1; min-width: 0; }
-  .resumo-linha { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex-wrap: wrap; }
-  .resumo-linha strong, .resumo-nome { font-size: 16px; font-weight: 700; color: var(--navy); line-height: 1.25; }
-  .resumo-linha > strong { flex: 0 0 auto; }
-  .resumo-nome { flex: 1 1 12rem; min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; }
+  .resumo { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; color: var(--navy); text-align: left; border-radius: 0; white-space: normal; }
+  .resumo-corpo { flex: 1 1 auto; min-width: 0; }
+  .resumo-linha { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; width: 100%; }
+  .resumo-codigo { font-size: 13px; font-weight: 700; color: var(--navy); line-height: 1.25; }
+  .resumo-nome { display: block; width: 100%; max-width: 100%; font-size: 16px; font-weight: 700; color: var(--navy); line-height: 1.3; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; }
   .resumo-status { display: inline-block; width: fit-content; max-width: 100%; margin-top: 6px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.35; }
   .card.aguardando .resumo-status { color: #8a5a00; background: #fff6e0; border-color: var(--gold); }
   .card.rejeitado .resumo-status { color: var(--no); background: #fdecec; border-color: #e7b4ae; }
@@ -1207,6 +1212,7 @@ const ESTILO = `
   .preco-total span { color: #8a5a00; }
   .preco-total strong { display: block; margin-top: 2px; font-size: 32px; line-height: 1.1; color: #8a5a00; }
   .preco-extra { color: var(--graphite); font-size: 14px; }
+  .comentario-forn { display: block; margin-top: 8px; padding: 8px 10px; background: #fff8e6; border-radius: 8px; color: var(--graphite); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
   form.item { margin: 12px 0 0; }
   form.item input[type="radio"] { width: 20px; min-height: 0; margin-top: 2px; font-size: inherit; }
   .selo { display: inline-block; margin: 10px 0 0; background: #e7f6ee; color: var(--ok); font-weight: 700; border-radius: 999px; padding: 6px 12px; }

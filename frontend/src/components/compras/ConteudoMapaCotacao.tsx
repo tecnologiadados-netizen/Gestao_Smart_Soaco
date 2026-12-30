@@ -480,6 +480,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
             {modoExtrato && extrato && (
               <>
                 <p>Documento: Aprovação</p>
+                <p>Itens destacados em verde: fornecedor vencedor de cada item.</p>
                 <p>Aprovado por: {(extrato.aprovadorNome ?? coleta.usuarioAprovacao ?? '—').toUpperCase()}</p>
                 <p>Login do aprovador: {(extrato.loginDecisao ?? extrato.aprovadorLogin ?? '—').toUpperCase()}</p>
                 <p>Data e horário da aprovação: {formatarDataHora(extrato.decididoEm ?? extrato.enviadoEm)}</p>
@@ -574,13 +575,34 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
                     <td className="border border-slate-300 px-0.5 py-0.5 align-top break-words text-black" style={{ wordBreak: 'break-word', fontSize: '0.95em' }}>{observacoes.trim() || '—'}</td>
                     {fornecedores.map((f) => {
                       const item = getCotacaoItem(idProduto, f.idPessoa);
+                      const idVencedor = Number(getRowValue(row, ['Id Fornecedor Vencedor', 'id fornecedor vencedor']) ?? 0);
+                      const ehVencedor = Number.isFinite(idVencedor) && idVencedor > 0 && f.idPessoa === idVencedor;
+                      const comentario = String(item?.comentario ?? '').trim();
+                      const mostrarSoVencedor = modoExtrato && Number.isFinite(idVencedor) && idVencedor > 0;
+                      if (mostrarSoVencedor && !ehVencedor) {
+                        return (
+                          <td key={f.idPessoa} className="border border-slate-300 px-0.5 py-0.5 text-center align-top text-slate-400" style={{ fontSize: '0.85em' }}>
+                            —
+                          </td>
+                        );
+                      }
                       return (
-                        <td key={f.idPessoa} className="border border-slate-300 px-0.5 py-0.5 text-center align-top overflow-hidden text-black" style={{ fontSize: '0.9em', color: 'black' }}>
+                        <td
+                          key={f.idPessoa}
+                          className={`border border-slate-300 px-0.5 py-0.5 text-center align-top overflow-hidden text-black ${ehVencedor && modoExtrato ? 'bg-emerald-100' : ''}`}
+                          style={{ fontSize: '0.9em', color: 'black', border: ehVencedor && modoExtrato ? '2px solid #047857' : undefined }}
+                        >
                           {item != null ? (
                             <div className="leading-tight text-center text-black" style={{ wordBreak: 'break-word', color: 'black' }}>
+                              {ehVencedor && modoExtrato && (
+                                <div className="font-bold text-emerald-800" style={{ fontSize: '0.85em' }}>VENCEDOR</div>
+                              )}
                               <div className="font-medium">Preço NF: R$ {fmtMoeda(item.precoNF)}</div>
                               <div>IPI: {fmtPerc(item.percIPI)} | ICMS: {fmtPerc(item.percICMS)}</div>
                               <div className="font-medium">Total: R$ {fmtMoeda(item.precoTotal)}</div>
+                              {comentario !== '' && (
+                                <div className="mt-0.5 text-left bg-amber-50 px-0.5" style={{ fontSize: '0.85em' }}>{comentario}</div>
+                              )}
                             </div>
                           ) : (
                             '—'
