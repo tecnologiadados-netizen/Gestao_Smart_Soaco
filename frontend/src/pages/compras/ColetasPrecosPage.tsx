@@ -431,17 +431,11 @@ export default function ColetasPrecosPage() {
                   statusColeta === 'Aprovado Parcial' ||
                   statusColeta === 'Reavaliar' ||
                   statusColeta === 'Enviado para Financeiro';
-                const podeAbrirExtrato =
-                  c.jaEnviadaAprovacao === true ||
-                  !!c.dataEnvioAprovacao ||
-                  !!c.usuarioAprovacao ||
-                  statusColeta === 'Em Aprovação' ||
+                const podeAbrirAprovacao =
                   statusColeta === 'Aprovado Total' ||
                   statusColeta === 'Aprovado Parcial' ||
-                  statusColeta === 'Reavaliar' ||
                   statusColeta === 'Finalizada' ||
-                  statusColeta === 'Enviado para Financeiro' ||
-                  statusColeta === 'Rejeitada';
+                  statusColeta === 'Enviado para Financeiro';
                 const dataRefTempo = emAprovacao && c.dataEnvioAprovacao ? c.dataEnvioAprovacao : c.dataCriacao;
                 return (
                 <tr key={c.id} className="border-t border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/30">
@@ -501,10 +495,10 @@ export default function ColetasPrecosPage() {
                         </svg>
                         Mapa de Cotação
                       </button>
+                      {podeAbrirAprovacao && (
                       <button
                         type="button"
                         onClick={() => {
-                          if (!podeAbrirExtrato) return;
                           setColetaExtrato(c);
                           setExtratoAprovacao(null);
                           setExtratoErro(null);
@@ -512,20 +506,20 @@ export default function ColetasPrecosPage() {
                           obterExtratoAprovacaoColeta(c.id)
                             .then((res) => {
                               if (res.error || !res.data) {
-                                setExtratoErro(res.error ?? 'Não foi possível abrir o extrato da aprovação.');
+                                setExtratoErro(res.error ?? 'Não foi possível abrir a aprovação.');
                                 return;
                               }
                               setExtratoAprovacao(res.data);
                             })
-                            .catch((e) => setExtratoErro(e instanceof Error ? e.message : 'Não foi possível abrir o extrato da aprovação.'))
+                            .catch((e) => setExtratoErro(e instanceof Error ? e.message : 'Não foi possível abrir a aprovação.'))
                             .finally(() => setExtratoCarregando(false));
                         }}
-                        disabled={!podeAbrirExtrato}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 text-xs font-medium transition disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="Extrato da aprovação com itens, observações, aprovador, data e origem"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 text-xs font-medium transition"
+                        title="Ver a aprovação com itens, observações, aprovador, data e origem"
                       >
-                        Extrato
+                        Aprovação
                       </button>
+                      )}
                       {podeEditarCompras && isColetaBloqueante(c, login) && (
                         <button
                           type="button"
@@ -804,7 +798,7 @@ export default function ColetasPrecosPage() {
           >
             <div className="flex items-center justify-between px-4 py-3 bg-primary-600 text-white shrink-0 rounded-t-xl">
               <h2 id="modal-extrato-aprovacao-title" className="text-lg font-semibold text-white">
-                Extrato da aprovação — Coleta #{coletaExtrato.id}
+                Aprovação — Coleta #{coletaExtrato.id}
               </h2>
               <button
                 type="button"
@@ -820,7 +814,7 @@ export default function ColetasPrecosPage() {
             <div className="flex-1 min-h-0 min-w-0 overflow-hidden p-4 flex flex-col">
               {extratoCarregando && (
                 <div className="flex items-center justify-center py-12 text-slate-500 dark:text-slate-400">
-                  <span className="animate-pulse">Carregando extrato da aprovação...</span>
+                  <span className="animate-pulse">Carregando aprovação...</span>
                 </div>
               )}
               {!extratoCarregando && extratoErro && (

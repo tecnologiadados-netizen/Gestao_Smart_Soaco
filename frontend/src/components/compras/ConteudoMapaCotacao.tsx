@@ -410,7 +410,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
         pdf.text(`${p} / ${totalPages}`, pdfW - margin, pdfH - margin - 2, { align: 'right' });
       }
 
-      pdf.save(`${modoExtrato ? 'Extrato-Aprovacao' : 'Mapa-Cotacao'}-Coleta-${coleta.id}-${formatarDataShort(coleta.dataCriacao).replace(/\//g, '-')}.pdf`);
+      pdf.save(`${modoExtrato ? 'Aprovacao' : 'Mapa-Cotacao'}-Coleta-${coleta.id}-${formatarDataShort(coleta.dataCriacao).replace(/\//g, '-')}.pdf`);
     } catch (e) {
       console.error(e);
     } finally {
@@ -479,7 +479,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
             <p>Nº Cotação: {nomesCotacoes || '—'}</p>
             {modoExtrato && extrato && (
               <>
-                <p>Documento: Extrato da aprovação</p>
+                <p>Documento: Aprovação</p>
                 <p>Aprovado por: {(extrato.aprovadorNome ?? coleta.usuarioAprovacao ?? '—').toUpperCase()}</p>
                 <p>Login do aprovador: {(extrato.loginDecisao ?? extrato.aprovadorLogin ?? '—').toUpperCase()}</p>
                 <p>Data e horário da aprovação: {formatarDataHora(extrato.decididoEm ?? extrato.enviadoEm)}</p>

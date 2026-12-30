@@ -41,9 +41,10 @@ const retrato: RetratoColetaAprovacao = {
       precos: [{ idFornecedor: 10, precoNF: 12.5, percIPI: 5, percICMS: 18, precoTotal: 15 }],
       idFornecedorVencedor: 10,
       detalhes: [
-        { rotulo: 'Saldo de Estoque', valor: '109,4' },
-        { rotulo: 'Qtde Empenhada', valor: '20' },
-        { rotulo: 'Último Custo', valor: '11,20' },
+        { rotulo: 'Descrição', valor: 'Chapa' },
+        { rotulo: 'Estoque Atual', valor: '109,4' },
+        { rotulo: 'Quantidade Empenhada', valor: '20' },
+        { rotulo: 'Preço Anterior', valor: '11,20' },
         { rotulo: 'Tipo do Produto', valor: 'Matéria prima' },
         { rotulo: 'Grupo do Produto', valor: 'Material comprado' },
       ],
@@ -133,10 +134,17 @@ describe('link de aprovação da coleta', () => {
     expect(html).toContain('Comprar deste');
     expect(html).toContain('Ver informações da coleta');
     expect(html).toContain('class="fechar"');
-    expect(html).toContain('Saldo de Estoque');
-    expect(html).toContain('Qtde Empenhada');
-    expect(html).toContain('Último Custo');
+    expect(html).toContain('Estoque Atual');
+    expect(html).toContain('Quantidade Empenhada');
+    expect(html).toContain('Preço Anterior');
     expect(html).toContain('linha destaque');
+    expect(html).toContain('white-space: normal');
+    expect(html).not.toContain('Código do Produto');
+    expect(html).not.toContain('Estoque de Segurança');
+    expect(html).not.toContain('Estoque Máximo');
+    expect(html).not.toContain('Família do Produto');
+    expect(html).not.toContain('Qtd Confirmada');
+    expect(html).not.toContain('Qtd Liberada');
     expect(html).toContain('Aços Ltda');
     expect(html).toContain('Preço NF');
     expect(html).toContain('Preço total');
