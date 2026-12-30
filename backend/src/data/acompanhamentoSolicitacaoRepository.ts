@@ -297,8 +297,16 @@ CASE
   ELSE 'recebido'
 END
 `.trim();
-/** Itens de pedido Liberado (2) ou Atendido parcialmente (4), com saldo. */
+/**
+ * Códigos clássicos de Liberado (2) e Atendido parcialmente (4).
+ * No Nomus o item liberado pode permanecer com status 3; nesse caso vale `ipc.liberado = 1`.
+ */
 export const IPC_STATUS_DATA_ENTREGA_SQL = '2, 4';
+
+/** Liberado no Nomus: status 2, ou status 3 com a liberação já gravada. */
+export const SQL_IPC_LIBERADO_NOMUS = `
+(ipc.status = 2 OR (ipc.status = 3 AND IFNULL(ipc.liberado, 0) = 1))
+`.trim();
 
 /** Janela do alerta: entrega vencida, sem data ou vencendo nos próximos dias. */
 export const DATA_ENTREGA_DIAS_ALERTA = 7;
@@ -309,11 +317,18 @@ const SQL_DATA_ENTREGA_NA_JANELA = `
 `.trim();
 
 const SQL_IPC_LIBERADO_OU_PARCIAL = `
-ipc.status IN (${IPC_STATUS_DATA_ENTREGA_SQL})
+(
+  ${SQL_IPC_LIBERADO_NOMUS}
+  OR ipc.status = 4
+)
 AND ROUND(ipc.qtde - IFNULL(ipc.qtdeAtendida, 0), 2) > 0
 `.trim();
 
-/** Status aceitos na aba: Liberado, Parcial ou Atendido totalmente com pré-entrada. */
+const SQL_SITUACAO_IPC_DATAS = `
+CASE WHEN ipc.status = 4 THEN 'parcial' ELSE 'liberado' END
+`.trim();
+
+/** Status aceitos na aba: Liberado (inclui status 3 já liberado), Parcial ou Atendido totalmente com pré-entrada. Aguardando liberação não entra. */
 export const SQL_IPC_ELEGIVEL_DATAS_ENTREGA = `
 (
   (${SQL_IPC_LIBERADO_OU_PARCIAL})
@@ -351,7 +366,7 @@ FROM (
     ipc.id AS idItem,
     ipc.idPedidoCompra AS idPedido,
     CAST(ipc.dataEntrega AS DATE) AS dataEntrega,
-    CASE WHEN ipc.status = 2 THEN 'liberado' ELSE 'parcial' END AS situacao
+    ${SQL_SITUACAO_IPC_DATAS} AS situacao
   FROM itempedidocompra ipc
   WHERE ${SQL_IPC_LIBERADO_OU_PARCIAL}
     AND ${SQL_DATA_ENTREGA_NA_JANELA}
@@ -397,7 +412,7 @@ FROM (
     ipc.id AS idItem,
     ipc.idPedidoCompra AS idPedido,
     CAST(ipc.dataEntrega AS DATE) AS dataEntrega,
-    CASE WHEN ipc.status = 2 THEN 'liberado' ELSE 'parcial' END AS situacao
+    ${SQL_SITUACAO_IPC_DATAS} AS situacao
   FROM itempedidocompra ipc
   INNER JOIN pedidocompra pc ON pc.id = ipc.idPedidoCompra
   LEFT JOIN pessoa forn ON forn.id = pc.idFornecedor
@@ -454,7 +469,7 @@ FROM (
     ipc.id AS idItem,
     ipc.idPedidoCompra AS idPedido,
     CAST(ipc.dataEntrega AS DATE) AS dataEntrega,
-    CASE WHEN ipc.status = 2 THEN 'liberado' ELSE 'parcial' END AS situacao
+    ${SQL_SITUACAO_IPC_DATAS} AS situacao
   FROM itempedidocompra ipc
   WHERE ipc.idPedidoCompra = ?
     AND ${SQL_IPC_LIBERADO_OU_PARCIAL}
@@ -511,6 +526,7 @@ SELECT
   CASE WHEN ${SQL_IPC_DATA_ENTREGA_A_ATUALIZAR} THEN 1 ELSE 0 END AS alertaDataEntrega,
   ${SQL_STATUS_ITEM_PEDIDO} AS status,
   ipc.status AS statusNomusCodigo,
+  ipc.liberado AS liberado,
   ${SQL_SUB_SC_DO_IPC} AS solicitacoes
 FROM itempedidocompra ipc
 INNER JOIN produto p ON p.id = ipc.idProduto
@@ -1315,10 +1331,14 @@ function statusItem(v: unknown): StatusItemDocumento {
   return STATUS_ITEM_DOCUMENTO.has(s) ? s : 'recebido';
 }
 
-export function rotuloStatusNomusItemPedidoCompra(v: unknown): StatusNomusItemPedidoCompra {
+export function rotuloStatusNomusItemPedidoCompra(
+  v: unknown,
+  liberado?: unknown
+): StatusNomusItemPedidoCompra {
   const codigo = toInt(v);
+  const jaLiberado = liberado === true || liberado === 1 || liberado === '1';
   if (codigo === 1) return 'Atendido totalmente';
-  if (codigo === 2) return 'Liberado';
+  if (codigo === 2 || (codigo === 3 && jaLiberado)) return 'Liberado';
   if (codigo === 3) return 'Aguardando liberação';
   if (codigo === 4) return 'Atendido parcialmente';
   if (codigo === 5) return 'Atendido com corte';
@@ -1383,7 +1403,7 @@ export function montarItensPedido(
       diasEntrega: intOrNull(r.diasEntrega),
       alertaDataEntrega: toInt(r.alertaDataEntrega) === 1,
       status,
-      statusNomus: rotuloStatusNomusItemPedidoCompra(r.statusNomusCodigo),
+      statusNomus: rotuloStatusNomusItemPedidoCompra(r.statusNomusCodigo, r.liberado),
       qtdeCaminho,
       solicitacoes: strOrNull(r.solicitacoes),
       pedidos: [],
