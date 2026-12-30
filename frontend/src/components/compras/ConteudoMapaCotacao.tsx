@@ -525,7 +525,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
                   <td className="border border-slate-300 px-1.5 py-1 align-top bg-emerald-50 font-semibold">
                     Resultado: {extrato.decisao ?? coleta.status ?? '—'}
                   </td>
-                  <td className="border border-slate-300 px-1.5 py-1 align-top">Os demais fornecedores ficam sem preço neste documento.</td>
+                  <td className="border border-slate-300 px-1.5 py-1 align-top">Os demais fornecedores permanecem com os preços da cotação.</td>
                 </tr>
               )}
             </tbody>
@@ -617,14 +617,6 @@ export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }:
                       const idVencedor = Number(getRowValue(row, ['Id Fornecedor Vencedor', 'id fornecedor vencedor']) ?? 0);
                       const ehVencedor = Number.isFinite(idVencedor) && idVencedor > 0 && f.idPessoa === idVencedor;
                       const comentario = String(item?.comentario ?? '').trim();
-                      const mostrarSoVencedor = modoExtrato && Number.isFinite(idVencedor) && idVencedor > 0;
-                      if (mostrarSoVencedor && !ehVencedor) {
-                        return (
-                          <td key={f.idPessoa} className="border border-slate-300 px-0.5 py-0.5 text-center align-top text-slate-400" style={{ fontSize: '0.85em' }}>
-                            —
-                          </td>
-                        );
-                      }
                       return (
                         <td
                           key={f.idPessoa}

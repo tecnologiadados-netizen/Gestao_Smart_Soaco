@@ -1,6 +1,6 @@
 /**
  * PDF da aprovação da coleta, no mesmo critério do extrato da tela:
- * cabeçalho em grade e só o fornecedor vencedor de cada item.
+ * cabeçalho em grade, preços de todos os fornecedores e vencedor em verde.
  */
 
 import { jsPDF } from 'jspdf';
@@ -14,9 +14,8 @@ type LinhaPdf = {
   unidade: string;
   observacoes: string;
   qtdeAprovada: string;
-  vencedorNome: string;
-  vencedorDetalhe: string;
-  comentario: string;
+  vencedorId: number;
+  precosPorFornecedor: string[];
 };
 
 function texto(v: unknown): string {
@@ -60,6 +59,21 @@ function apenasNomeFornecedor(nome: string): string {
   return s;
 }
 
+function detalhePreco(
+  preco: { precoNF: number; percIPI: number; percICMS: number; precoTotal: number; comentario?: string | null } | undefined,
+  vencedor: boolean
+): string {
+  if (!preco) return '—';
+  const linhas = [
+    vencedor ? 'VENCEDOR' : '',
+    `NF: R$ ${fmtMoeda(preco.precoNF)}`,
+    `IPI ${fmtMoeda(preco.percIPI)}% | ICMS ${fmtMoeda(preco.percICMS)}%`,
+    `Total: R$ ${fmtMoeda(preco.precoTotal)}`,
+    preco.comentario?.trim() ?? '',
+  ].filter(Boolean);
+  return linhas.join('\n');
+}
+
 function linhasDoExtrato(
   extrato: ExtratoAprovacaoColeta,
   dadosPorRegistro: Map<number, Record<string, unknown>>
@@ -68,13 +82,6 @@ function linhasDoExtrato(
   return (extrato.retrato?.produtos ?? []).map((p) => {
     const dados = dadosPorRegistro.get(p.registroId) ?? {};
     const vencedorId = p.idFornecedorVencedor ?? 0;
-    const forn = fornecedores.find((f) => f.idPessoa === vencedorId);
-    const preco = p.precos.find((c) => c.idFornecedor === vencedorId);
-    const detalhe = preco
-      ? `Preço NF: R$ ${fmtMoeda(preco.precoNF)}\nIPI ${fmtMoeda(preco.percIPI)}% | ICMS ${fmtMoeda(preco.percICMS)}%\nTotal: R$ ${fmtMoeda(preco.precoTotal)}`
-      : p.rejeitado
-        ? 'Rejeitado'
-        : '—';
     return {
       codigo: p.codigo || campo(dados, /codigo\s*do\s*produto/i),
       descricao: p.descricao || campo(dados, /descricao\s*do\s*produto/i),
@@ -87,9 +94,13 @@ function linhasDoExtrato(
         .filter(Boolean)
         .join(' | '),
       qtdeAprovada: p.qtdeAprovada != null ? String(p.qtdeAprovada) : '—',
-      vencedorNome: forn ? apenasNomeFornecedor(forn.nome) : '—',
-      vencedorDetalhe: detalhe,
-      comentario: preco?.comentario?.trim() ?? '',
+      vencedorId,
+      precosPorFornecedor: fornecedores.map((f) =>
+        detalhePreco(
+          p.precos.find((c) => c.idFornecedor === f.idPessoa),
+          vencedorId > 0 && f.idPessoa === vencedorId
+        )
+      ),
     };
   });
 }
@@ -153,7 +164,7 @@ export async function gerarPdfAprovacaoColeta(coletaId: number): Promise<{ buffe
         `Resultado: ${extrato.decisao ?? coleta.status ?? '—'}`,
         `Data e horário: ${fmtDataHora(extrato.decididoEm ?? extrato.enviadoEm)}`,
         'Itens em verde = fornecedor vencedor',
-        'Os demais fornecedores ficam sem preço neste documento.',
+        'Os demais fornecedores permanecem com os preços da cotação.',
       ],
     ],
     columnStyles: {
@@ -164,24 +175,34 @@ export async function gerarPdfAprovacaoColeta(coletaId: number): Promise<{ buffe
     },
   });
 
+  const fornecedores = extrato.retrato?.fornecedores ?? [];
   const linhas = linhasDoExtrato(extrato, dadosPorRegistro);
   const startY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 40) + 4;
+  const usable = pageW - 20;
+  const fornCount = Math.max(fornecedores.length, 1);
+  const larguraFixa = 18 + 48 + 12 + 32 + 16;
+  const larguraForn = Math.max(28, (usable - larguraFixa) / fornCount);
   autoTable(doc, {
     startY,
     margin: { left: 10, right: 10 },
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 1.4, textColor: 20, valign: 'top', overflow: 'linebreak' },
+    styles: { fontSize: 7.5, cellPadding: 1.2, textColor: 20, valign: 'top', overflow: 'linebreak' },
     headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold' },
-    head: [['Código', 'Descrição', 'Und', 'Observações', 'Qtd Aprov', 'Fornecedor vencedor', 'Preços do vencedor', 'Comentário']],
+    head: [[
+      'Código',
+      'Descrição',
+      'Und',
+      'Observações',
+      'Qtd Aprov',
+      ...fornecedores.map((f) => apenasNomeFornecedor(f.nome) || `F${f.idPessoa}`),
+    ]],
     columnStyles: {
-      0: { cellWidth: 22 },
-      1: { cellWidth: 62 },
-      2: { cellWidth: 14 },
-      3: { cellWidth: 38 },
-      4: { cellWidth: 18 },
-      5: { cellWidth: 38 },
-      6: { cellWidth: 48 },
-      7: { cellWidth: 37 },
+      0: { cellWidth: 18 },
+      1: { cellWidth: 48 },
+      2: { cellWidth: 12 },
+      3: { cellWidth: 32 },
+      4: { cellWidth: 16 },
+      ...Object.fromEntries(fornecedores.map((_, i) => [5 + i, { cellWidth: larguraForn }])),
     },
     body: linhas.map((l) => [
       l.codigo,
@@ -189,14 +210,15 @@ export async function gerarPdfAprovacaoColeta(coletaId: number): Promise<{ buffe
       l.unidade || '—',
       l.observacoes || '—',
       l.qtdeAprovada,
-      l.vencedorNome,
-      l.vencedorDetalhe,
-      l.comentario || '—',
+      ...l.precosPorFornecedor,
     ]),
     didParseCell: (data) => {
-      if (data.section === 'body' && (data.column.index === 5 || data.column.index === 6)) {
+      if (data.section !== 'body' || data.column.index < 5) return;
+      const linha = linhas[data.row.index];
+      const forn = fornecedores[data.column.index - 5];
+      if (linha && forn && linha.vencedorId > 0 && forn.idPessoa === linha.vencedorId) {
         data.cell.styles.fillColor = [209, 250, 229];
-        data.cell.styles.fontStyle = data.column.index === 5 ? 'bold' : 'normal';
+        data.cell.styles.fontStyle = 'bold';
       }
     },
   });
