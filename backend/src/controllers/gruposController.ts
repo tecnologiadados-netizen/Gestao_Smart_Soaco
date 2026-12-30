@@ -13,6 +13,7 @@ import {
 import { TODAS_PERMISSOES } from '../config/permissoes.js';
 import { getGrupoPermissions, setGrupoPermissions } from '../rh/services/rhPermissionsService.js';
 import { normalizeRhPermissions } from '../rh/lib/rh-permissions.js';
+import { normalizarPermissoesAlmoxKits } from '../utils/almoxKitsPermissoes.js';
 import {
   RH_ORGANICO_COMMENT_TAGS_CONFIG_KEY,
   RH_ORGANICO_COMMENT_TAG_OPTIONS,
@@ -72,8 +73,16 @@ export async function listarGrupos(_req: Request, res: Response): Promise<void> 
  * GET /api/grupos/permissoes - lista códigos e labels de permissões (para UI).
  */
 export function listarPermissoes(_req: Request, res: Response): void {
+  const ocultas = new Set<string>([
+    PERMISSOES.ALMOX_KITS_PAINEL_EDITAR,
+    PERMISSOES.ALMOX_KITS_ESTOQUE_EDITAR,
+    PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR,
+    PERMISSOES.ALMOX_KITS_VER,
+    PERMISSOES.ALMOX_KITS_PRODUZIR,
+    PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS,
+  ]);
   const lista = Object.entries(LABELS_PERMISSOES)
-    .filter(([codigo]) => codigo !== PERMISSOES.ALMOX_KITS_PRODUZIR)
+    .filter(([codigo]) => !ocultas.has(codigo))
     .map(([codigo, label]) => ({ codigo, label }));
   res.json(lista);
 }
@@ -102,7 +111,7 @@ export async function criarGrupo(req: Request, res: Response): Promise<void> {
       data: {
         nome,
         descricao: descricao ?? null,
-        permissoes: serializePermissoes(permissoes),
+        permissoes: serializePermissoes(normalizarPermissoesAlmoxKits(permissoes)),
         telaPrincipalInicial: checkTela.value,
         logoutInatividadeMinutos: logoutInatividadeMinutos ?? null,
         ativo: ativo ?? true,
@@ -176,7 +185,7 @@ export async function duplicarGrupo(req: Request, res: Response): Promise<void> 
 
     const permissoesJson = isGrupoMasterNome(origem.nome)
       ? serializePermissoesMaster()
-      : serializePermissoes(parsePermissoes(origem.permissoes));
+      : serializePermissoes(normalizarPermissoesAlmoxKits(parsePermissoes(origem.permissoes)));
     const descricao =
       parsed.data.descricao !== undefined
         ? parsed.data.descricao?.trim() || null
@@ -336,7 +345,9 @@ export async function atualizarGrupo(req: Request, res: Response): Promise<void>
     if (parsed.data.nome !== undefined) data.nome = parsed.data.nome;
     if (parsed.data.descricao !== undefined) data.descricao = parsed.data.descricao ?? null;
     if (parsed.data.permissoes !== undefined) {
-      data.permissoes = ehGrupoMaster ? serializePermissoesMaster() : serializePermissoes(parsed.data.permissoes);
+      data.permissoes = ehGrupoMaster
+        ? serializePermissoesMaster()
+        : serializePermissoes(normalizarPermissoesAlmoxKits(parsed.data.permissoes));
     }
     if (parsed.data.ativo !== undefined) data.ativo = parsed.data.ativo;
     if (parsed.data.telaPrincipalInicial !== undefined) {

@@ -106,6 +106,10 @@ model Usuario {
   nome      String?
   email     String?
   telefone  String?
+  /// Matrícula do colaborador no orgânico. Chave do vínculo com setor.
+  matricula String?
+  /// Setor do colaborador, copiado do orgânico pela matrícula.
+  setor     String?
   grupoId   Int?
   fotoUrl   String? // Foto do usuário (data URL base64 ou URL). Opcional.
   permissoes String?  // JSON array: permissões específicas do usuário (códigos), caso deseje sobrepor/adição em relação ao grupo.
@@ -3738,15 +3742,30 @@ model GondolaPreferenciaFicha {
 
 /// Saldo Nomus do setor Almoxarifado de Kits no corte e entradas posteriores.
 model AlmoxKitSaldoNomus {
-  idProduto         Int      @id @map("id_produto")
-  codigo            String
-  descricao         String
-  saldoInicial      Float    @map("saldo_inicial")
-  ultimoSaldoNomus  Float    @map("ultimo_saldo_nomus")
-  entradasAposCorte Float    @default(0) @map("entradas_apos_corte")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  idProduto              Int       @id @map("id_produto")
+  codigo                 String
+  descricao              String
+  saldoInicial           Float     @map("saldo_inicial")
+  ultimoSaldoNomus       Float     @map("ultimo_saldo_nomus")
+  entradasAposCorte      Float     @default(0) @map("entradas_apos_corte")
+  idMovimentoInventario  Int?      @map("id_movimento_inventario")
+  inventarioEm           DateTime? @map("inventario_em")
+  saldoInventario        Float?    @map("saldo_inventario")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
 
   @@map("almox_kit_saldo_nomus")
+}
+
+/// Estorno de apontamento ou de saída, com data, para o inventário não desfazer movimento posterior.
+model AlmoxKitEstorno {
+  id         Int      @id @default(autoincrement())
+  tipo       String
+  registroId Int      @map("registro_id")
+  quantidade Float
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([tipo, registroId])
+  @@map("almox_kit_estorno")
 }
 
 /// Produção de kit lançada no Gestão: baixa os componentes da lista de material.
@@ -3796,7 +3815,7 @@ model AlmoxKitSaida {
   descricaoKit         String   @map("descricao_kit")
   quantidade           Float
   quantidadeEstornada  Float    @default(0) @map("quantidade_estornada")
-  idSetorDestino       Int      @map("id_setor_destino")
+  idSetorDestino       Int?     @map("id_setor_destino")
   nomeSetorDestino     String   @map("nome_setor_destino")
   usuarioId            Int?     @map("usuario_id")
   responsavelNome      String   @map("responsavel_nome")
@@ -3855,4 +3874,22 @@ model AlmoxKitSolicitacaoItem {
   @@index([solicitacaoId])
   @@index([idProdutoKit])
   @@map("almox_kit_solicitacao_item")
+}
+
+/// Sistemas externos exibidos na tela Início, com link e prévia da tela de login.
+model SistemaExterno {
+  id                   Int       @id @default(autoincrement())
+  nome                 String
+  url                  String
+  descricao            String?
+  ordem                Int       @default(0)
+  ativo                Boolean   @default(true)
+  origem               String    @default("interno")
+  previewPath          String?   @map("preview_path")
+  previewAtualizadoEm  DateTime? @map("preview_atualizado_em")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@index([ativo, ordem])
+  @@map("sistema_externo")
 }

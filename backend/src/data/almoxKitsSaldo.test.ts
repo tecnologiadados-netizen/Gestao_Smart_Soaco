@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarLeituraNomus, baixaAtivaItem, kitsPossiveis, labelStatusSolicitacaoKit, qtdeTotalFilho, quantidadeAtivaProducao, saldoGestao, saldoGestaoKit, somarQtdeEmKit, statusSolicitacaoKit } from './almoxKitsSaldo.js';
+import { aplicarLeituraNomus, baixaAtivaItem, deltaAposBase, kitsPossiveis, labelStatusSolicitacaoKit, qtdeTotalFilho, quantidadeAtivaProducao, saldoBaseGestao, saldoGestao, saldoGestaoKit, somarQtdeEmKit, statusSolicitacaoKit } from './almoxKitsSaldo.js';
 
 describe('almoxKitsSaldo', () => {
   it('no corte inicial o Gestão parte do saldo Nomus', () => {
@@ -31,6 +31,19 @@ describe('almoxKitsSaldo', () => {
 
   it('saldo Gestão desconta só as baixas locais', () => {
     expect(saldoGestao({ saldoInicial: 100, entradasAposCorte: 20, saidasGestao: 30 })).toBe(90);
+  });
+
+  it('inventário troca a base do saldo Gestão pela quantidade inventariada', () => {
+    expect(saldoBaseGestao({ saldoInicial: 40, saldoInventario: null })).toBe(40);
+    expect(saldoBaseGestao({ saldoInicial: 40, saldoInventario: 7 })).toBe(7);
+    expect(deltaAposBase(12, 10)).toBe(2);
+    expect(
+      saldoGestao({
+        saldoInicial: saldoBaseGestao({ saldoInicial: 40, saldoInventario: 7 }),
+        entradasAposCorte: 3,
+        saidasGestao: deltaAposBase(12, 10),
+      }),
+    ).toBe(8);
   });
 
   it('estorno parcial deixa só a quantidade restante ativa', () => {

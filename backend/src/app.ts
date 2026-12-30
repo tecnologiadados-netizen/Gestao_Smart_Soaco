@@ -17,6 +17,7 @@ import statusRoutes from './routes/statusRoutes.js';
 import evolutionRoutes from './routes/evolutionRoutes.js';
 import comprasRoutes from './routes/comprasRoutes.js';
 import integracaoRoutes from './routes/integracaoRoutes.js';
+import sistemasExternosRoutes from './routes/sistemasExternosRoutes.js';
 import motivosAlteracaoDataEntregaCompraRoutes from './routes/motivosAlteracaoDataEntregaCompraRoutes.js';
 import engenhariaRoutes from './routes/engenhariaRoutes.js';
 import sycroorderRoutes from './routes/sycroorderRoutes.js';
@@ -70,6 +71,7 @@ app.use(
   express.static(acmeWellKnownRoot, { dotfiles: 'allow', index: false, maxAge: 0 })
 );
 fs.mkdirSync(uploadsRoot, { recursive: true });
+fs.mkdirSync(path.join(uploadsRoot, 'sistemas-externos'), { recursive: true });
 fs.mkdirSync(rhUploadRoot, { recursive: true });
 fs.mkdirSync(qualidadeUploadRoot, { recursive: true });
 // RH e Qualidade ficam fora do repositório. O mount genérico ainda serve cópias legadas.
@@ -179,6 +181,7 @@ app.use('/api/status', statusRoutes);
 app.use('/api/evolution', evolutionRoutes);
 app.use('/api/compras', comprasRoutes);
 app.use('/api/integracao', integracaoRoutes);
+app.use('/api/sistemas-externos', sistemasExternosRoutes);
 app.use('/api/integracao/motivos-alteracao-data-entrega-compra', motivosAlteracaoDataEntregaCompraRoutes);
 app.use('/api/engenharia', engenhariaRoutes);
 app.use('/api/sycroorder', sycroorderRoutes);

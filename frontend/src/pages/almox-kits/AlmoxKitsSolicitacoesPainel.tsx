@@ -170,7 +170,8 @@ export default function AlmoxKitsSolicitacoesPainel({
   };
 
   const cancelada = detalhe?.status === 'cancelada';
-  const setorFixo = detalhe?.idSetorRequisitante ?? null;
+  const setorRequisitanteNome = detalhe?.nomeSetorRequisitante?.trim() || '';
+  const setorFixo = setorRequisitanteNome ? (detalhe?.idSetorRequisitante ?? 0) : null;
   const pendentes = detalhe && !cancelada ? detalhe.itens.filter((item) => !item.atendido) : [];
   const podeCancelarDetalhe =
     podeCancelar && !!detalhe && !cancelada && detalhe.itens.every((item) => item.quantidadeAtendida <= 1e-9);
@@ -297,7 +298,7 @@ export default function AlmoxKitsSolicitacoesPainel({
                 </div>
               )}
 
-              {podeAgir && pendentes.length > 0 && setorFixo == null && setores.length === 0 && (
+              {podeAgir && pendentes.length > 0 && !setorRequisitanteNome && setores.length === 0 && (
                 <p className="mt-4 text-sm text-rose-600">Não foi possível carregar os setores de produção do Nomus.</p>
               )}
 
@@ -339,10 +340,12 @@ export default function AlmoxKitsSolicitacoesPainel({
                         </div>
                       </div>
 
-                      <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                        <span className="text-xs uppercase tracking-wide text-slate-500">Finalidade: </span>
-                        {item.finalidade}
-                      </p>
+                      {item.finalidade?.trim() ? (
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm">
+                          <span className="text-xs uppercase tracking-wide text-slate-500">Finalidade: </span>
+                          {item.finalidade}
+                        </p>
+                      ) : null}
 
                       {item.quantidadeAtendida > 0 && (
                         <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
@@ -372,13 +375,13 @@ export default function AlmoxKitsSolicitacoesPainel({
                       {!item.atendido && !cancelada && podeAgir && (
                         <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-end dark:border-slate-700">
                           <div className="min-w-0 flex-1">
-                            {setorFixo != null ? (
+                            {setorRequisitanteNome ? (
                               <label className="block">
                                 <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
                                   Setor de destino
                                 </span>
                                 <input
-                                  value={detalhe.nomeSetorRequisitante ?? setorSelecionado?.nome ?? ''}
+                                  value={setorRequisitanteNome}
                                   readOnly
                                   disabled
                                   className="input-app cursor-not-allowed !bg-slate-200/70 !text-slate-500 opacity-70 dark:!bg-slate-900/80 dark:!text-slate-300"

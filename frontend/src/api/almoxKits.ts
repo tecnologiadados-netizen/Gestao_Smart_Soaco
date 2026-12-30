@@ -383,7 +383,7 @@ export type AlmoxKitSaida = {
   quantidade: number;
   quantidadeEstornada: number;
   quantidadeAtiva: number;
-  idSetorDestino: number;
+  idSetorDestino: number | null;
   nomeSetorDestino: string;
   responsavelNome: string;
   observacao: string | null;
@@ -401,6 +401,16 @@ export async function fetchAlmoxKitsSetores(): Promise<AlmoxKitSetorEstoque[]> {
   return r.data;
 }
 
+export type AlmoxKitSetorRequisitante = {
+  setorCadastro: string | null;
+  impedimento: string | null;
+};
+
+export async function fetchAlmoxKitsSetorRequisitante(): Promise<AlmoxKitSetorRequisitante> {
+  const r = await apiJson<{ data: AlmoxKitSetorRequisitante }>('/api/almox-kits/setor-requisitante');
+  return r.data;
+}
+
 export async function fetchAlmoxKitsSaidas(): Promise<AlmoxKitSaida[]> {
   const r = await apiJson<{ data: AlmoxKitSaida[] }>('/api/almox-kits/saidas');
   return r.data;
@@ -409,7 +419,7 @@ export async function fetchAlmoxKitsSaidas(): Promise<AlmoxKitSaida[]> {
 export async function postAlmoxKitsSaida(body: {
   idProdutoKit: number;
   quantidade: number;
-  idSetorDestino: number;
+  idSetorDestino?: number;
   observacao?: string;
   senha: string;
   solicitacaoItemId: number;
@@ -493,8 +503,9 @@ export async function postAlmoxKitsCancelarSolicitacao(id: number, motivo: strin
   return payload.data;
 }
 
-export async function fetchAlmoxKitsSolicitacoes(): Promise<AlmoxKitSolicitacao[]> {
-  const r = await apiJson<{ data: AlmoxKitSolicitacao[] }>('/api/almox-kits/solicitacoes');
+export async function fetchAlmoxKitsSolicitacoes(escopo?: 'historico'): Promise<AlmoxKitSolicitacao[]> {
+  const query = escopo === 'historico' ? '?escopo=historico' : '';
+  const r = await apiJson<{ data: AlmoxKitSolicitacao[] }>(`/api/almox-kits/solicitacoes${query}`);
   return r.data;
 }
 
@@ -504,8 +515,7 @@ export async function fetchAlmoxKitsSolicitacao(id: number): Promise<AlmoxKitSol
 }
 
 export async function postAlmoxKitsSolicitacao(body: {
-  idSetorRequisitante: number;
-  itens: { idProdutoKit: number; quantidade: number; finalidade: string }[];
+  itens: { idProdutoKit: number; quantidade: number; finalidade?: string }[];
 }): Promise<AlmoxKitSolicitacao> {
   const res = await apiFetch('/api/almox-kits/solicitacoes', { method: 'POST', body });
   if (!res.ok) {

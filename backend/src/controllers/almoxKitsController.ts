@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma.js';
+import { getPermissoesUsuario } from '../middleware/requirePermission.js';
+import {
+  escopoHistoricoRequisicoes,
+  podeVerTodasSolicitacoes,
+} from '../utils/almoxKitsPermissoes.js';
 import {
   detalheComponente,
   estornarProducao,
@@ -15,6 +20,7 @@ import {
   listarSetoresDestinoSaida,
   listarSolicitacoes,
   obterSolicitacao,
+  obterSetorRequisitanteDoUsuario,
   criarSolicitacao,
   cancelarSolicitacao,
   obterDetalheEstoqueKit,
@@ -373,6 +379,16 @@ async function confirmarSenhaUsuario(req: Request, senha: string): Promise<
   };
 }
 
+export async function getAlmoxKitsSetorRequisitante(req: Request, res: Response): Promise<void> {
+  try {
+    const data = await obterSetorRequisitanteDoUsuario(req.user?.login);
+    res.json({ data });
+  } catch (err) {
+    console.error('getAlmoxKitsSetorRequisitante', err);
+    res.status(503).json({ error: 'Erro ao carregar o setor do cadastro.' });
+  }
+}
+
 export async function getAlmoxKitsSetores(_req: Request, res: Response): Promise<void> {
   try {
     const data = await listarSetoresDestinoSaida();
@@ -411,7 +427,7 @@ export async function postAlmoxKitsSaida(req: Request, res: Response): Promise<v
     const result = await registrarSaida({
       idProdutoKit: parsed.data.idProdutoKit,
       quantidade: parsed.data.quantidade,
-      idSetorDestino: parsed.data.idSetorDestino,
+      idSetorDestino: parsed.data.idSetorDestino ?? null,
       observacao: parsed.data.observacao,
       usuarioId: senha.usuario.id,
       responsavelNome: senha.usuario.nome,
@@ -467,10 +483,37 @@ export async function getAlmoxKitsRequisicoes(req: Request, res: Response): Prom
   }
 }
 
+async function filtroSolicitacoesVisiveis(
+  req: Request,
+  escopo: 'historico' | 'atendimento',
+): Promise<{ usuarioId?: number } | { erro: string; status: 403 }> {
+  const login = req.user?.login;
+  if (!login) return { erro: 'Não autorizado.', status: 403 };
+  const permissoes = await getPermissoesUsuario(login);
+  if (escopo === 'atendimento') {
+    if (!podeVerTodasSolicitacoes(permissoes)) {
+      return { erro: 'Sem permissão para esta ação.', status: 403 };
+    }
+    return {};
+  }
+  const historico = escopoHistoricoRequisicoes(permissoes);
+  if (!historico) return { erro: 'Sem permissão para ver o histórico de requisições.', status: 403 };
+  if (historico === 'todos') return {};
+  const usuario = await resolveUsuario(login);
+  if (usuario.id == null) return { erro: 'Sem permissão para ver o histórico de requisições.', status: 403 };
+  return { usuarioId: usuario.id };
+}
+
 export async function getAlmoxKitsSolicitacoes(req: Request, res: Response): Promise<void> {
   try {
     const limit = Number(req.query.limit ?? 120);
-    const data = await listarSolicitacoes(Number.isFinite(limit) ? limit : 120);
+    const escopo = req.query.escopo === 'historico' ? 'historico' : 'atendimento';
+    const filtro = await filtroSolicitacoesVisiveis(req, escopo);
+    if ('erro' in filtro) {
+      res.status(filtro.status).json({ error: filtro.erro });
+      return;
+    }
+    const data = await listarSolicitacoes(Number.isFinite(limit) ? limit : 120, filtro.usuarioId);
     res.json({ data });
   } catch (err) {
     console.error('getAlmoxKitsSolicitacoes', err);
@@ -490,6 +533,16 @@ export async function getAlmoxKitsSolicitacao(req: Request, res: Response): Prom
       res.status(result.status).json({ error: result.erro });
       return;
     }
+    const login = req.user?.login;
+    const permissoes = login ? await getPermissoesUsuario(login) : [];
+    const historico = escopoHistoricoRequisicoes(permissoes);
+    if (!podeVerTodasSolicitacoes(permissoes) && historico !== 'todos') {
+      const usuario = await resolveUsuario(login);
+      if (historico !== 'proprio' || usuario.id == null || result.data.usuarioId !== usuario.id) {
+        res.status(403).json({ error: 'Sem permissão para abrir esta requisição.' });
+        return;
+      }
+    }
     res.json({ data: result.data });
   } catch (err) {
     console.error('getAlmoxKitsSolicitacao', err);
@@ -500,13 +553,18 @@ export async function getAlmoxKitsSolicitacao(req: Request, res: Response): Prom
 export async function postAlmoxKitsSolicitacao(req: Request, res: Response): Promise<void> {
   const parsed = criarSolicitacaoAlmoxKitSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Informe o setor requisitante, o kit, a quantidade e a finalidade.', details: parsed.error.flatten() });
+    res.status(400).json({ error: 'Informe o kit e a quantidade.', details: parsed.error.flatten() });
     return;
   }
   try {
+    const setor = await obterSetorRequisitanteDoUsuario(req.user?.login);
+    if (!setor.setorCadastro || setor.impedimento) {
+      res.status(400).json({ error: setor.impedimento ?? 'Seu cadastro não tem setor.' });
+      return;
+    }
     const usuario = await resolveUsuario(req.user?.login);
     const result = await criarSolicitacao({
-      idSetorRequisitante: parsed.data.idSetorRequisitante,
+      nomeSetorRequisitante: setor.setorCadastro,
       itens: parsed.data.itens,
       usuarioId: usuario.id,
       solicitanteNome: usuario.nome,

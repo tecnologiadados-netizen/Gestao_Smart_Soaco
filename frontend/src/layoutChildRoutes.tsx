@@ -73,6 +73,7 @@ import SuporteConfigPage from './pages/suporte/SuporteConfigPage';
 import AmigacoAlucinacoesPage from './pages/suporte/AmigacoAlucinacoesPage';
 import SemAcessoPage from './pages/SemAcessoPage';
 import InicioPage from './pages/InicioPage';
+import SistemasExternosPage from './pages/integracao/SistemasExternosPage';
 import MindMapsPage, { MindMapsLegacyRedirect } from './pages/mind-maps/MindMapsPage';
 import VeiculosPage from './pages/logistica/VeiculosPage';
 import ProdutosCubagemPage from './pages/logistica/ProdutosCubagemPage';
@@ -212,6 +213,7 @@ export const layoutChildRoutes: RouteObject[] = [
   { path: 'integracao/credenciais', element: <CredenciaisPage /> },
   { path: 'integracao/credenciais/email', element: <EmailCredenciaisPage /> },
   { path: 'integracao/assistente-ia', element: <AssistenteIaCredenciaisPage /> },
+  { path: 'integracao/sistemas-externos', element: <ErrorBoundary><SistemasExternosPage /></ErrorBoundary> },
   { path: 'usuarios', element: <UsuariosPage /> },
   { path: 'usuarios/grupos', element: <UsuariosPage /> },
   { path: 'whatsapp', element: <WhatsAppConnectPage /> },

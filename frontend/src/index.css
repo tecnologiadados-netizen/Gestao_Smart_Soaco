@@ -800,7 +800,223 @@ html.app-modal-scroll-lock [data-app-main-scroll] {
   }
 }
 
+.sistema-card {
+  perspective: 1200px;
+  min-height: 340px;
+  outline: none;
+}
+
+.sistema-card-inner {
+  position: relative;
+  min-height: 340px;
+  transform-style: preserve-3d;
+  transition: transform 0.6s ease;
+}
+
+.sistema-card:hover .sistema-card-inner,
+.sistema-card:focus-within .sistema-card-inner,
+.sistema-card.sistema-card-virado .sistema-card-inner {
+  transform: rotateY(180deg);
+}
+
+.sistema-card-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid rgb(255 173 0 / 0.85);
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgb(4 30 66 / 0.08);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.sistema-card-back {
+  transform: rotateY(180deg);
+  padding: 1.25rem;
+  background: #ffffff;
+}
+
+.sistema-card-preview {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+  background: #f4f5f8;
+}
+
+.sistema-card-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.sistema-card-preview iframe {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1280px;
+  height: 800px;
+  border: 0;
+  pointer-events: none;
+  background: #fff;
+  opacity: 0;
+  transform: translateX(-50%) scale(var(--preview-scale, 0.3));
+  transform-origin: top center;
+}
+
+.sistema-card-preview iframe.is-live {
+  opacity: 1;
+}
+
+.sistema-card-preview-vazia {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #808080;
+}
+
+.sistema-card-rodape {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem 1rem;
+  background: #ffffff;
+}
+
+.sistema-card-nome {
+  color: #041e42;
+}
+
+.sistema-card-origem {
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: rgb(4 30 66 / 0.08);
+  padding: 0.1rem 0.5rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #041e42;
+}
+
+.sistema-card-origem.is-externo {
+  background: rgb(255 173 0 / 0.2);
+  color: #8a5a00;
+}
+
+.sistema-card-url,
+.sistema-card-dica,
+.sistema-card-url-verso {
+  color: #808080;
+}
+
+.sistema-card-desc {
+  color: #334155;
+}
+
+.sistema-card-abrir {
+  flex-shrink: 0;
+  border-radius: 0.6rem;
+  background: #ffad00;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1a1a1a;
+}
+
+.sistema-card-abrir:hover {
+  filter: brightness(1.05);
+}
+
+.sistema-card-selo {
+  display: inline-flex;
+  align-self: flex-start;
+  border-radius: 999px;
+  background: #ffad00;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #1a1a1a;
+}
+
+html.dark .sistema-card-face {
+  background: #1a1a1a;
+  box-shadow: none;
+}
+
+html.dark .sistema-card-back {
+  background: #041e42;
+}
+
+html.dark .sistema-card-preview {
+  background: #0b0b0b;
+}
+
+html.dark .sistema-card-preview-vazia {
+  color: rgb(255 255 255 / 0.55);
+}
+
+html.dark .sistema-card-rodape {
+  background: #1a1a1a;
+}
+
+html.dark .sistema-card-nome,
+html.dark .sistema-card-back .sistema-card-nome {
+  color: #ffffff;
+}
+
+html.dark .sistema-card-origem {
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+
+html.dark .sistema-card-origem.is-externo {
+  background: rgb(255 173 0 / 0.22);
+  color: #ffad00;
+}
+
+html.dark .sistema-card-url {
+  color: rgb(255 255 255 / 0.55);
+}
+
+html.dark .sistema-card-dica {
+  color: rgb(255 255 255 / 0.45);
+}
+
+html.dark .sistema-card-desc {
+  color: rgb(255 255 255 / 0.8);
+}
+
+html.dark .sistema-card-url-verso {
+  color: rgb(255 255 255 / 0.5);
+}
+
+@media (hover: none) {
+  .sistema-card:hover .sistema-card-inner {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .sistema-card-inner {
+    transition: none;
+  }
+
+  .sistema-card-preview iframe {
+    display: none;
+  }
+
   .soaco-page-transition,
   .loader-circulo,
   .loader-circulo-traco {

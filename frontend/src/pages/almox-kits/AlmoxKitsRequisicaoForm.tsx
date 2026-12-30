@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import SingleSelectWithSearch, { type OptionItem } from '../../components/SingleSelectWithSearch';
 import {
+  fetchAlmoxKitsSetorRequisitante,
   postAlmoxKitsSolicitacao,
   type AlmoxKitResumo,
-  type AlmoxKitSetorEstoque,
+  type AlmoxKitSetorRequisitante,
   type AlmoxKitSolicitacao,
 } from '../../api/almoxKits';
 
@@ -12,14 +13,11 @@ type ItemRascunho = {
   codigo: string;
   descricao: string;
   quantidade: string;
-  finalidade: string;
 };
 
 type Props = {
   kits: AlmoxKitResumo[];
   kitsLoading: boolean;
-  setores: AlmoxKitSetorEstoque[];
-  setoresLoading: boolean;
   podeRequisitar: boolean;
   onEnviada: (solicitacao: AlmoxKitSolicitacao) => void;
   onErro: (mensagem: string) => void;
@@ -33,18 +31,39 @@ function fmtQtde(n: number): string {
 export default function AlmoxKitsRequisicaoForm({
   kits,
   kitsLoading,
-  setores,
-  setoresLoading,
   podeRequisitar,
   onEnviada,
   onErro,
 }: Props) {
-  const [setorId, setSetorId] = useState<number | ''>('');
   const [kitId, setKitId] = useState<number | ''>('');
   const [quantidade, setQuantidade] = useState('1');
-  const [finalidade, setFinalidade] = useState('');
   const [itens, setItens] = useState<ItemRascunho[]>([]);
   const [salvando, setSalvando] = useState(false);
+  const [setor, setSetor] = useState<AlmoxKitSetorRequisitante | null>(null);
+  const [setorLoading, setSetorLoading] = useState(true);
+  const onErroRef = useRef(onErro);
+  onErroRef.current = onErro;
+
+  useEffect(() => {
+    let cancel = false;
+    setSetorLoading(true);
+    fetchAlmoxKitsSetorRequisitante()
+      .then((data) => {
+        if (!cancel) setSetor(data);
+      })
+      .catch((err) => {
+        if (!cancel) {
+          setSetor(null);
+          onErroRef.current(err instanceof Error ? err.message : 'Erro ao carregar o setor do cadastro.');
+        }
+      })
+      .finally(() => {
+        if (!cancel) setSetorLoading(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
   const opcoesKit = useMemo<OptionItem[]>(() => {
     const incluidos = new Set(itens.map((item) => item.idProdutoKit));
@@ -53,8 +72,7 @@ export default function AlmoxKitsRequisicaoForm({
       .map((k) => ({ id: k.idProduto, nome: `${k.codigo} — ${k.descricao}` }));
   }, [kits, itens]);
   const kitSelecionado = opcoesKit.find((k) => k.id === kitId) ?? null;
-  const opcoesSetor = useMemo<OptionItem[]>(() => setores.map((s) => ({ id: s.id, nome: s.nome })), [setores]);
-  const setorSelecionado = opcoesSetor.find((s) => s.id === setorId) ?? null;
+  const setorPronto = !!setor?.setorCadastro && !setor.impedimento;
 
   const incluirKit = () => {
     if (kitId === '') {
@@ -64,11 +82,6 @@ export default function AlmoxKitsRequisicaoForm({
     const qtd = Number(String(quantidade).replace(',', '.'));
     if (!(qtd > 0)) {
       onErro('Informe uma quantidade maior que zero.');
-      return;
-    }
-    const finalidadeLimpa = finalidade.trim();
-    if (!finalidadeLimpa) {
-      onErro('Informe a finalidade.');
       return;
     }
     if (itens.some((item) => item.idProdutoKit === kitId)) {
@@ -87,43 +100,35 @@ export default function AlmoxKitsRequisicaoForm({
         codigo: kit.codigo,
         descricao: kit.descricao,
         quantidade: String(qtd),
-        finalidade: finalidadeLimpa,
       },
     ]);
     setKitId('');
     setQuantidade('1');
-    setFinalidade('');
   };
 
   const enviar = async () => {
     if (salvando) return;
-    if (setorId === '') {
-      onErro('Escolha o setor requisitante.');
+    if (!setorPronto) {
+      onErro(setor?.impedimento ?? 'Seu cadastro não tem setor.');
       return;
     }
     if (itens.length === 0) {
       onErro('Inclua pelo menos um kit.');
       return;
     }
-    const payload: { idProdutoKit: number; quantidade: number; finalidade: string }[] = [];
+    const payload: { idProdutoKit: number; quantidade: number }[] = [];
     for (const item of itens) {
       const qtd = Number(String(item.quantidade).replace(',', '.'));
-      const finalidadeLimpa = item.finalidade.trim();
       if (!(qtd > 0)) {
         onErro(`Informe a quantidade de ${item.codigo}.`);
         return;
       }
-      if (!finalidadeLimpa) {
-        onErro(`Informe a finalidade de ${item.codigo}.`);
-        return;
-      }
-      payload.push({ idProdutoKit: item.idProdutoKit, quantidade: qtd, finalidade: finalidadeLimpa });
+      payload.push({ idProdutoKit: item.idProdutoKit, quantidade: qtd });
     }
     setSalvando(true);
     try {
-      const gravada = await postAlmoxKitsSolicitacao({ idSetorRequisitante: setorId, itens: payload });
+      const gravada = await postAlmoxKitsSolicitacao({ itens: payload });
       setItens([]);
-      setSetorId('');
       onEnviada(gravada);
     } catch (err) {
       onErro(err instanceof Error ? err.message : 'Erro ao gravar a solicitação.');
@@ -133,29 +138,24 @@ export default function AlmoxKitsRequisicaoForm({
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,28rem)_1fr]">
       <div className="card-panel space-y-3">
         <h2 className="text-sm font-semibold">Nova requisição de kit</h2>
         <p className="text-sm text-slate-500">
-          Escolha o setor requisitante e um ou mais kits, com a quantidade e a finalidade de cada um.
+          O setor requisitante vem do seu cadastro. Inclua um ou mais kits, com a quantidade de cada um.
         </p>
-        {setoresLoading && setores.length === 0 ? (
-          <p className="text-sm text-slate-500">Carregando setores…</p>
-        ) : (
-          <SingleSelectWithSearch
-            label="Setor requisitante"
-            placeholder="Selecione o setor de produção"
-            searchPlaceholder="Pesquisar setor..."
-            dropdownRedimensionavel
-            options={opcoesSetor}
-            value={setorSelecionado}
-            onChange={(opcao) => setSetorId(opcao ? opcao.id : '')}
-            labelClass="mb-1 block text-sm font-medium"
-            inputClass="input-app"
-            fillContainer
-            dropdownInFlow
-            listMaxHeight="220px"
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Setor requisitante</span>
+          <input
+            value={setorLoading ? 'Carregando setor…' : setor?.setorCadastro || ''}
+            readOnly
+            disabled
+            placeholder="Setor do cadastro"
+            className="input-app cursor-not-allowed !bg-slate-200/70 !text-slate-500 opacity-70 dark:!bg-slate-900/80 dark:!text-slate-300"
           />
+        </label>
+        {!setorLoading && setor?.impedimento && (
+          <p className="text-xs text-rose-600 dark:text-rose-300">{setor.impedimento}</p>
         )}
         {kitsLoading ? (
           <p className="text-sm text-slate-500">Carregando kits…</p>
@@ -183,17 +183,6 @@ export default function AlmoxKitsRequisicaoForm({
             className="input-app"
           />
         </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Finalidade</span>
-          <textarea
-            value={finalidade}
-            onChange={(e) => setFinalidade(e.target.value)}
-            className="input-app min-h-[7.5rem] resize-y"
-            rows={4}
-            maxLength={2000}
-            placeholder="Para que o kit será usado"
-          />
-        </label>
         <button
           type="button"
           disabled={!podeRequisitar}
@@ -204,7 +193,7 @@ export default function AlmoxKitsRequisicaoForm({
         </button>
         <button
           type="button"
-          disabled={!podeRequisitar || salvando || itens.length === 0 || setorId === ''}
+          disabled={!podeRequisitar || salvando || itens.length === 0 || !setorPronto}
           onClick={() => void enviar()}
           className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -227,7 +216,6 @@ export default function AlmoxKitsRequisicaoForm({
                   <th className="py-2 pr-3">Kit</th>
                   <th className="py-2 pr-3">Descrição</th>
                   <th className="py-2 pr-3 text-right">Quantidade</th>
-                  <th className="py-2 pr-3">Finalidade</th>
                   <th className="py-2 text-right">Ação</th>
                 </tr>
               </thead>
@@ -249,23 +237,6 @@ export default function AlmoxKitsRequisicaoForm({
                           )
                         }
                         className="input-app w-24 text-right"
-                      />
-                    </td>
-                    <td className="min-w-[16rem] py-2 pr-3">
-                      <textarea
-                        value={item.finalidade}
-                        onChange={(e) =>
-                          setItens((atual) =>
-                            atual.map((linha) =>
-                              linha.idProdutoKit === item.idProdutoKit
-                                ? { ...linha, finalidade: e.target.value }
-                                : linha,
-                            ),
-                          )
-                        }
-                        className="input-app min-h-[5.5rem] resize-y"
-                        rows={3}
-                        maxLength={2000}
                       />
                     </td>
                     <td className="py-2 text-right">

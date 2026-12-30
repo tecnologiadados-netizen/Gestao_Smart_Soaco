@@ -223,7 +223,7 @@ export const PERMISSOES = {
   LOJA_KITS_MOVIMENTAR: 'loja.kits.movimentar',
   LOJA_KITS_INVENTARIO: 'loja.kits.inventario',
 
-  // Almoxarifado de kits (setor Nomus 29)
+  // Almoxarifado de kits (setor Nomus 36)
   ALMOX_KITS_PAINEL_VER: 'almox.kits.painel.ver',
   ALMOX_KITS_PAINEL_EDITAR: 'almox.kits.painel.editar',
   ALMOX_KITS_ESTOQUE_VER: 'almox.kits.estoque.ver',
@@ -233,6 +233,8 @@ export const PERMISSOES = {
   ALMOX_KITS_APONTAMENTOS_REALIZAR: 'almox.kits.apontamentos.realizar',
   ALMOX_KITS_REQUISICOES_VER: 'almox.kits.requisicoes.ver',
   ALMOX_KITS_REQUISICOES_EDITAR: 'almox.kits.requisicoes.editar',
+  ALMOX_KITS_REQUISICOES_HISTORICO: 'almox.kits.requisicoes.historico',
+  ALMOX_KITS_REQUISICOES_HISTORICO_TODOS: 'almox.kits.requisicoes.historico.todos',
   ALMOX_KITS_REQUISICOES_ATENDER: 'almox.kits.requisicoes.atender',
   ALMOX_KITS_REQUISICOES_CANCELAR: 'almox.kits.requisicoes.cancelar',
   /** Legado: equivale a ver as guias do módulo. */
@@ -436,17 +438,15 @@ export const TODAS_PERMISSOES: CodigoPermissao[] = [
 
   // Almoxarifado de kits
   PERMISSOES.ALMOX_KITS_PAINEL_VER,
-  PERMISSOES.ALMOX_KITS_PAINEL_EDITAR,
   PERMISSOES.ALMOX_KITS_ESTOQUE_VER,
-  PERMISSOES.ALMOX_KITS_ESTOQUE_EDITAR,
   PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER,
-  PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR,
   PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR,
   PERMISSOES.ALMOX_KITS_REQUISICOES_VER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR,
+  PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO,
+  PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS,
   PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR,
-  PERMISSOES.ALMOX_KITS_VER,
 ];
 
 export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
@@ -656,15 +656,17 @@ export const LABELS_PERMISSOES: Record<CodigoPermissao, string> = {
   [PERMISSOES.LOJA_KITS_INVENTARIO]: 'Inventário',
 
   // Almoxarifado de kits
-  [PERMISSOES.ALMOX_KITS_PAINEL_VER]: 'Painel — ver',
+  [PERMISSOES.ALMOX_KITS_PAINEL_VER]: 'Ver painel',
   [PERMISSOES.ALMOX_KITS_PAINEL_EDITAR]: 'Painel — editar',
-  [PERMISSOES.ALMOX_KITS_ESTOQUE_VER]: 'Estoque — ver',
+  [PERMISSOES.ALMOX_KITS_ESTOQUE_VER]: 'Ver estoque',
   [PERMISSOES.ALMOX_KITS_ESTOQUE_EDITAR]: 'Estoque — editar',
-  [PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER]: 'Apontamentos — ver',
+  [PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER]: 'Ver apontamentos',
   [PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR]: 'Apontamentos — editar',
   [PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR]: 'Realizar apontamento',
-  [PERMISSOES.ALMOX_KITS_REQUISICOES_VER]: 'Requisições — ver',
-  [PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR]: 'Requisições — editar',
+  [PERMISSOES.ALMOX_KITS_REQUISICOES_VER]: 'Ver requisições',
+  [PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR]: 'Realizar requisição',
+  [PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO]: 'Ver histórico de requisições',
+  [PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS]: 'Ver requisições de todos',
   [PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER]: 'Atender requisições',
   [PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR]: 'Cancelar requisições',
   [PERMISSOES.ALMOX_KITS_VER]: 'Ver almoxarifado de kits',

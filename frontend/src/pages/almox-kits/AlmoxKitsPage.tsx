@@ -16,13 +16,14 @@ import { useTheme } from '../../contexts/ThemeContext';
 import {
   PERMISSOES_ALMOX_KITS_APONTAMENTOS_VER,
   PERMISSOES_ALMOX_KITS_ATENDER,
+  PERMISSOES_ALMOX_KITS_ATENDIMENTO_VER,
   PERMISSOES_ALMOX_KITS_CANCELAR,
   PERMISSOES_ALMOX_KITS_ESTOQUE,
   PERMISSOES_ALMOX_KITS_PAINEL,
   PERMISSOES_ALMOX_KITS_REALIZAR_APONTAMENTO,
   PERMISSOES_ALMOX_KITS_REQUISICOES_EDITAR,
+  PERMISSOES_ALMOX_KITS_REQUISICOES_HISTORICO,
   PERMISSOES_ALMOX_KITS_REQUISICOES_VER,
-  PERMISSOES_ALMOX_KITS_SOLICITACOES_VER,
   temAlgumaPermissaoAlmoxKits,
 } from '../../utils/almoxKitsPermissoes';
 import { ComoLerBtn } from '../../components/AjudaTelaModal';
@@ -150,7 +151,7 @@ type AtendimentoSolicitacao = {
   codigoKit: string;
   quantidade: number;
   finalidade: string;
-  setorId: number;
+  setorId: number | null;
 };
 type GuiaEstoque = 'pai' | 'filho';
 type FeedbackApontamento = 'off' | 'loading' | 'ok' | 'erro';
@@ -271,14 +272,17 @@ export default function AlmoxKitsPage() {
   const podeAtender = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_ATENDER);
   const podeRequisicoes = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_REQUISICOES_VER);
   const podeRequisitar = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_REQUISICOES_EDITAR);
-  const podeVerSolicitacoes = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_SOLICITACOES_VER);
+  const podeVerHistorico = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_REQUISICOES_HISTORICO);
+  const podeVerAtendimento = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_ATENDIMENTO_VER);
   const podeCancelarSolicitacao = temAlgumaPermissaoAlmoxKits(hasPermission, PERMISSOES_ALMOX_KITS_CANCELAR);
+
   const aoCancelarSolicitacao = (solicitacao: AlmoxKitSolicitacao) => {
     setSolicitacoes((atual) => atual.map((s) => (s.id === solicitacao.id ? solicitacao : s)));
+    setHistoricoRequisicoes((atual) => atual.map((s) => (s.id === solicitacao.id ? solicitacao : s)));
     setErro(null);
     setOkMsg(`Solicitação ${fmtNumeroApontamento(solicitacao.numero)} cancelada.`);
   };
-  const podeMovimentacoes = podeVerMovimentacao || podeVerSolicitacoes;
+  const podeMovimentacoes = podeVerMovimentacao || podeVerAtendimento;
   const abaInicial: Aba = podePainel
     ? 'painel'
     : podeRequisicoes
@@ -314,6 +318,11 @@ export default function AlmoxKitsPage() {
   const [observacao, setObservacao] = useState('');
   const [ficha, setFicha] = useState<AlmoxKitFicha | null>(null);
   const [fichaLoading, setFichaLoading] = useState(false);
+  const [avisoInsumos, setAvisoInsumos] = useState<{
+    codigoKit: string;
+    quantidade: number;
+    itens: { codigo: string; descricao: string; unidade: string; requisitar: number }[];
+  } | null>(null);
   const [estoqueApontamento, setEstoqueApontamento] = useState<number | null>(null);
   const [estoqueApontamentoLoading, setEstoqueApontamentoLoading] = useState(false);
   const [senhaApontamentoAberta, setSenhaApontamentoAberta] = useState(false);
@@ -322,8 +331,8 @@ export default function AlmoxKitsPage() {
   const [senhaApontamentoErro, setSenhaApontamentoErro] = useState<string | null>(null);
   const [setores, setSetores] = useState<AlmoxKitSetorEstoque[]>([]);
   const [solicitacoes, setSolicitacoes] = useState<AlmoxKitSolicitacao[]>([]);
+  const [historicoRequisicoes, setHistoricoRequisicoes] = useState<AlmoxKitSolicitacao[]>([]);
   const [kitsRequisicaoLoading, setKitsRequisicaoLoading] = useState(false);
-  const [setoresRequisicaoLoading, setSetoresRequisicaoLoading] = useState(false);
   const [atendimentoSolicitacao, setAtendimentoSolicitacao] = useState<AtendimentoSolicitacao | null>(null);
   const [estornoSaidaAlvo, setEstornoSaidaAlvo] = useState<AlmoxKitSaida | null>(null);
   const [estornoSaidaQtde, setEstornoSaidaQtde] = useState('');
@@ -385,7 +394,7 @@ export default function AlmoxKitsPage() {
         fetchAlmoxKitsLista(),
         podeVerMovimentacao ? fetchAlmoxKitsProducoes() : Promise.resolve([]),
         podeAtender || podeRequisitar ? fetchAlmoxKitsSetores() : Promise.resolve([]),
-        podeVerSolicitacoes ? fetchAlmoxKitsSolicitacoes() : Promise.resolve([]),
+        podeVerAtendimento ? fetchAlmoxKitsSolicitacoes() : Promise.resolve([]),
       ]);
       setKits(lista);
       setProducoes(hist);
@@ -397,7 +406,7 @@ export default function AlmoxKitsPage() {
     } finally {
       setLoadingApontamento(false);
     }
-  }, [podeAtender, podeRequisitar, podeVerMovimentacao, podeVerSolicitacoes]);
+  }, [podeAtender, podeRequisitar, podeVerAtendimento, podeVerMovimentacao]);
 
   const carregarGradesEstoque = useCallback(async () => {
     setEstoqueGradesLoading(true);
@@ -428,21 +437,22 @@ export default function AlmoxKitsPage() {
             setErro(err instanceof Error ? err.message : 'Erro ao carregar os kits.');
           })
         : Promise.resolve(),
-      aba === 'requisicoes' && !apontamentoCarregado && podeVerSolicitacoes
-        ? fetchAlmoxKitsSolicitacoes().then(setSolicitacoes).catch((err) => {
+      aba === 'requisicoes' && podeVerHistorico
+        ? fetchAlmoxKitsSolicitacoes('historico').then(setHistoricoRequisicoes).catch((err) => {
             setErro(err instanceof Error ? err.message : 'Erro ao carregar o histórico de requisições.');
           })
         : Promise.resolve(),
     ]);
-  }, [aba, apontamentoCarregado, carregarApontamento, carregarGradesEstoque, carregarPainel, kits.length, podePainel, podeVerSolicitacoes]);
+  }, [aba, apontamentoCarregado, carregarApontamento, carregarGradesEstoque, carregarPainel, kits.length, podePainel, podeVerHistorico]);
 
   const atualizarAposMovimento = useCallback(async () => {
     limparCaches();
     const periodo = periodoAplicadoRef.current;
-    const [data, hist, listaSolicitacoes] = await Promise.all([
+    const [data, hist, listaSolicitacoes, listaHistorico] = await Promise.all([
       podePainel ? fetchAlmoxKitsPainelLocal(periodo) : Promise.resolve(null),
       podeVerMovimentacao ? fetchAlmoxKitsProducoes() : Promise.resolve([]),
-      podeVerSolicitacoes ? fetchAlmoxKitsSolicitacoes() : Promise.resolve([]),
+      podeVerAtendimento ? fetchAlmoxKitsSolicitacoes() : Promise.resolve([]),
+      podeVerHistorico ? fetchAlmoxKitsSolicitacoes('historico') : Promise.resolve([]),
     ]);
     if (data) {
       setPainel(data);
@@ -451,9 +461,10 @@ export default function AlmoxKitsPage() {
     }
     setProducoes(hist);
     setSolicitacoes(listaSolicitacoes);
+    setHistoricoRequisicoes(listaHistorico);
     setApontamentoCarregado(true);
     if (aba === 'estoque') await carregarGradesEstoque();
-  }, [aba, carregarGradesEstoque, podePainel, podeVerMovimentacao, podeVerSolicitacoes]);
+  }, [aba, carregarGradesEstoque, podePainel, podeVerAtendimento, podeVerHistorico, podeVerMovimentacao]);
 
   const filtrarPeriodo = async () => {
     if (!dataInicio || !dataFim) {
@@ -542,16 +553,12 @@ export default function AlmoxKitsPage() {
   useEffect(() => {
     if (aba !== 'requisicoes' || setores.length > 0 || !podeRequisitar) return;
     let cancel = false;
-    setSetoresRequisicaoLoading(true);
     fetchAlmoxKitsSetores()
       .then((lista) => {
         if (!cancel) setSetores(lista);
       })
       .catch((err) => {
         if (!cancel) setErro(err instanceof Error ? err.message : 'Erro ao carregar os setores de produção.');
-      })
-      .finally(() => {
-        if (!cancel) setSetoresRequisicaoLoading(false);
       });
     return () => {
       cancel = true;
@@ -559,11 +566,11 @@ export default function AlmoxKitsPage() {
   }, [aba, setores.length, podeRequisitar]);
 
   useEffect(() => {
-    if (aba !== 'requisicoes' || apontamentoCarregado || !podeVerSolicitacoes) return;
+    if (aba !== 'requisicoes' || !podeVerHistorico) return;
     let cancel = false;
-    fetchAlmoxKitsSolicitacoes()
+    fetchAlmoxKitsSolicitacoes('historico')
       .then((lista) => {
-        if (!cancel) setSolicitacoes(lista);
+        if (!cancel) setHistoricoRequisicoes(lista);
       })
       .catch((err) => {
         if (!cancel) setErro(err instanceof Error ? err.message : 'Erro ao carregar o histórico de requisições.');
@@ -571,7 +578,7 @@ export default function AlmoxKitsPage() {
     return () => {
       cancel = true;
     };
-  }, [aba, apontamentoCarregado, podeVerSolicitacoes]);
+  }, [aba, podeVerHistorico]);
 
   useEffect(() => {
     if (kitId === '') {
@@ -635,7 +642,7 @@ export default function AlmoxKitsPage() {
   const iniciarAtendimento = async (
     solicitacao: AlmoxKitSolicitacao,
     item: AlmoxKitSolicitacaoItem,
-    setorId: number,
+    setorId: number | null,
     quantidadeAtender: number,
   ) => {
     if (!podeAtender || salvando || feedbackApontamento !== 'off') return;
@@ -790,12 +797,43 @@ export default function AlmoxKitsPage() {
     setFeedbackMsg('');
   };
 
-  const abrirSenhaApontamento = () => {
-    if (kitId === '' || !ficha || salvando || feedbackApontamento !== 'off') return;
-    setSenhaAcao('apontamento');
-    setSenhaApontamento('');
-    setSenhaApontamentoErro(null);
-    setSenhaApontamentoAberta(true);
+  const abrirSenhaApontamento = async () => {
+    if (!podeApontar || kitId === '' || salvando || feedbackApontamento !== 'off' || fichaLoading) return;
+    const qtd = Number(String(quantidade).replace(',', '.'));
+    if (!(qtd > 0)) {
+      setErro('Informe uma quantidade maior que zero.');
+      return;
+    }
+    setErro(null);
+    setAvisoInsumos(null);
+    try {
+      const atualizada = await fetchAlmoxKitsFicha(kitId, qtd);
+      setFicha(atualizada);
+      if (atualizada.componentes.length === 0) {
+        setErro('Este kit não tem lista de material no Nomus.');
+        return;
+      }
+      const faltando = atualizada.componentes.filter((c) => !c.suficiente);
+      if (faltando.length > 0) {
+        setAvisoInsumos({
+          codigoKit: atualizada.kit.codigo,
+          quantidade: qtd,
+          itens: faltando.map((c) => ({
+            codigo: c.codigo,
+            descricao: c.descricao,
+            unidade: c.unidadeMedida,
+            requisitar: Math.max(0, c.necessario - c.saldoGestao),
+          })),
+        });
+        return;
+      }
+      setSenhaAcao('apontamento');
+      setSenhaApontamento('');
+      setSenhaApontamentoErro(null);
+      setSenhaApontamentoAberta(true);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao conferir o saldo dos insumos.');
+    }
   };
 
   const fecharSenhaApontamento = () => {
@@ -866,8 +904,12 @@ export default function AlmoxKitsPage() {
         await postAlmoxKitsSaida({
           idProdutoKit: atendimentoSolicitacao.idProdutoKit,
           quantidade: atendimentoSolicitacao.quantidade,
-          idSetorDestino: atendimentoSolicitacao.setorId,
-          observacao: `Solicitação ${fmtNumeroApontamento(atendimentoSolicitacao.numero)} — ${atendimentoSolicitacao.finalidade}`,
+          idSetorDestino: atendimentoSolicitacao.setorId && atendimentoSolicitacao.setorId > 0
+            ? atendimentoSolicitacao.setorId
+            : undefined,
+          observacao: atendimentoSolicitacao.finalidade.trim()
+            ? `Solicitação ${fmtNumeroApontamento(atendimentoSolicitacao.numero)} — ${atendimentoSolicitacao.finalidade}`
+            : `Solicitação ${fmtNumeroApontamento(atendimentoSolicitacao.numero)}`,
           senha,
           solicitacaoItemId: atendimentoSolicitacao.itemId,
         });
@@ -897,6 +939,31 @@ export default function AlmoxKitsPage() {
             : 'Erro ao registrar o apontamento.';
       if (mensagem.toLowerCase().includes('senha')) {
         setSenhaApontamentoErro(mensagem);
+      } else if (senhaAcao === 'apontamento' && kitId !== '' && mensagem.toLowerCase().includes('saldo insuficiente')) {
+        setSenhaApontamentoAberta(false);
+        setSenhaApontamento('');
+        try {
+          const qtd = Number(String(quantidade).replace(',', '.'));
+          const atualizada = await fetchAlmoxKitsFicha(kitId, qtd > 0 ? qtd : 1);
+          setFicha(atualizada);
+          const faltando = atualizada.componentes.filter((c) => !c.suficiente);
+          if (faltando.length > 0) {
+            setAvisoInsumos({
+              codigoKit: atualizada.kit.codigo,
+              quantidade: qtd,
+              itens: faltando.map((c) => ({
+                codigo: c.codigo,
+                descricao: c.descricao,
+                unidade: c.unidadeMedida,
+                requisitar: Math.max(0, c.necessario - c.saldoGestao),
+              })),
+            });
+            return;
+          }
+        } catch {
+          /* a mensagem original segue no aviso da tela */
+        }
+        setErro(mensagem);
       } else {
         setSenhaApontamentoAberta(false);
         setSenhaApontamento('');
@@ -1309,7 +1376,7 @@ export default function AlmoxKitsPage() {
             <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-900/50">
               {([
                 podeVerMovimentacao ? (['apontamentos', 'Apontamentos'] as const) : null,
-                podeVerSolicitacoes ? (['solicitacoes', 'Solicitações'] as const) : null,
+                podeVerAtendimento ? (['solicitacoes', 'Solicitações'] as const) : null,
               ].filter((item): item is NonNullable<typeof item> => item != null)).map(([id, label]) => (
                 <button
                   key={id}
@@ -1389,8 +1456,8 @@ export default function AlmoxKitsPage() {
                 )}
                 <button
                   type="button"
-                  disabled={!podeApontar || !ficha?.podeProduzir || salvando || feedbackApontamento !== 'off'}
-                  onClick={abrirSenhaApontamento}
+                  disabled={!podeApontar || kitId === '' || !ficha || fichaLoading || salvando || feedbackApontamento !== 'off'}
+                  onClick={() => void abrirSenhaApontamento()}
                   className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Confirmar apontamento
@@ -1537,8 +1604,6 @@ export default function AlmoxKitsPage() {
         <AlmoxKitsRequisicaoForm
           kits={kits}
           kitsLoading={kitsRequisicaoLoading && kits.length === 0}
-          setores={setores}
-          setoresLoading={setoresRequisicaoLoading}
           podeRequisitar={podeRequisitar}
           onErro={(mensagem) => {
             setOkMsg(null);
@@ -1549,14 +1614,15 @@ export default function AlmoxKitsPage() {
             setOkMsg(
               `Solicitação ${fmtNumeroApontamento(solicitacao.numero)} enviada. Ela aparece em Movimentações, na subaba Solicitações.`,
             );
+            setHistoricoRequisicoes((atual) => [solicitacao, ...atual.filter((s) => s.id !== solicitacao.id)]);
             setSolicitacoes((atual) => [solicitacao, ...atual.filter((s) => s.id !== solicitacao.id)]);
           }}
         />
-        {podeVerSolicitacoes && (
+        {podeVerHistorico && (
           <AlmoxKitsSolicitacoesPainel
             titulo="Histórico de requisições"
             somenteConsulta
-            solicitacoes={solicitacoes}
+            solicitacoes={historicoRequisicoes}
             setores={setores}
             podeAtender={false}
             onAtender={() => {}}
@@ -2464,7 +2530,7 @@ export default function AlmoxKitsPage() {
             <p className="mt-1 text-sm text-slate-500">
               {estornoSaidaAlvo.codigoKit} · {estornoSaidaAlvo.descricaoKit}
             </p>
-            <p className="mt-1 text-sm text-slate-500">Setor de produção: {estornoSaidaAlvo.nomeSetorDestino}</p>
+            <p className="mt-1 text-sm text-slate-500">Setor de destino: {estornoSaidaAlvo.nomeSetorDestino}</p>
             <p className="mt-2 text-sm">
               Quantidade ainda ativa: <strong>{fmtQtde(quantidadeAtivaApontamento(estornoSaidaAlvo))}</strong> un
             </p>
@@ -2510,6 +2576,53 @@ export default function AlmoxKitsPage() {
         </div>,
         document.body,
       )}
+
+      {avisoInsumos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/50 p-3"
+            onClick={() => setAvisoInsumos(null)}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="aviso-insumos-titulo"
+          >
+            <div
+              className="w-full max-w-lg rounded-xl border border-rose-200 bg-white p-5 shadow-2xl dark:border-rose-900/60 dark:bg-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-2xl font-bold text-rose-600 dark:bg-rose-900/40 dark:text-rose-300">
+                !
+              </div>
+              <h2 id="aviso-insumos-titulo" className="mt-3 text-center text-lg font-semibold">
+                Insumos insuficientes
+              </h2>
+              <p className="mt-1 text-center text-sm text-slate-600 dark:text-slate-300">
+                Para apontar {fmtQtde(avisoInsumos.quantidade)} un de {avisoInsumos.codigoKit}, é preciso requisitar os
+                seguintes insumos:
+              </p>
+              <ul className="mt-4 max-h-64 space-y-2 overflow-auto text-left text-sm">
+                {avisoInsumos.itens.map((item) => (
+                  <li
+                    key={item.codigo}
+                    className="rounded-lg bg-rose-50 px-3 py-2 text-rose-800 dark:bg-rose-900/30 dark:text-rose-200"
+                  >
+                    <span className="font-semibold">{item.codigo}</span>
+                    {item.descricao ? ` — ${item.descricao}` : ''}
+                    <span className="mt-0.5 block text-xs font-semibold tabular-nums">
+                      Requisitar {fmtQtde(item.requisitar)}
+                      {item.unidade ? ` ${item.unidade}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" autoFocus onClick={() => setAvisoInsumos(null)} className="btn-primary mt-5 w-full">
+                Entendi
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {feedbackApontamento !== 'off' &&
         typeof document !== 'undefined' &&

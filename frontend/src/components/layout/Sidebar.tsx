@@ -69,6 +69,16 @@ function MenuIcon({ children }: { children: ReactNode }) {
 }
 
 const ICONS = {
+  inicio: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"
+      />
+    </svg>
+  ),
   kpis: (
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
       <path
@@ -568,6 +578,20 @@ export default function Sidebar({
             ))}
           </SidebarSection>
         )}
+
+        <NavLink
+          to="/"
+          title="Início"
+          onClick={onNavigate}
+          className={`${SIDEBAR_SECTION_BTN} mb-0.5 ${
+            pathname === '/' ? SIDEBAR_SECTION_ACTIVE : SIDEBAR_SECTION_IDLE
+          }`}
+        >
+          <MenuIcon>{ICONS.inicio}</MenuIcon>
+          <SidebarLabel open={open}>
+            <span className="truncate">Início</span>
+          </SidebarLabel>
+        </NavLink>
 
         {showKpis && (
           <NavLink

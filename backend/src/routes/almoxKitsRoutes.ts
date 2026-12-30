@@ -11,6 +11,8 @@ import {
   PERMISSOES_ALMOX_KITS_PAINEL,
   PERMISSOES_ALMOX_KITS_REALIZAR_APONTAMENTO,
   PERMISSOES_ALMOX_KITS_REQUISICOES_EDITAR,
+  PERMISSOES_ALMOX_KITS_REQUISICOES_HISTORICO,
+  PERMISSOES_ALMOX_KITS_REQUISICOES_VER,
   PERMISSOES_ALMOX_KITS_SOLICITACOES_VER,
 } from '../utils/almoxKitsPermissoes.js';
 import {
@@ -30,6 +32,7 @@ import {
   getAlmoxKitsRequisicoes,
   getAlmoxKitsSaidas,
   getAlmoxKitsSetores,
+  getAlmoxKitsSetorRequisitante,
   getAlmoxKitsSolicitacao,
   getAlmoxKitsSolicitacoes,
   postAlmoxKitsEstorno,
@@ -49,7 +52,10 @@ const podeEstoque = requirePermission(...PERMISSOES_ALMOX_KITS_ESTOQUE);
 const podeVerMovimentacao = requirePermission(...PERMISSOES_ALMOX_KITS_APONTAMENTOS_VER);
 const podeApontar = requirePermission(...PERMISSOES_ALMOX_KITS_REALIZAR_APONTAMENTO);
 const podeAtender = requirePermission(...PERMISSOES_ALMOX_KITS_ATENDER);
-const podeVerSolicitacoes = requirePermission(...PERMISSOES_ALMOX_KITS_SOLICITACOES_VER);
+const podeVerSolicitacoes = requirePermission(
+  ...PERMISSOES_ALMOX_KITS_SOLICITACOES_VER,
+  ...PERMISSOES_ALMOX_KITS_REQUISICOES_HISTORICO,
+);
 const podeRequisitar = requirePermission(...PERMISSOES_ALMOX_KITS_REQUISICOES_EDITAR);
 const podeCancelar = requirePermission(...PERMISSOES_ALMOX_KITS_CANCELAR);
 
@@ -67,6 +73,7 @@ router.get('/kits/:idProduto/estoque', podeAcessar, getAlmoxKitsEstoqueKit);
 router.get('/kits/:idProduto/estoque/detalhe', podeAcessar, getAlmoxKitsEstoqueKitDetalhe);
 router.get('/producoes', podeVerMovimentacao, getAlmoxKitsProducoes);
 router.get('/saidas', podeVerMovimentacao, getAlmoxKitsSaidas);
+router.get('/setor-requisitante', requirePermission(...PERMISSOES_ALMOX_KITS_REQUISICOES_VER), getAlmoxKitsSetorRequisitante);
 router.get('/setores', requirePermission(...PERMISSOES_ALMOX_KITS_ATENDER, ...PERMISSOES_ALMOX_KITS_SOLICITACOES_VER), getAlmoxKitsSetores);
 router.get('/requisicoes', podePainel, getAlmoxKitsRequisicoes);
 router.get('/solicitacoes', podeVerSolicitacoes, getAlmoxKitsSolicitacoes);

@@ -220,6 +220,8 @@ export const PERMISSOES = {
   ALMOX_KITS_APONTAMENTOS_REALIZAR: 'almox.kits.apontamentos.realizar',
   ALMOX_KITS_REQUISICOES_VER: 'almox.kits.requisicoes.ver',
   ALMOX_KITS_REQUISICOES_EDITAR: 'almox.kits.requisicoes.editar',
+  ALMOX_KITS_REQUISICOES_HISTORICO: 'almox.kits.requisicoes.historico',
+  ALMOX_KITS_REQUISICOES_HISTORICO_TODOS: 'almox.kits.requisicoes.historico.todos',
   ALMOX_KITS_REQUISICOES_ATENDER: 'almox.kits.requisicoes.atender',
   ALMOX_KITS_REQUISICOES_CANCELAR: 'almox.kits.requisicoes.cancelar',
   /** Legado: equivale a ver as guias do módulo. */

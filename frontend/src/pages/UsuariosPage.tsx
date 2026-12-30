@@ -1,7 +1,16 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { listarUsuarios, criarUsuario, atualizarUsuario, excluirUsuario, type Usuario } from '../api/usuarios';
+import {
+  listarUsuarios,
+  listarColaboradoresAtivos,
+  criarUsuario,
+  atualizarUsuario,
+  excluirUsuario,
+  type Usuario,
+  type ColaboradorOrganicoAtivo,
+} from '../api/usuarios';
+import SingleSelectWithSearch, { type OptionItem } from '../components/SingleSelectWithSearch';
 import { listarGrupos, listarPermissoes, criarGrupo, atualizarGrupo, excluirGrupo, duplicarGrupo, obterRhPermissoesGrupo, type Grupo, type PermissaoItem } from '../api/grupos';
 import GrupoRhPermissoesPanel, { createDefaultRhGroupPermissions } from '../components/rh/GrupoRhPermissoesPanel';
 import { QualidadeGrupoPermissoes } from '../components/usuarios/QualidadeGrupoPermissoes';
@@ -29,6 +38,7 @@ const criarUsuarioSchema = z.object({
   nome: z.string().min(1, 'Nome é obrigatório').max(100),
   email: z.string().email('E-mail inválido').optional().nullable(),
   telefone: z.string().max(20).optional().nullable(),
+  matricula: z.string().max(40).optional().nullable(),
   grupoId: z.number().int().positive('Grupo é obrigatório'),
   ativo: z.boolean().optional(),
   timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
@@ -40,6 +50,7 @@ const atualizarUsuarioSchema = z.object({
   nome: z.string().max(100).optional().nullable(),
   email: z.string().email('E-mail inválido').optional().nullable(),
   telefone: z.string().max(20).optional().nullable(),
+  matricula: z.string().max(40).optional().nullable(),
   grupoId: z.number().int().positive().optional().nullable(),
   ativo: z.boolean().optional(),
   timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
@@ -142,6 +153,35 @@ function agruparPermissoes(permissoes: PermissaoItem[]): { secao: string; itens:
 
 function somenteDigitos(v: string): string {
   return v.replace(/\D/g, '').slice(0, PHONE_DIGITS_MAX);
+}
+
+function opcoesMatricula(colaboradores: ColaboradorOrganicoAtivo[], matriculaAtual = ''): OptionItem[] {
+  const lista = [...colaboradores];
+  if (matriculaAtual && !lista.some((c) => c.matricula === matriculaAtual)) {
+    lista.unshift({
+      matricula: matriculaAtual,
+      nome: 'Vínculo atual',
+      setor: '',
+      status: '',
+    });
+  }
+  return lista.map((c, i) => ({
+    id: Number(c.matricula) || i + 1,
+    uniqueKey: c.matricula,
+    nome: `${c.matricula} — ${c.nome}`,
+    descricao: c.setor || null,
+    meta: { matricula: c.matricula, nome: c.nome, setor: c.setor },
+  }));
+}
+
+function colaboradorDaOpcao(opcao: OptionItem | null): { matricula: string; nome: string; setor: string } | null {
+  if (!opcao) return null;
+  const matricula = String(opcao.meta?.matricula ?? opcao.uniqueKey ?? '');
+  return {
+    matricula,
+    nome: String(opcao.meta?.nome ?? ''),
+    setor: String(opcao.meta?.setor ?? ''),
+  };
 }
 
 function formatarTelefoneInput(v: string): string {
@@ -289,6 +329,7 @@ export default function UsuariosPage() {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [permissoesLista, setPermissoesLista] = useState<PermissaoItem[]>([]);
+  const [colaboradores, setColaboradores] = useState<ColaboradorOrganicoAtivo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -313,6 +354,8 @@ export default function UsuariosPage() {
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [matricula, setMatricula] = useState('');
+  const [setor, setSetor] = useState('');
   const [grupoId, setGrupoId] = useState<number | ''>('');
   const [ativoNovo, setAtivoNovo] = useState(true);
   const [timeComercialNovo, setTimeComercialNovo] = useState<TimeComercial>('nao');
@@ -327,6 +370,8 @@ export default function UsuariosPage() {
   const [editNome, setEditNome] = useState<string>('');
   const [editEmail, setEditEmail] = useState<string>('');
   const [editTelefone, setEditTelefone] = useState<string>('');
+  const [editMatricula, setEditMatricula] = useState<string>('');
+  const [editSetor, setEditSetor] = useState<string>('');
   const [editGrupoId, setEditGrupoId] = useState<number | ''>('');
   const [editFotoPreview, setEditFotoPreview] = useState<string | null>(null);
   const [editAtivo, setEditAtivo] = useState(true);
@@ -353,10 +398,16 @@ export default function UsuariosPage() {
     setError(null);
     setForbidden(false);
     try {
-      const [u, g, p] = await Promise.all([listarUsuarios(), listarGrupos(), listarPermissoes()]);
+      const [u, g, p, c] = await Promise.all([
+        listarUsuarios(),
+        listarGrupos(),
+        listarPermissoes(),
+        listarColaboradoresAtivos().catch(() => [] as ColaboradorOrganicoAtivo[]),
+      ]);
       setUsuarios(u);
       setGrupos(g);
       setPermissoesLista(p);
+      setColaboradores(c);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao carregar';
       setError(msg);
@@ -402,7 +453,7 @@ export default function UsuariosPage() {
     return usuarios.filter((u) => {
       const q = filtroUsuario.trim().toLowerCase();
       if (q) {
-        const alvo = `${u.login} ${u.nome ?? ''}`.toLowerCase();
+        const alvo = `${u.login} ${u.nome ?? ''} ${u.matricula ?? ''} ${u.setor ?? ''}`.toLowerCase();
         if (!alvo.includes(q)) return false;
       }
       if (filtroGrupo !== '' && u.grupoId !== filtroGrupo) return false;
@@ -419,6 +470,8 @@ export default function UsuariosPage() {
     setNome('');
     setEmail('');
     setTelefone('');
+    setMatricula('');
+    setSetor('');
     setGrupoId('');
     setAtivoNovo(true);
     setTimeComercialNovo('nao');
@@ -478,6 +531,7 @@ export default function UsuariosPage() {
       nome: nome.trim(),
       email: email.trim() ? email.trim() : null,
       telefone: telefone.trim() ? normalizarTelefoneParaSalvar(telefone) : null,
+      matricula: matricula.trim() || null,
       grupoId: grupoId === '' ? undefined : grupoId,
       ativo: ativoNovo,
       timeComercial: timeComercialNovo,
@@ -508,6 +562,8 @@ export default function UsuariosPage() {
     setEditNome(u.nome ?? '');
     setEditEmail(u.email ?? '');
     setEditTelefone(u.telefone ?? '');
+    setEditMatricula(u.matricula ?? '');
+    setEditSetor(u.setor ?? '');
     setEditGrupoId(u.grupoId ?? '');
     setEditAtivo(u.ativo);
     setEditTimeComercial(parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')));
@@ -524,6 +580,8 @@ export default function UsuariosPage() {
     setEditNome('');
     setEditEmail('');
     setEditTelefone('');
+    setEditMatricula('');
+    setEditSetor('');
     setEditGrupoId('');
     setEditFotoPreview(null);
     setEditFotoBase64(undefined);
@@ -543,6 +601,7 @@ export default function UsuariosPage() {
       nome: editNome.trim() === '' ? null : editNome.trim(),
       email: editEmail.trim() === '' ? null : editEmail.trim(),
       telefone: editTelefone.trim() === '' ? null : normalizarTelefoneParaSalvar(editTelefone),
+      matricula: editMatricula.trim() || null,
       grupoId: editGrupoId === '' ? null : Number(editGrupoId),
       ativo: editAtivo,
       timeComercial: editTimeComercial,
@@ -631,6 +690,33 @@ export default function UsuariosPage() {
   const togglePermissao = (codigo: string) => {
     if (editandoGrupoMaster || isPermissaoPrioridadePendenciasUsuario(codigo)) return;
     setGrupoPermissoes((prev) => (prev.includes(codigo) ? prev.filter((p) => p !== codigo) : [...prev, codigo]));
+  };
+
+  const temHistoricoRequisicoes = grupoPermissoes.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)
+    || grupoPermissoes.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS);
+  const historicoRequisicoesTodos = grupoPermissoes.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS);
+
+  const toggleHistoricoRequisicoes = () => {
+    if (editandoGrupoMaster) return;
+    setGrupoPermissoes((prev) => {
+      if (prev.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO) || prev.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS)) {
+        return prev.filter(
+          (p) => p !== PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO && p !== PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS,
+        );
+      }
+      return [...prev, PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO];
+    });
+  };
+
+  const escolherEscopoHistorico = (todos: boolean) => {
+    if (editandoGrupoMaster) return;
+    setGrupoPermissoes((prev) => {
+      const semEscopo = prev.filter((p) => p !== PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS);
+      const comHistorico = semEscopo.includes(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)
+        ? semEscopo
+        : [...semEscopo, PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO];
+      return todos ? [...comHistorico, PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS] : comHistorico;
+    });
   };
 
   const temLojaKitsModulo = grupoPermissoes.includes(PERMISSOES.LOJA_KITS_VER)
@@ -962,7 +1048,7 @@ export default function UsuariosPage() {
                 <div className="flex-1 min-w-0">
                   <span className="font-medium text-slate-800 dark:text-slate-200 block truncate">{u.login}</span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 block truncate">
-                    {u.nome || '—'} · {u.grupo || 'Sem grupo'} · {u.ativo ? 'Ativo' : 'Inativo'} · Time comercial: {rotuloTimeComercial(parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')))}
+                    {u.nome || '—'} · {u.matricula ? `Mat. ${u.matricula}` : 'Sem matrícula'} · {u.setor || 'Sem setor'} · {u.grupo || 'Sem grupo'} · {u.ativo ? 'Ativo' : 'Inativo'} · Time comercial: {rotuloTimeComercial(parseTimeComercial(u.timeComercial ?? (u.isCommercialTeam ? 'so_aco' : 'nao')))}
                   </span>
                 </div>
                 <button type="button" onClick={() => abrirEditarUsuario(u)} className="shrink-0 text-primary-600 dark:text-primary-400 hover:underline text-sm">Editar</button>
@@ -1017,7 +1103,28 @@ export default function UsuariosPage() {
               </div>
               <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div><label className="block text-xs mb-1">Login</label><input value={login} onChange={(e) => setLogin(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
+                <div className="md:col-span-2">
+                  <SingleSelectWithSearch
+                    label="Matrícula"
+                    placeholder="Busque a matrícula ou o nome. Use % como curinga."
+                    options={opcoesMatricula(colaboradores)}
+                    value={opcoesMatricula(colaboradores).find((o) => o.uniqueKey === matricula) ?? null}
+                    onChange={(opcao) => {
+                      const colab = colaboradorDaOpcao(opcao);
+                      setMatricula(colab?.matricula ?? '');
+                      setSetor(colab?.setor ?? '');
+                      if (colab?.nome) setNome(colab.nome);
+                    }}
+                    labelClass="block text-xs mb-1"
+                    inputClass="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm"
+                    fillContainer
+                    dropdownInFlow
+                    listMaxHeight="180px"
+                    dropdownZIndex={10070}
+                  />
+                </div>
                 <div><label className="block text-xs mb-1">Nome *</label><input value={nome} onChange={(e) => setNome(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
+                <div><label className="block text-xs mb-1">Setor</label><input value={setor} readOnly disabled className="w-full rounded-lg bg-slate-200/70 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-slate-500" /></div>
                 <div><label className="block text-xs mb-1">E-mail</label><input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
                 <div><label className="block text-xs mb-1">Telefone</label><input value={telefone} onChange={(e) => setTelefone(formatarTelefoneInput(e.target.value))} placeholder="(XX) XXXXX-XXXX" className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
                 <div><label className="block text-xs mb-1">Senha *</label><input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
@@ -1060,7 +1167,28 @@ export default function UsuariosPage() {
         <ModalContainer title={`Editar usuário ${editLogin}`} onClose={fecharFormEditarUsuario}>
           <form onSubmit={handleSubmitEditarUsuario} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="md:col-span-2">
+                <SingleSelectWithSearch
+                  label="Matrícula"
+                  placeholder="Busque a matrícula ou o nome. Use % como curinga."
+                  options={opcoesMatricula(colaboradores, editMatricula)}
+                  value={opcoesMatricula(colaboradores, editMatricula).find((o) => o.uniqueKey === editMatricula) ?? null}
+                  onChange={(opcao) => {
+                    const colab = colaboradorDaOpcao(opcao);
+                    setEditMatricula(colab?.matricula ?? '');
+                    setEditSetor(colab?.setor ?? '');
+                    if (colab?.nome) setEditNome(colab.nome);
+                  }}
+                  labelClass="block text-xs mb-1"
+                  inputClass="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm"
+                  fillContainer
+                  dropdownInFlow
+                  listMaxHeight="180px"
+                  dropdownZIndex={10070}
+                />
+              </div>
               <div><label className="block text-xs mb-1">Nome</label><input value={editNome} onChange={(e) => setEditNome(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
+              <div><label className="block text-xs mb-1">Setor</label><input value={editSetor} readOnly disabled className="w-full rounded-lg bg-slate-200/70 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-slate-500" /></div>
               <div><label className="block text-xs mb-1">E-mail</label><input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
               <div><label className="block text-xs mb-1">Telefone</label><input value={editTelefone} onChange={(e) => setEditTelefone(formatarTelefoneInput(e.target.value))} placeholder="(XX) XXXXX-XXXX" className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
               <div><label className="block text-xs mb-1">Senha (opcional)</label><input type="password" value={editSenha} onChange={(e) => setEditSenha(e.target.value)} className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm" /></div>
@@ -1278,6 +1406,64 @@ export default function UsuariosPage() {
                               {p.label}
                             </label>
                           ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : secao === 'Almoxarifado kits' ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-x-4 gap-y-2">
+                        {itens
+                          .filter((p) => p.codigo !== PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)
+                          .map((p) => (
+                            <label key={p.codigo} className="flex items-center gap-2 text-sm cursor-pointer text-slate-800 dark:text-slate-100">
+                              <input type="checkbox" checked={grupoPermissoes.includes(p.codigo)} onChange={() => togglePermissao(p.codigo)} disabled={editandoGrupoMaster} />
+                              {p.label}
+                            </label>
+                          ))}
+                      </div>
+                      <label
+                        className={`flex items-center gap-2 text-sm text-slate-800 dark:text-slate-100 ${
+                          editandoGrupoMaster ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={temHistoricoRequisicoes}
+                          onChange={toggleHistoricoRequisicoes}
+                          disabled={editandoGrupoMaster}
+                        />
+                        Ver histórico de requisições
+                      </label>
+                      {temHistoricoRequisicoes ? (
+                        <div className="ml-6 space-y-1 border-l-2 border-slate-300 pl-3 dark:border-slate-600">
+                          <label
+                            className={`flex items-center gap-2 text-sm text-slate-800 dark:text-slate-100 ${
+                              editandoGrupoMaster ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="almox-kits-historico-escopo"
+                              checked={historicoRequisicoesTodos}
+                              onChange={() => escolherEscopoHistorico(true)}
+                              disabled={editandoGrupoMaster}
+                            />
+                            Ver requisições de todos
+                          </label>
+                          <label
+                            className={`flex items-center gap-2 text-sm text-slate-800 dark:text-slate-100 ${
+                              editandoGrupoMaster ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="almox-kits-historico-escopo"
+                              checked={!historicoRequisicoesTodos}
+                              onChange={() => escolherEscopoHistorico(false)}
+                              disabled={editandoGrupoMaster}
+                            />
+                            Apenas as do próprio usuário
+                          </label>
                         </div>
                       ) : null}
                     </div>

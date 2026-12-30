@@ -11,6 +11,15 @@ export function salvarRotaRetornoAposLogin(pathname: string, search: string): vo
   }
 }
 
+/** Descarta a rota salva. Usado no logout para o próximo login abrir a Início. */
+export function limparRotaRetornoAposLogin(): void {
+  try {
+    sessionStorage.removeItem(RETURN_TO_KEY);
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
 /** Lê e remove a rota salva; null se não houver ou inválida. */
 export function consumirRotaRetornoAposLogin(): string | null {
   try {

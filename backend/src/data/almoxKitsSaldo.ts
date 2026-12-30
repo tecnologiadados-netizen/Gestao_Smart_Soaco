@@ -1,6 +1,8 @@
-/** Regras de saldo do almoxarifado de kits: Nomus só entra, Gestão dá baixa. */
+/** Regras de saldo do almoxarifado de kits: Nomus só entra, Gestão dá baixa. Inventário redefine o saldo. */
 
-export const SETOR_ALMOX_KITS = 36;
+export const SETOR_ALMOX_KITS = 45;
+export const TIPO_ENTRADA_INVENTARIO = 4;
+export const TIPO_SAIDA_INVENTARIO = 5;
 export const EMPRESA_SO_ACO = 1;
 export const CORTE_ALMOX_KITS_KEY = 'almox_kits.corte_em';
 
@@ -24,6 +26,18 @@ export function saldoGestao(params: {
   saidasGestao: number;
 }): number {
   return arredondarQtde(params.saldoInicial + params.entradasAposCorte - params.saidasGestao);
+}
+
+/** Depois do inventário, a base do Gestão é a quantidade inventariada. */
+export function saldoBaseGestao(params: {
+  saldoInicial: number;
+  saldoInventario: number | null;
+}): number {
+  return params.saldoInventario == null ? params.saldoInicial : arredondarQtde(params.saldoInventario);
+}
+
+export function deltaAposBase(atual: number, naBase: number): number {
+  return arredondarQtde(atual - naBase);
 }
 
 /** Só o aumento do saldo Nomus vira entrada nova. Queda no ERP não baixa o Gestão. */

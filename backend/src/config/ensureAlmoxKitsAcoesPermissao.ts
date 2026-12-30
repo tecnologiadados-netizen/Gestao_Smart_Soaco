@@ -1,12 +1,12 @@
 /**
- * Separa o lançamento antigo em duas ações:
- * Realizar apontamento e Atender requisições.
- * Quem já apontava ou lançava produção recebe as duas, e a permissão antiga sai do grupo.
+ * Remove permissões antigas/duplicadas e separa os perfis operacionais de kits.
+ * Apontador não herda requisições; requisitante não herda movimentações.
  */
 import { prisma } from './prisma.js';
 import { PERMISSOES } from './permissoes.js';
+import { normalizarPermissoesAlmoxKits } from '../utils/almoxKitsPermissoes.js';
 
-const MARCADOR = 'almox.kits.acoes.backfill';
+const MARCADOR = 'almox.kits.permissoes.canonicas.v2';
 
 function parsePermissoes(json: string | null | undefined): string[] {
   if (!json) return [];
@@ -20,16 +20,26 @@ function parsePermissoes(json: string | null | undefined): string[] {
 }
 
 export function permissoesAcoesAlmoxKits(perms: string[]): string[] {
+  return normalizarPermissoesAlmoxKits(perms);
+}
+
+function ajustarPerfilNomeado(nome: string, perms: string[]): string[] {
   const set = new Set(perms);
-  const tinhaAcao =
-    set.has(PERMISSOES.ALMOX_KITS_PRODUZIR) || set.has(PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR);
-  if (tinhaAcao) {
-    set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR);
-    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER);
-    set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER);
-    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
+  const perfil = nome.trim().toLocaleLowerCase('pt-BR');
+  if (perfil === 'apontador kits') {
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR);
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER);
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR);
   }
-  set.delete(PERMISSOES.ALMOX_KITS_PRODUZIR);
+  if (perfil === 'requisitante kits') {
+    set.delete(PERMISSOES.ALMOX_KITS_PAINEL_VER);
+    set.delete(PERMISSOES.ALMOX_KITS_ESTOQUE_VER);
+    set.delete(PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER);
+    set.delete(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR);
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER);
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR);
+  }
   return [...set];
 }
 
@@ -44,10 +54,10 @@ export async function ensureAlmoxKitsAcoesPermissao(): Promise<void> {
   if (feito) return;
 
   let atualizados = 0;
-  const grupos = await prisma.grupoUsuario.findMany({ select: { id: true, permissoes: true } });
+  const grupos = await prisma.grupoUsuario.findMany({ select: { id: true, nome: true, permissoes: true } });
   for (const g of grupos) {
     const perms = parsePermissoes(g.permissoes);
-    const novas = permissoesAcoesAlmoxKits(perms);
+    const novas = ajustarPerfilNomeado(g.nome, permissoesAcoesAlmoxKits(perms));
     if (!mudou(perms, novas)) continue;
     await prisma.grupoUsuario.update({
       where: { id: g.id },

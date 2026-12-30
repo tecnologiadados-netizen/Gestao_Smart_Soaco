@@ -7,6 +7,8 @@ import {
   kitsPossiveis,
   qtdeTotalFilho,
   quantidadeAtivaProducao,
+  deltaAposBase,
+  saldoBaseGestao,
   saldoGestao,
   saldoGestaoKit,
   somarQtdeEmKit,
@@ -21,10 +23,13 @@ import {
   listarMovimentosProdutoSetorKits,
   listarRequisicoesSetorKits,
   listarSaldosSetorKits,
+  listarUltimosInventariosSetorKits,
+  somarEntradasAposInventario,
   listarSetoresProducaoNomus,
   obterSetorProducaoNomus,
   type AlmoxKitFichaItem,
 } from './almoxKitsNomusRepository.js';
+import { obterColaboradorOrganico } from '../utils/usuarioOrganico.js';
 
 export type AlmoxKitEstoqueLinha = {
   idProduto: number;
@@ -38,29 +43,145 @@ export type AlmoxKitEstoqueLinha = {
   saldoGestao: number;
 };
 
-async function saidasPorProduto(): Promise<Map<number, number>> {
-  const itens = await prisma.almoxKitProducaoItem.findMany({
-    where: { producao: { estornada: false } },
-    select: {
-      idProdutoComponente: true,
-      quantidade: true,
-      producao: { select: { quantidade: true, quantidadeEstornada: true, estornada: true } },
-    },
+type RegistroAtivo = {
+  id: number;
+  quantidade: number;
+  quantidadeEstornada: number;
+  estornada: boolean;
+  createdAt: Date;
+};
+
+type EstornoRegistrado = {
+  registroId: number;
+  quantidade: number;
+  createdAt: Date;
+};
+
+function estornadoAte(registro: RegistroAtivo, estornos: EstornoRegistrado[], quando: Date): number {
+  const logs = estornos.filter((item) => item.registroId === registro.id);
+  const logged = logs.reduce((acc, item) => acc + item.quantidade, 0);
+  const semLog = arredondarQtde(Math.max(0, registro.quantidadeEstornada - logged));
+  const ate = logs
+    .filter((item) => item.createdAt.getTime() <= quando.getTime())
+    .reduce((acc, item) => acc + item.quantidade, 0);
+  const historico = registro.createdAt.getTime() <= quando.getTime() ? semLog : 0;
+  return arredondarQtde(ate + historico);
+}
+
+function ativaNaData(registro: RegistroAtivo, estornos: EstornoRegistrado[], quando: Date | null): number {
+  if (!quando) return quantidadeAtivaProducao(registro);
+  if (registro.createdAt.getTime() > quando.getTime()) return 0;
+  return quantidadeAtivaProducao({
+    quantidade: registro.quantidade,
+    quantidadeEstornada: estornadoAte(registro, estornos, quando),
+    estornada: false,
   });
-  const map = new Map<number, number>();
+}
+
+async function estornosDoTipo(tipo: 'producao' | 'saida'): Promise<EstornoRegistrado[]> {
+  const rows = await prisma.almoxKitEstorno.findMany({
+    where: { tipo },
+    select: { registroId: true, quantidade: true, createdAt: true },
+  });
+  return rows;
+}
+
+async function inventarioPorProduto(): Promise<Map<number, Date>> {
+  const saldos = await prisma.almoxKitSaldoNomus.findMany({
+    where: { inventarioEm: { not: null } },
+    select: { idProduto: true, inventarioEm: true },
+  });
+  const map = new Map<number, Date>();
+  for (const saldo of saldos) {
+    if (saldo.inventarioEm) map.set(saldo.idProduto, saldo.inventarioEm);
+  }
+  return map;
+}
+
+async function saidasPorProduto(): Promise<Map<number, number>> {
+  const [itens, estornos, inventarios] = await Promise.all([
+    prisma.almoxKitProducaoItem.findMany({
+      select: {
+        idProdutoComponente: true,
+        quantidade: true,
+        producao: {
+          select: {
+            id: true,
+            quantidade: true,
+            quantidadeEstornada: true,
+            estornada: true,
+            createdAt: true,
+          },
+        },
+      },
+    }),
+    estornosDoTipo('producao'),
+    inventarioPorProduto(),
+  ]);
+  const atual = new Map<number, number>();
+  const naBase = new Map<number, number>();
   for (const item of itens) {
-    const baixa = baixaAtivaItem({
+    const baixaAtual = baixaAtivaItem({
       quantidadeItem: item.quantidade,
       quantidadeKit: item.producao.quantidade,
       quantidadeEstornada: item.producao.quantidadeEstornada,
       estornada: item.producao.estornada,
     });
-    map.set(
+    atual.set(
       item.idProdutoComponente,
-      arredondarQtde((map.get(item.idProdutoComponente) ?? 0) + baixa),
+      arredondarQtde((atual.get(item.idProdutoComponente) ?? 0) + baixaAtual),
+    );
+    const quando = inventarios.get(item.idProdutoComponente) ?? null;
+    if (!quando) continue;
+    const ativaBase = ativaNaData(item.producao, estornos, quando);
+    const baixaBase =
+      item.producao.quantidade > 0
+        ? arredondarQtde(item.quantidade * (ativaBase / item.producao.quantidade))
+        : 0;
+    naBase.set(
+      item.idProdutoComponente,
+      arredondarQtde((naBase.get(item.idProdutoComponente) ?? 0) + baixaBase),
     );
   }
+  const map = new Map<number, number>();
+  for (const [idProduto, total] of atual) {
+    const quando = inventarios.get(idProduto);
+    map.set(idProduto, quando ? deltaAposBase(total, naBase.get(idProduto) ?? 0) : total);
+  }
   return map;
+}
+
+function linhaSaldoComponente(
+  saldo: {
+    idProduto: number;
+    codigo: string;
+    descricao: string;
+    saldoInicial: number;
+    entradasAposCorte: number;
+    saldoInventario: number | null;
+    ultimoSaldoNomus: number;
+  },
+  extras: { tipoProduto: string; saldoNomus: number; saidasGestao: number },
+): AlmoxKitEstoqueLinha {
+  const saldoInicial = saldoBaseGestao({
+    saldoInicial: saldo.saldoInicial,
+    saldoInventario: saldo.saldoInventario,
+  });
+  return {
+    idProduto: saldo.idProduto,
+    codigo: saldo.codigo,
+    descricao: saldo.descricao,
+    tipoProduto: extras.tipoProduto,
+    saldoNomus: extras.saldoNomus,
+    saldoInicial,
+    entradasAposCorte: saldo.entradasAposCorte,
+    saidasGestao: extras.saidasGestao,
+    saldoGestao: saldoGestao({
+      saldoInicial,
+      entradasAposCorte: saldo.entradasAposCorte,
+      saidasGestao: extras.saidasGestao,
+    }),
+  };
 }
 
 export async function sincronizarSaldosNomus(): Promise<{
@@ -77,7 +198,9 @@ export async function sincronizarSaldosNomus(): Promise<{
   const corteJaFeito = Boolean(corte?.value);
   const existentes = await prisma.almoxKitSaldoNomus.findMany();
   const porId = new Map(existentes.map((r) => [r.idProduto, r]));
-  const saidas = await saidasPorProduto();
+  const inventariosNomus = await listarUltimosInventariosSetorKits();
+  const inventarioPorId = new Map(inventariosNomus.data.map((item) => [item.idProduto, item]));
+  const entradasInventario = await somarEntradasAposInventario(inventariosNomus.data);
 
   const vistos = new Set<number>();
   for (const row of nomus.data) {
@@ -94,6 +217,10 @@ export async function sincronizarSaldosNomus(): Promise<{
         : null,
       saldoNomusAtual: row.saldo,
     });
+    const inventario = inventariosNomus.erro ? null : inventarioPorId.get(row.idProduto);
+    const entradasAposCorte = inventario
+      ? (entradasInventario.data.get(row.idProduto) ?? 0)
+      : proximo.entradasAposCorte;
     await prisma.almoxKitSaldoNomus.upsert({
       where: { idProduto: row.idProduto },
       create: {
@@ -102,14 +229,24 @@ export async function sincronizarSaldosNomus(): Promise<{
         descricao: row.descricao,
         saldoInicial: proximo.saldoInicial,
         ultimoSaldoNomus: proximo.ultimoSaldoNomus,
-        entradasAposCorte: proximo.entradasAposCorte,
+        entradasAposCorte,
+        idMovimentoInventario: inventario?.idMovimento ?? null,
+        inventarioEm: inventario?.data ?? null,
+        saldoInventario: inventario ? inventario.quantidadeInventariada : null,
       },
       update: {
         codigo: row.codigo,
         descricao: row.descricao,
         saldoInicial: proximo.saldoInicial,
         ultimoSaldoNomus: proximo.ultimoSaldoNomus,
-        entradasAposCorte: proximo.entradasAposCorte,
+        entradasAposCorte,
+        idMovimentoInventario: inventario?.idMovimento ?? (inventariosNomus.erro ? atual?.idMovimentoInventario ?? null : null),
+        inventarioEm: inventario?.data ?? (inventariosNomus.erro ? atual?.inventarioEm ?? null : null),
+        saldoInventario: inventario
+          ? inventario.quantidadeInventariada
+          : inventariosNomus.erro
+            ? (atual?.saldoInventario ?? null)
+            : null,
       },
     });
   }
@@ -123,33 +260,27 @@ export async function sincronizarSaldosNomus(): Promise<{
   }
 
   const saldos = await prisma.almoxKitSaldoNomus.findMany({ orderBy: { codigo: 'asc' } });
+  const saidas = await saidasPorProduto();
   const tipoPorId = new Map(nomus.data.map((r) => [r.idProduto, r.tipoProduto]));
   const nomusPorId = new Map(nomus.data.map((r) => [r.idProduto, r.saldo]));
   const idsKit = await idsFamiliaKits(true);
 
   const linhas: AlmoxKitEstoqueLinha[] = saldos
     .filter((s) => !idsKit.has(s.idProduto))
-    .map((s) => {
-      const saidasGestao = saidas.get(s.idProduto) ?? 0;
-      return {
-        idProduto: s.idProduto,
-        codigo: s.codigo,
-        descricao: s.descricao,
+    .map((s) =>
+      linhaSaldoComponente(s, {
         tipoProduto: tipoPorId.get(s.idProduto) ?? '',
         saldoNomus: nomusPorId.get(s.idProduto) ?? s.ultimoSaldoNomus,
-        saldoInicial: s.saldoInicial,
-        entradasAposCorte: s.entradasAposCorte,
-        saidasGestao,
-        saldoGestao: saldoGestao({
-          saldoInicial: s.saldoInicial,
-          entradasAposCorte: s.entradasAposCorte,
-          saidasGestao,
-        }),
-      };
-    });
+        saidasGestao: saidas.get(s.idProduto) ?? 0,
+      }),
+    );
 
   const corteAtual = await prisma.config.findUnique({ where: { key: CORTE_ALMOX_KITS_KEY } });
-  return { linhas, corteEm: corteAtual?.value ?? null, erro: nomus.erro };
+  return {
+    linhas,
+    corteEm: corteAtual?.value ?? null,
+    erro: nomus.erro || inventariosNomus.erro || entradasInventario.erro,
+  };
 }
 
 export async function listarEstoqueComponentes() {
@@ -174,24 +305,13 @@ export async function listarEstoqueLocal(): Promise<{
   ]);
   const linhas: AlmoxKitEstoqueLinha[] = saldos
     .filter((s) => !idsKit.has(s.idProduto))
-    .map((s) => {
-      const saidasGestao = saidas.get(s.idProduto) ?? 0;
-      return {
-        idProduto: s.idProduto,
-        codigo: s.codigo,
-        descricao: s.descricao,
+    .map((s) =>
+      linhaSaldoComponente(s, {
         tipoProduto: '',
         saldoNomus: s.ultimoSaldoNomus,
-        saldoInicial: s.saldoInicial,
-        entradasAposCorte: s.entradasAposCorte,
-        saidasGestao,
-        saldoGestao: saldoGestao({
-          saldoInicial: s.saldoInicial,
-          entradasAposCorte: s.entradasAposCorte,
-          saidasGestao,
-        }),
-      };
-    });
+        saidasGestao: saidas.get(s.idProduto) ?? 0,
+      }),
+    );
   return { linhas, corteEm: corte?.value ?? null };
 }
 
@@ -204,8 +324,15 @@ export async function detalheComponente(idProduto: number) {
     null;
   const estoque = base.estoque;
   const movimentos = await listarMovimentosProdutoSetorKits(idProduto);
+  const saldo = await prisma.almoxKitSaldoNomus.findUnique({
+    where: { idProduto },
+    select: { inventarioEm: true },
+  });
   const producoes = await prisma.almoxKitProducaoItem.findMany({
-    where: { idProdutoComponente: idProduto },
+    where: {
+      idProdutoComponente: idProduto,
+      ...(saldo?.inventarioEm ? { producao: { createdAt: { gt: saldo.inventarioEm } } } : {}),
+    },
     include: { producao: true },
     orderBy: { id: 'desc' },
     take: 80,
@@ -395,7 +522,14 @@ async function carregarBaseEstoqueKits() {
     ids.length > 0
       ? prisma.almoxKitProducao.findMany({
           where: { idProdutoKit: { in: ids } },
-          select: { idProdutoKit: true, quantidade: true, quantidadeEstornada: true, estornada: true },
+          select: {
+            id: true,
+            idProdutoKit: true,
+            quantidade: true,
+            quantidadeEstornada: true,
+            estornada: true,
+            createdAt: true,
+          },
         })
       : Promise.resolve([]),
     Promise.all(kits.data.map((kit) => fichaKitComCache(kit.idProduto, true))),
@@ -405,20 +539,37 @@ async function carregarBaseEstoqueKits() {
     ids.length > 0
       ? await prisma.almoxKitSaida.findMany({
           where: { idProdutoKit: { in: ids } },
-          select: { idProdutoKit: true, quantidade: true, quantidadeEstornada: true, estornada: true },
+          select: {
+            id: true,
+            idProdutoKit: true,
+            quantidade: true,
+            quantidadeEstornada: true,
+            estornada: true,
+            createdAt: true,
+          },
         })
       : [];
+  const [estornosProducao, estornosSaida] = await Promise.all([
+    estornosDoTipo('producao'),
+    estornosDoTipo('saida'),
+  ]);
 
   const saldoPorKit = new Map(saldos.map((s) => [s.idProduto, s]));
   const apontadoPorKit = new Map<number, number>();
   for (const producao of producoes) {
+    const quando = saldoPorKit.get(producao.idProdutoKit)?.inventarioEm ?? null;
     const atual = apontadoPorKit.get(producao.idProdutoKit) ?? 0;
-    apontadoPorKit.set(producao.idProdutoKit, arredondarQtde(atual + quantidadeAtivaProducao(producao)));
+    const ativa = quantidadeAtivaProducao(producao);
+    const base = quando ? ativaNaData(producao, estornosProducao, quando) : 0;
+    apontadoPorKit.set(producao.idProdutoKit, arredondarQtde(atual + deltaAposBase(ativa, base)));
   }
   const saidaPorKit = new Map<number, number>();
   for (const saida of saidas) {
+    const quando = saldoPorKit.get(saida.idProdutoKit)?.inventarioEm ?? null;
     const atual = saidaPorKit.get(saida.idProdutoKit) ?? 0;
-    saidaPorKit.set(saida.idProdutoKit, arredondarQtde(atual + quantidadeAtivaProducao(saida)));
+    const ativa = quantidadeAtivaProducao(saida);
+    const base = quando ? ativaNaData(saida, estornosSaida, quando) : 0;
+    saidaPorKit.set(saida.idProdutoKit, arredondarQtde(atual + deltaAposBase(ativa, base)));
   }
 
   const pais = kits.data.map((kit) => {
@@ -428,7 +579,10 @@ async function carregarBaseEstoqueKits() {
       codigo: kit.codigo,
       descricao: kit.descricao,
       qtde: saldoGestaoKit({
-        saldoInicial: saldo?.saldoInicial ?? 0,
+        saldoInicial: saldoBaseGestao({
+          saldoInicial: saldo?.saldoInicial ?? 0,
+          saldoInventario: saldo?.saldoInventario ?? null,
+        }),
         entradasAposCorte: saldo?.entradasAposCorte ?? 0,
         apontadoAtivo: apontadoPorKit.get(kit.idProduto) ?? 0,
         saidaAtiva: saidaPorKit.get(kit.idProduto) ?? 0,
@@ -543,24 +697,50 @@ export async function obterEstoqueKit(idProduto: number) {
   const kit = encontrado.kit;
   const corte = await prisma.config.findUnique({ where: { key: CORTE_ALMOX_KITS_KEY } });
   if (!corte?.value) await sincronizarSaldosNomus();
-  const [saldo, producoes, saidas] = await Promise.all([
+  const [saldo, producoes, saidas, estornosProducao, estornosSaida] = await Promise.all([
     prisma.almoxKitSaldoNomus.findUnique({ where: { idProduto } }),
     prisma.almoxKitProducao.findMany({
       where: { idProdutoKit: idProduto },
-      select: { quantidade: true, quantidadeEstornada: true, estornada: true },
+      select: {
+        id: true,
+        quantidade: true,
+        quantidadeEstornada: true,
+        estornada: true,
+        createdAt: true,
+      },
     }),
     prisma.almoxKitSaida.findMany({
       where: { idProdutoKit: idProduto },
-      select: { quantidade: true, quantidadeEstornada: true, estornada: true },
+      select: {
+        id: true,
+        quantidade: true,
+        quantidadeEstornada: true,
+        estornada: true,
+        createdAt: true,
+      },
     }),
+    estornosDoTipo('producao'),
+    estornosDoTipo('saida'),
   ]);
+  const inventarioEm = saldo?.inventarioEm ?? null;
   const apontadoAtivo = arredondarQtde(
-    producoes.reduce((acc, p) => acc + quantidadeAtivaProducao(p), 0),
+    producoes.reduce((acc, p) => {
+      const ativa = quantidadeAtivaProducao(p);
+      const base = inventarioEm ? ativaNaData(p, estornosProducao, inventarioEm) : 0;
+      return acc + deltaAposBase(ativa, base);
+    }, 0),
   );
   const saidaAtiva = arredondarQtde(
-    saidas.reduce((acc, s) => acc + quantidadeAtivaProducao(s), 0),
+    saidas.reduce((acc, s) => {
+      const ativa = quantidadeAtivaProducao(s);
+      const base = inventarioEm ? ativaNaData(s, estornosSaida, inventarioEm) : 0;
+      return acc + deltaAposBase(ativa, base);
+    }, 0),
   );
-  const saldoInicial = saldo?.saldoInicial ?? 0;
+  const saldoInicial = saldoBaseGestao({
+    saldoInicial: saldo?.saldoInicial ?? 0,
+    saldoInventario: saldo?.saldoInventario ?? null,
+  });
   const entradasAposCorte = saldo?.entradasAposCorte ?? 0;
   return {
     kit,
@@ -568,6 +748,7 @@ export async function obterEstoqueKit(idProduto: number) {
     entradasAposCorte,
     apontadoAtivo,
     saidaAtiva,
+    inventarioEm: inventarioEm ? inventarioEm.toISOString() : null,
     saldoNomus: saldo?.ultimoSaldoNomus ?? 0,
     saldoGestao: saldoGestaoKit({ saldoInicial, entradasAposCorte, apontadoAtivo, saidaAtiva }),
   };
@@ -596,7 +777,11 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       responsavelNome: p.responsavelNome,
     }))
     .filter((p) => p.quantidade > 0);
-  const totalApontado = arredondarQtde(apontamentos.reduce((acc, p) => acc + p.quantidade, 0));
+  const inventarioMs = estoque.inventarioEm ? Date.parse(estoque.inventarioEm) : Number.NaN;
+  const apontamentosAposBase = Number.isFinite(inventarioMs)
+    ? apontamentos.filter((p) => Date.parse(p.createdAt) > inventarioMs)
+    : apontamentos;
+  const totalApontado = estoque.apontadoAtivo;
   const saidasRows = await prisma.almoxKitSaida.findMany({
     where: { idProdutoKit: idProduto },
     orderBy: { createdAt: 'desc' },
@@ -615,7 +800,10 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       responsavelNome: s.responsavelNome,
     }))
     .filter((s) => s.quantidade > 0);
-  const totalSaida = arredondarQtde(saidas.reduce((acc, s) => acc + s.quantidade, 0));
+  const saidasAposBase = Number.isFinite(inventarioMs)
+    ? saidas.filter((s) => Date.parse(s.createdAt) > inventarioMs)
+    : saidas;
+  const totalSaida = estoque.saidaAtiva;
 
   if (parte === 'apontado') {
     return {
@@ -624,13 +812,13 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       kit: estoque.kit,
       total: totalApontado,
       totalLabel: 'un',
-      linhas: apontamentos.map((p) => ({
+      linhas: apontamentosAposBase.map((p) => ({
         id: `apontamento-${p.id}`,
         descricao: `Apontamento ${String(p.numero).padStart(2, '0')} · ${p.responsavelNome}`,
         quantidade: p.quantidade,
         quando: p.createdAt,
       })),
-      apontamentos,
+      apontamentos: apontamentosAposBase,
     };
   }
 
@@ -641,13 +829,13 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       kit: estoque.kit,
       total: totalSaida,
       totalLabel: 'un',
-      linhas: saidas.map((s) => ({
+      linhas: saidasAposBase.map((s) => ({
         id: `saida-${s.id}`,
         descricao: `Saída ${String(s.numero).padStart(2, '0')} · ${s.nomeSetorDestino} · ${s.responsavelNome}`,
         quantidade: s.quantidade,
         quando: s.createdAt,
       })),
-      saidas,
+      saidas: saidasAposBase,
     };
   }
 
@@ -662,9 +850,11 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       linhas: [
         {
           id: 'inicial',
-          descricao: corteEm
-            ? `Saldo do Nomus gravado no corte`
-            : 'Saldo inicial ainda não foi gravado',
+          descricao: estoque.inventarioEm
+            ? 'Quantidade inventariada no Nomus'
+            : corteEm
+              ? 'Saldo do Nomus gravado no corte'
+              : 'Saldo inicial ainda não foi gravado',
           quantidade: estoque.saldoInicial,
           quando: corteEm,
         },
@@ -677,8 +867,10 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
     const corteMs = corteEm ? Date.parse(corteEm) : Number.NaN;
     const entradasNomus = movimentos.data.filter((m) => {
       if (m.sentido !== 'entrada') return false;
-      if (!Number.isFinite(corteMs)) return true;
+      if (/invent/i.test(m.tipoNome)) return false;
       const quando = Date.parse(m.data);
+      if (Number.isFinite(inventarioMs)) return Number.isFinite(quando) && quando > inventarioMs;
+      if (!Number.isFinite(corteMs)) return true;
       return Number.isFinite(quando) && quando >= corteMs;
     });
     return {
@@ -691,7 +883,9 @@ export async function obterDetalheEstoqueKit(idProduto: number, parte: ParteEsto
       linhas: [
         {
           id: 'entradas',
-          descricao: 'Aumento do saldo Nomus depois do corte',
+          descricao: estoque.inventarioEm
+            ? 'Entradas do Nomus depois do inventário'
+            : 'Aumento do saldo Nomus depois do corte',
           quantidade: estoque.entradasAposCorte,
           quando: corteEm,
         },
@@ -801,9 +995,15 @@ export async function estornarProducao(id: number, quantidade: number) {
   }
   const quantidadeEstornada = arredondarQtde(atual.quantidadeEstornada + qtd);
   const estornada = quantidadeEstornada + 1e-9 >= atual.quantidade;
-  const data = await prisma.almoxKitProducao.update({
-    where: { id },
-    data: { quantidadeEstornada, estornada },
+  const data = await prisma.$transaction(async (tx) => {
+    const atualizada = await tx.almoxKitProducao.update({
+      where: { id },
+      data: { quantidadeEstornada, estornada },
+    });
+    await tx.almoxKitEstorno.create({
+      data: { tipo: 'producao', registroId: id, quantidade: qtd },
+    });
+    return atualizada;
   });
   return { data };
 }
@@ -847,7 +1047,7 @@ export async function listarSetoresDestinoSaida() {
 export async function registrarSaida(params: {
   idProdutoKit: number;
   quantidade: number;
-  idSetorDestino: number;
+  idSetorDestino: number | null;
   observacao?: string | null;
   usuarioId: number | null;
   responsavelNome: string;
@@ -863,10 +1063,6 @@ export async function registrarSaida(params: {
   }
   const encontrado = await kitDoAlmoxarifado(params.idProdutoKit);
   if ('erro' in encontrado) return encontrado;
-  const setor = await obterSetorProducaoNomus(params.idSetorDestino);
-  if (!setor) {
-    return { erro: 'Escolha um setor de produção cadastrado no Nomus.', status: 400 as const };
-  }
   const estoque = await obterEstoqueKit(params.idProdutoKit);
   if (!('saldoGestao' in estoque)) {
     return { erro: estoque.erro ?? 'Não foi possível consultar o estoque do kit.', status: estoque.status };
@@ -881,22 +1077,28 @@ export async function registrarSaida(params: {
   const item = await prisma.almoxKitSolicitacaoItem.findUnique({
     where: { id: solicitacaoItemId },
     include: {
-      solicitacao: { select: { status: true, idSetorRequisitante: true } },
+      solicitacao: { select: { status: true, idSetorRequisitante: true, nomeSetorRequisitante: true } },
       saidas: { select: { quantidade: true, quantidadeEstornada: true, estornada: true } },
     },
   });
-  const validacao = validarItemSolicitacaoParaSaida(item, kit.idProduto, quantidade, setor.id);
+  const destino = await resolverDestinoSaida(item?.solicitacao ?? null, params.idSetorDestino);
+  if ('erro' in destino) return destino;
+  const validacao = validarItemSolicitacaoParaSaida(item, kit.idProduto, quantidade, destino.id);
   if (validacao) return validacao;
   try {
     const criada = await prisma.$transaction(async (tx) => {
       const itemAtual = await tx.almoxKitSolicitacaoItem.findUnique({
         where: { id: solicitacaoItemId },
         include: {
-          solicitacao: { select: { status: true, idSetorRequisitante: true } },
+          solicitacao: { select: { status: true, idSetorRequisitante: true, nomeSetorRequisitante: true } },
           saidas: { select: { quantidade: true, quantidadeEstornada: true, estornada: true } },
         },
       });
-      const validacaoAtual = validarItemSolicitacaoParaSaida(itemAtual, kit.idProduto, quantidade, setor.id);
+      const destinoAtual = await resolverDestinoSaida(itemAtual?.solicitacao ?? null, params.idSetorDestino);
+      if ('erro' in destinoAtual) {
+        throw Object.assign(new Error(destinoAtual.erro), { status: destinoAtual.status });
+      }
+      const validacaoAtual = validarItemSolicitacaoParaSaida(itemAtual, kit.idProduto, quantidade, destinoAtual.id);
       if (validacaoAtual) {
         throw Object.assign(new Error(validacaoAtual.erro), { status: validacaoAtual.status });
       }
@@ -909,8 +1111,8 @@ export async function registrarSaida(params: {
           codigoKit: kit.codigo,
           descricaoKit: kit.descricao,
           quantidade,
-          idSetorDestino: setor.id,
-          nomeSetorDestino: setor.nome,
+          idSetorDestino: destinoAtual.id,
+          nomeSetorDestino: destinoAtual.nome,
           usuarioId: params.usuarioId,
           responsavelNome: params.responsavelNome,
           observacao: params.observacao?.trim() || null,
@@ -958,6 +1160,9 @@ export async function estornarSaida(id: number, quantidade: number) {
     const atualizada = await tx.almoxKitSaida.update({
       where: { id },
       data: { quantidadeEstornada, estornada },
+    });
+    await tx.almoxKitEstorno.create({
+      data: { tipo: 'saida', registroId: id, quantidade: qtd },
     });
     if (atual.solicitacaoItemId) {
       const item = await tx.almoxKitSolicitacaoItem.findUnique({ where: { id: atual.solicitacaoItemId } });
@@ -1017,6 +1222,24 @@ export async function listarSaidas(limit = 80) {
 
 type TxAlmoxKits = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
+async function resolverDestinoSaida(
+  solicitacao: { idSetorRequisitante: number | null; nomeSetorRequisitante: string | null } | null,
+  idSetorInformado: number | null,
+): Promise<{ id: number | null; nome: string } | { erro: string; status: 400 }> {
+  const nomeCadastro = solicitacao?.nomeSetorRequisitante?.trim() || '';
+  if (nomeCadastro) {
+    return { id: solicitacao?.idSetorRequisitante ?? null, nome: nomeCadastro };
+  }
+  if (idSetorInformado == null) {
+    return { erro: 'Escolha um setor de produção cadastrado no Nomus.', status: 400 };
+  }
+  const setor = await obterSetorProducaoNomus(idSetorInformado);
+  if (!setor) {
+    return { erro: 'Escolha um setor de produção cadastrado no Nomus.', status: 400 };
+  }
+  return { id: setor.id, nome: setor.nome };
+}
+
 function validarItemSolicitacaoParaSaida(
   item: {
     idProdutoKit: number;
@@ -1027,7 +1250,7 @@ function validarItemSolicitacaoParaSaida(
   } | null,
   idProdutoKit: number,
   quantidade: number,
-  idSetorDestino: number,
+  idSetorDestino: number | null,
 ) {
   if (!item) return { erro: 'Item da solicitação não encontrado.', status: 404 as const };
   if (item.solicitacao.status === 'cancelada') {
@@ -1184,8 +1407,9 @@ const includeSolicitacao = {
   },
 };
 
-export async function listarSolicitacoes(limit = 120) {
+export async function listarSolicitacoes(limit = 120, usuarioId?: number | null) {
   const rows = await prisma.almoxKitSolicitacao.findMany({
+    where: usuarioId == null ? undefined : { usuarioId },
     orderBy: { createdAt: 'desc' },
     take: Math.min(Math.max(limit, 1), 200),
     include: includeSolicitacao,
@@ -1244,18 +1468,48 @@ export async function cancelarSolicitacao(params: {
   return obterSolicitacao(params.id);
 }
 
+export type SetorRequisitanteUsuario = {
+  setorCadastro: string | null;
+  impedimento: string | null;
+};
+
+export async function obterSetorRequisitanteDoUsuario(login: string | undefined): Promise<SetorRequisitanteUsuario> {
+  if (!login) {
+    return {
+      setorCadastro: null,
+      impedimento: 'Não foi possível identificar o usuário logado.',
+    };
+  }
+  const usuario = await prisma.usuario.findUnique({
+    where: { login },
+    select: { setor: true, matricula: true },
+  });
+  let setorCadastro = usuario?.setor?.trim() || '';
+  if (!setorCadastro && usuario?.matricula) {
+    const colaborador = await obterColaboradorOrganico(usuario.matricula);
+    setorCadastro = colaborador?.setor?.trim() || '';
+  }
+  if (!setorCadastro) {
+    return {
+      setorCadastro: null,
+      impedimento: 'Seu cadastro não tem setor. Vincule a matrícula no cadastro do usuário.',
+    };
+  }
+  return { setorCadastro, impedimento: null };
+}
+
 export async function criarSolicitacao(params: {
-  idSetorRequisitante: number;
-  itens: { idProdutoKit: number; quantidade: number; finalidade: string }[];
+  nomeSetorRequisitante: string;
+  itens: { idProdutoKit: number; quantidade: number; finalidade?: string }[];
   usuarioId: number | null;
   solicitanteNome: string;
 }) {
   if (params.itens.length === 0) {
     return { erro: 'Inclua pelo menos um kit.', status: 400 as const };
   }
-  const setor = await obterSetorProducaoNomus(params.idSetorRequisitante);
-  if (!setor) {
-    return { erro: 'Escolha um setor requisitante cadastrado no Nomus.', status: 400 as const };
+  const nomeSetorRequisitante = params.nomeSetorRequisitante.trim();
+  if (!nomeSetorRequisitante) {
+    return { erro: 'Seu cadastro não tem setor.', status: 400 as const };
   }
   const vistos = new Set<number>();
   const itensGravar: {
@@ -1267,12 +1521,9 @@ export async function criarSolicitacao(params: {
   }[] = [];
   for (const item of params.itens) {
     const quantidade = arredondarQtde(item.quantidade);
-    const finalidade = item.finalidade.trim();
+    const finalidade = (item.finalidade ?? '').trim();
     if (!(quantidade > 0)) {
       return { erro: 'Informe uma quantidade maior que zero.', status: 400 as const };
-    }
-    if (!finalidade) {
-      return { erro: 'Informe a finalidade de cada kit.', status: 400 as const };
     }
     if (vistos.has(item.idProdutoKit)) {
       return { erro: 'Cada kit pode aparecer só uma vez na mesma solicitação.', status: 400 as const };
@@ -1296,8 +1547,8 @@ export async function criarSolicitacao(params: {
         numero,
         usuarioId: params.usuarioId,
         solicitanteNome: params.solicitanteNome,
-        idSetorRequisitante: setor.id,
-        nomeSetorRequisitante: setor.nome,
+        idSetorRequisitante: null,
+        nomeSetorRequisitante,
         status: 'pendente',
         itens: { create: itensGravar },
       },

@@ -233,6 +233,7 @@ export const INTEGRACAO_SUBMENUS: { to: string; label: string }[] = [
   { to: '/integracao/sms', label: 'SMS' },
   { to: '/integracao/email-notificacoes', label: 'E-mail' },
   { to: '/integracao/credenciais', label: 'Credenciais' },
+  { to: '/integracao/sistemas-externos', label: 'Sistemas externos' },
 ];
 
 export const GESTAO_USUARIOS_SUBMENUS: { to: string; label: string }[] = [
@@ -335,6 +336,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/integracao/sms': 'SMS',
   '/integracao/email-notificacoes': 'E-mail',
   '/integracao/credenciais': 'Credenciais',
+  '/integracao/sistemas-externos': 'Sistemas externos',
   '/integracao/credenciais/email': 'E-mail (Gmail)',
   '/integracao/assistente-ia': 'Assistente IA',
   '/usuarios': 'Usuários',

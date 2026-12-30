@@ -1,5 +1,6 @@
 import { apiFetch, getApiBase, setCsrfToken, setAuthToken, notifySessionCleared, notifySessionAuthenticated } from './client';
 import { clearLastActivity, touchLastActivity } from '../utils/sessaoInatividade';
+import { limparRotaRetornoAposLogin } from '../utils/rotaRetornoLogin';
 
 export interface LoginResponse {
   ok: boolean;
@@ -105,6 +106,7 @@ export async function pingServer(): Promise<boolean> {
 
 export async function logout(login?: string | null): Promise<void> {
   clearLastActivity(login);
+  limparRotaRetornoAposLogin();
   sessionStorage.removeItem(TOKEN_KEY);
   setAuthToken(null);
   notifySessionCleared();

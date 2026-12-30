@@ -6,6 +6,7 @@ export const criarUsuarioSchema = z.object({
   nome: z.string().min(1, 'Nome é obrigatório').max(100),
   email: z.string().email('E-mail inválido').max(120).optional().nullable(),
   telefone: z.string().max(20).optional().nullable(),
+  matricula: z.string().max(40).optional().nullable(),
   grupoId: z.number().int().positive(),
   ativo: z.boolean().optional().default(true),
   timeComercial: z.enum(['nao', 'so_aco', 'lojas']).optional(),
@@ -23,6 +24,8 @@ export const atualizarUsuarioSchema = z.object({
   nome: z.string().max(100).optional().nullable(),
   email: z.string().email('E-mail inválido').max(120).optional().nullable(),
   telefone: z.string().max(20).optional().nullable(),
+  /** Se `null`, remove o vínculo com o orgânico. Se `undefined`, não altera. */
+  matricula: z.string().max(40).optional().nullable(),
   /** Se `null`, remove do grupo. Se `undefined`, não altera. */
   grupoId: z.number().int().positive().optional().nullable(),
   ativo: z.boolean().optional(),

@@ -1,5 +1,5 @@
 /**
- * Consultas Nomus do almoxarifado de kits (setor 36 — ALMOXARIFADO KITS - GESTÃO SMART). Somente leitura.
+ * Consultas Nomus do almoxarifado de kits (setor 45 — ALMOXARIFADO KITS - GESTÃO SMART). Somente leitura.
  */
 import type { RowDataPacket } from 'mysql2';
 import { getNomusPool, isNomusEnabled, nomusQueryWithRetry } from '../config/nomusDb.js';
@@ -7,6 +7,8 @@ import { termoParaPadraoLikeSql } from '../utils/textoLivreBusca.js';
 import {
   EMPRESA_SO_ACO,
   SETOR_ALMOX_KITS,
+  TIPO_ENTRADA_INVENTARIO,
+  TIPO_SAIDA_INVENTARIO,
   numeroNomus,
 } from './almoxKitsSaldo.js';
 
@@ -461,5 +463,92 @@ export async function listarMovimentosProdutoSetorKits(
     };
   } catch (err) {
     return { data: [], erro: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export type AlmoxKitInventarioNomus = {
+  idMovimento: number;
+  idProduto: number;
+  data: Date;
+  quantidadeInventariada: number;
+};
+
+/** Último inventário válido de cada produto no setor dos kits. */
+export async function listarUltimosInventariosSetorKits(): Promise<{
+  data: AlmoxKitInventarioNomus[];
+  erro?: string;
+}> {
+  const pool = poolOuNulo();
+  if (!pool) return { data: [], erro: 'NOMUS_DB_URL não configurado' };
+  try {
+    const [rows] = await nomusQueryWithRetry<RowDataPacket[]>(
+      pool,
+      `
+      SELECT
+        mp.id AS idMovimento,
+        mp.idProduto,
+        mp.data,
+        ii.quantidadeInventariada
+      FROM movimentacaoproducao mp
+      INNER JOIN iteminventario ii ON ii.id = mp.idItemInventario
+      WHERE mp.idTipoMovimentacao IN (${TIPO_ENTRADA_INVENTARIO}, ${TIPO_SAIDA_INVENTARIO})
+        AND COALESCE(mp.devolvido, 0) = 0
+        AND mp.idEmpresa = ${EMPRESA_SO_ACO}
+        AND ii.idSetorEstoque = ${SETOR_ALMOX_KITS}
+        AND (mp.idSetorEstoqueEntrada = ${SETOR_ALMOX_KITS} OR mp.idSetorEstoqueSaida = ${SETOR_ALMOX_KITS})
+      ORDER BY mp.data ASC, mp.id ASC
+      `,
+    );
+    const ultimo = new Map<number, AlmoxKitInventarioNomus>();
+    for (const r of rows as Record<string, unknown>[]) {
+      const idProduto = Number(r.idProduto);
+      const data = r.data instanceof Date ? r.data : new Date(String(r.data ?? ''));
+      if (!Number.isInteger(idProduto) || idProduto <= 0 || Number.isNaN(data.getTime())) continue;
+      ultimo.set(idProduto, {
+        idMovimento: Number(r.idMovimento),
+        idProduto,
+        data,
+        quantidadeInventariada: numeroNomus(r.quantidadeInventariada),
+      });
+    }
+    return { data: [...ultimo.values()] };
+  } catch (err) {
+    return { data: [], erro: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Entradas do Nomus depois do inventário, sem contar a própria movimentação de inventário. */
+export async function somarEntradasAposInventario(
+  inventarios: AlmoxKitInventarioNomus[],
+): Promise<{ data: Map<number, number>; erro?: string }> {
+  const mapa = new Map<number, number>();
+  if (inventarios.length === 0) return { data: mapa };
+  const pool = poolOuNulo();
+  if (!pool) return { data: mapa, erro: 'NOMUS_DB_URL não configurado' };
+  try {
+    const ids = inventarios.map((item) => item.idMovimento);
+    const [rows] = await nomusQueryWithRetry<RowDataPacket[]>(
+      pool,
+      `
+      SELECT inv.idProduto, COALESCE(SUM(mp.qtde), 0) AS qtde
+      FROM movimentacaoproducao inv
+      INNER JOIN movimentacaoproducao mp
+        ON mp.idProduto = inv.idProduto
+       AND mp.idEmpresa = ${EMPRESA_SO_ACO}
+       AND mp.idSetorEstoqueEntrada = ${SETOR_ALMOX_KITS}
+       AND COALESCE(mp.devolvido, 0) = 0
+       AND mp.idTipoMovimentacao NOT IN (${TIPO_ENTRADA_INVENTARIO}, ${TIPO_SAIDA_INVENTARIO})
+       AND (mp.data > inv.data OR (mp.data = inv.data AND mp.id > inv.id))
+      WHERE inv.id IN (${ids.map(() => '?').join(',')})
+      GROUP BY inv.idProduto
+      `,
+      ids,
+    );
+    for (const r of rows as Record<string, unknown>[]) {
+      mapa.set(Number(r.idProduto), numeroNomus(r.qtde));
+    }
+    return { data: mapa };
+  } catch (err) {
+    return { data: mapa, erro: err instanceof Error ? err.message : String(err) };
   }
 }

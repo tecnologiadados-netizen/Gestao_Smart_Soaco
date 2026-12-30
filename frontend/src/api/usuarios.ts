@@ -6,6 +6,8 @@ export interface Usuario {
   nome: string | null;
   email?: string | null;
   telefone?: string | null;
+  matricula?: string | null;
+  setor?: string | null;
   ativo: boolean;
   isCommercialTeam?: boolean;
   timeComercial?: 'nao' | 'so_aco' | 'lojas';
@@ -20,12 +22,24 @@ export async function listarUsuarios(): Promise<Usuario[]> {
   return apiJson<Usuario[]>('/api/usuarios');
 }
 
+export type ColaboradorOrganicoAtivo = {
+  matricula: string;
+  nome: string;
+  setor: string;
+  status: string;
+};
+
+export async function listarColaboradoresAtivos(): Promise<ColaboradorOrganicoAtivo[]> {
+  return apiJson<ColaboradorOrganicoAtivo[]>('/api/usuarios/colaboradores-ativos');
+}
+
 export async function criarUsuario(payload: {
   login: string;
   senha: string;
   nome: string;
   email?: string | null;
   telefone?: string | null;
+  matricula?: string | null;
   grupoId: number;
   ativo?: boolean;
   isCommercialTeam?: boolean;
@@ -50,6 +64,7 @@ export async function atualizarUsuario(
     nome?: string | null;
     email?: string | null;
     telefone?: string | null;
+    matricula?: string | null;
     grupoId?: number | null;
     ativo?: boolean;
     isCommercialTeam?: boolean;

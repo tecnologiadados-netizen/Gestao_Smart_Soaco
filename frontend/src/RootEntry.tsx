@@ -1,10 +1,10 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from './contexts/AuthContext';
 import Login from './pages/Login';
 import { getStoredToken, SESSION_CLEARED_EVENT, SESSION_AUTHENTICATED_EVENT } from './api/client';
 import { verificarSessao } from './api/auth';
-import { salvarRotaRetornoAposLogin } from './utils/rotaRetornoLogin';
+import { limparRotaRetornoAposLogin, salvarRotaRetornoAposLogin } from './utils/rotaRetornoLogin';
 
 const AUTH_CHECK_MS = 10000;
 const AUTH_RETRY_MAX = 3;
@@ -15,6 +15,9 @@ export default function RootEntry() {
   const { login: ctxLogin } = useAuth();
   const [auth, setAuth] = useState<boolean | null>(null);
   const [sessaoIndisponivel, setSessaoIndisponivel] = useState(false);
+  /** Logout ou 401 com sessão ativa: o próximo login abre a Início. */
+  const ignorarRetornoAposLogoutRef = useRef(false);
+  const autenticadoRef = useRef(false);
 
   const validarSessao = useCallback(async () => {
     setSessaoIndisponivel(false);
@@ -27,10 +30,12 @@ export default function RootEntry() {
         }),
       ]);
       if (status === 'ok') {
+        autenticadoRef.current = true;
         setAuth(true);
         return;
       }
       if (status === 'unauthorized') {
+        autenticadoRef.current = false;
         setAuth(false);
         return;
       }
@@ -41,18 +46,27 @@ export default function RootEntry() {
     // Token local sem API: não abrir o Layout vazio.
     if (getStoredToken()) {
       setSessaoIndisponivel(true);
+      autenticadoRef.current = false;
       setAuth(false);
       return;
     }
+    autenticadoRef.current = false;
     setAuth(false);
   }, []);
 
   useEffect(() => {
     const onSessionCleared = () => {
+      if (autenticadoRef.current) {
+        ignorarRetornoAposLogoutRef.current = true;
+        limparRotaRetornoAposLogin();
+      }
+      autenticadoRef.current = false;
       setSessaoIndisponivel(false);
       setAuth(false);
     };
     const onSessionAuthenticated = () => {
+      ignorarRetornoAposLogoutRef.current = false;
+      autenticadoRef.current = true;
       setSessaoIndisponivel(false);
       setAuth(true);
     };
@@ -70,6 +84,7 @@ export default function RootEntry() {
 
   useEffect(() => {
     if (ctxLogin && getStoredToken()) {
+      autenticadoRef.current = true;
       setSessaoIndisponivel(false);
       setAuth(true);
     }
@@ -110,7 +125,11 @@ export default function RootEntry() {
   if (!auth) {
     if (rotaPublica) return <Outlet />;
     if (location.pathname !== '/') {
-      salvarRotaRetornoAposLogin(location.pathname, location.search);
+      if (ignorarRetornoAposLogoutRef.current) {
+        limparRotaRetornoAposLogin();
+      } else {
+        salvarRotaRetornoAposLogin(location.pathname, location.search);
+      }
       return <Navigate to="/" replace />;
     }
     return <Login />;

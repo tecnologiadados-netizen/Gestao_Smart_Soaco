@@ -18,6 +18,11 @@ import {
   withTimeComercialFlag,
   type TimeComercial,
 } from '../utils/timeComercial.js';
+import {
+  colaboradorOrganicoAtivo,
+  listarColaboradoresOrganicoAtivos,
+  obterColaboradorOrganico,
+} from '../utils/usuarioOrganico.js';
 
 function parsePermissoes(json: string | null | undefined): string[] {
   if (!json) return [];
@@ -50,6 +55,8 @@ function usuarioPublico(u: {
   nome: string | null;
   email: string | null;
   telefone: string | null;
+  matricula?: string | null;
+  setor?: string | null;
   ativo: boolean;
   permissoes: string | null;
   grupoId: number | null;
@@ -65,6 +72,8 @@ function usuarioPublico(u: {
     nome: u.nome,
     email: u.email ?? null,
     telefone: u.telefone ?? null,
+    matricula: u.matricula ?? null,
+    setor: u.setor ?? null,
     ativo: u.ativo,
     permissoes: stripCommercialTeamFlags(perms),
     timeComercial,
@@ -74,6 +83,37 @@ function usuarioPublico(u: {
     grupo: u.grupo?.nome ?? null,
     createdAt: u.createdAt,
   };
+}
+
+async function resolverVinculoOrganico(
+  matricula: string | null | undefined,
+  matriculaAtual: string | null,
+): Promise<{ matricula: string | null; setor: string | null; nome: string | null } | { erro: string }> {
+  const chave = String(matricula ?? '').trim();
+  if (!chave) return { matricula: null, setor: null, nome: null };
+  const colaborador = await obterColaboradorOrganico(chave);
+  if (!colaborador) return { erro: 'Matrícula não encontrada no orgânico.' };
+  const mesmaAtual = matriculaAtual != null && matriculaAtual.trim() === colaborador.matricula;
+  if (!colaboradorOrganicoAtivo(colaborador.status) && !mesmaAtual) {
+    return { erro: 'Escolha uma matrícula ativa do orgânico.' };
+  }
+  return {
+    matricula: colaborador.matricula,
+    setor: colaborador.setor || null,
+    nome: colaborador.nome || null,
+  };
+}
+
+/**
+ * GET /api/usuarios/colaboradores-ativos — matrículas ativas do orgânico.
+ */
+export async function listarColaboradoresAtivos(_req: Request, res: Response): Promise<void> {
+  try {
+    res.json(await listarColaboradoresOrganicoAtivos());
+  } catch (err) {
+    console.error('listarColaboradoresAtivos', err);
+    res.status(503).json({ error: 'Erro ao listar colaboradores do orgânico.' });
+  }
 }
 
 /**
@@ -88,6 +128,8 @@ export async function listarUsuarios(_req: Request, res: Response): Promise<void
         nome: true,
         email: true,
         telefone: true,
+        matricula: true,
+        setor: true,
         ativo: true,
         permissoes: true,
         grupoId: true,
@@ -113,7 +155,7 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: 'Dados inválidos', details: parsed.error.flatten() });
     return;
   }
-  const { login: loginUser, senha, nome, email, telefone, grupoId, fotoUrl, ativo, permissoes, isCommercialTeam, timeComercial } =
+  const { login: loginUser, senha, nome, email, telefone, matricula, grupoId, fotoUrl, ativo, permissoes, isCommercialTeam, timeComercial } =
     parsed.data;
   const time = resolverTimeComercialPayload(timeComercial, isCommercialTeam) ?? 'nao';
 
@@ -129,15 +171,23 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
     }
   }
 
+  const vinculo = await resolverVinculoOrganico(matricula, null);
+  if ('erro' in vinculo) {
+    res.status(400).json({ error: vinculo.erro });
+    return;
+  }
+
   try {
     const senhaHash = await bcrypt.hash(senha, 10);
     const usuario = await prisma.usuario.create({
       data: {
         login: loginUser,
         senhaHash,
-        nome,
+        nome: vinculo.nome ?? nome,
         email: email || null,
         telefone: telefone || null,
+        matricula: vinculo.matricula,
+        setor: vinculo.setor,
         grupoId: grupoId ?? null,
         fotoUrl: fotoUrl ?? null,
         ativo: ativo ?? true,
@@ -150,6 +200,8 @@ export async function criarUsuario(req: Request, res: Response): Promise<void> {
         nome: true,
         email: true,
         telefone: true,
+        matricula: true,
+        setor: true,
         ativo: true,
         permissoes: true,
         grupoId: true,
@@ -186,7 +238,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     return;
   }
 
-  const { senha, nome, email, telefone, grupoId, fotoUrl, ativo, isCommercialTeam, timeComercial, permissoes } =
+  const { senha, nome, email, telefone, matricula, grupoId, fotoUrl, ativo, isCommercialTeam, timeComercial, permissoes } =
     parsed.data;
   const timePayload = resolverTimeComercialPayload(timeComercial, isCommercialTeam);
   const temAlgumaAlteracao =
@@ -194,6 +246,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     nome !== undefined ||
     email !== undefined ||
     telefone !== undefined ||
+    matricula !== undefined ||
     grupoId !== undefined ||
     fotoUrl !== undefined ||
     ativo !== undefined ||
@@ -229,6 +282,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     nome !== undefined ||
     email !== undefined ||
     telefone !== undefined ||
+    matricula !== undefined ||
     grupoId !== undefined ||
     fotoUrl !== undefined ||
     timePayload !== undefined ||
@@ -241,7 +295,7 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
   try {
     const existente = await prisma.usuario.findUnique({
       where: { id },
-      select: { id: true, grupoId: true, permissoes: true },
+      select: { id: true, grupoId: true, permissoes: true, matricula: true },
     });
     if (!existente) {
       res.status(404).json({ error: 'Usuário não encontrado.' });
@@ -277,6 +331,8 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
       nome?: string | null;
       email?: string | null;
       telefone?: string | null;
+      matricula?: string | null;
+      setor?: string | null;
       grupoId?: number | null;
       fotoUrl?: string | null;
       ativo?: boolean;
@@ -296,6 +352,16 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
     }
     if (telefone !== undefined) {
       dataUpdate.telefone = telefone ?? null;
+    }
+    if (matricula !== undefined) {
+      const vinculo = await resolverVinculoOrganico(matricula, existente.matricula);
+      if ('erro' in vinculo) {
+        res.status(400).json({ error: vinculo.erro });
+        return;
+      }
+      dataUpdate.matricula = vinculo.matricula;
+      dataUpdate.setor = vinculo.setor;
+      if (vinculo.nome) dataUpdate.nome = vinculo.nome;
     }
     if (grupoId !== undefined) {
       dataUpdate.grupoId = grupoId ?? null;
@@ -324,6 +390,8 @@ export async function atualizarUsuario(req: Request, res: Response): Promise<voi
         nome: true,
         email: true,
         telefone: true,
+        matricula: true,
+        setor: true,
         ativo: true,
         permissoes: true,
         grupoId: true,

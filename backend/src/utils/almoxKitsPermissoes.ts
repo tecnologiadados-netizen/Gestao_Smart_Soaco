@@ -10,6 +10,8 @@ export const PERMISSOES_ALMOX_KITS_ACESSO: CodigoPermissao[] = [
   PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR,
   PERMISSOES.ALMOX_KITS_REQUISICOES_VER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR,
+  PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO,
+  PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS,
   PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR,
   PERMISSOES.ALMOX_KITS_VER,
@@ -56,6 +58,10 @@ export const PERMISSOES_ALMOX_KITS_REQUISICOES_EDITAR: CodigoPermissao[] = [
   PERMISSOES.ALMOX_KITS_PRODUZIR,
 ];
 
+export const PERMISSOES_ALMOX_KITS_REQUISICOES_HISTORICO: CodigoPermissao[] = [
+  PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO,
+];
+
 export const PERMISSOES_ALMOX_KITS_ATENDER: CodigoPermissao[] = [
   PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER,
   PERMISSOES.ALMOX_KITS_PRODUZIR,
@@ -67,7 +73,6 @@ export const PERMISSOES_ALMOX_KITS_CANCELAR: CodigoPermissao[] = [
 
 export const PERMISSOES_ALMOX_KITS_SOLICITACOES_VER: CodigoPermissao[] = [
   ...PERMISSOES_ALMOX_KITS_REQUISICOES_VER,
-  ...PERMISSOES_ALMOX_KITS_APONTAMENTOS_VER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER,
   PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR,
 ];
@@ -83,21 +88,22 @@ export const PERMISSOES_ALMOX_KITS_EDITAR: CodigoPermissao[] = [
   PERMISSOES.ALMOX_KITS_PRODUZIR,
 ];
 
-/** Completa ver quando há editar e converte as permissões antigas do módulo. */
-export function expandirPermissoesAlmoxKits(permissoes: string[]): string[] {
+/** Converte permissões antigas/duplicadas para as ações atuais do módulo. */
+export function normalizarPermissoesAlmoxKits(permissoes: string[]): string[] {
   const set = new Set(permissoes);
-  const legadoVer = set.has(PERMISSOES.ALMOX_KITS_VER) || set.has(PERMISSOES.ALMOX_KITS_PRODUZIR);
-  if (legadoVer) {
+  if (set.has(PERMISSOES.ALMOX_KITS_VER) || set.has(PERMISSOES.ALMOX_KITS_PRODUZIR)) {
     set.add(PERMISSOES.ALMOX_KITS_PAINEL_VER);
     set.add(PERMISSOES.ALMOX_KITS_ESTOQUE_VER);
     set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER);
     set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
+    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO);
+    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS);
   }
-  if (set.has(PERMISSOES.ALMOX_KITS_PRODUZIR)) {
-    set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR);
-    set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR);
-    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR);
-    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER);
+  if (set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS)) {
+    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO);
+  }
+  if (!set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)) {
+    set.delete(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS);
   }
   if (set.has(PERMISSOES.ALMOX_KITS_PAINEL_EDITAR)) set.add(PERMISSOES.ALMOX_KITS_PAINEL_VER);
   if (set.has(PERMISSOES.ALMOX_KITS_ESTOQUE_EDITAR)) set.add(PERMISSOES.ALMOX_KITS_ESTOQUE_VER);
@@ -105,9 +111,39 @@ export function expandirPermissoesAlmoxKits(permissoes: string[]): string[] {
     set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER);
     set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR);
   }
+  if (set.has(PERMISSOES.ALMOX_KITS_PRODUZIR)) {
+    set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR);
+    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR);
+    set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER);
+  }
+  set.delete(PERMISSOES.ALMOX_KITS_PAINEL_EDITAR);
+  set.delete(PERMISSOES.ALMOX_KITS_ESTOQUE_EDITAR);
+  set.delete(PERMISSOES.ALMOX_KITS_APONTAMENTOS_EDITAR);
+  set.delete(PERMISSOES.ALMOX_KITS_VER);
+  set.delete(PERMISSOES.ALMOX_KITS_PRODUZIR);
+  return [...set];
+}
+
+/** Completa somente a leitura diretamente necessária para cada ação. */
+export function expandirPermissoesAlmoxKits(permissoes: string[]): string[] {
+  const set = new Set(normalizarPermissoesAlmoxKits(permissoes));
   if (set.has(PERMISSOES.ALMOX_KITS_APONTAMENTOS_REALIZAR)) set.add(PERMISSOES.ALMOX_KITS_APONTAMENTOS_VER);
   if (set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_EDITAR)) set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
-  if (set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER)) set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
-  if (set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR)) set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
+  if (set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)) set.add(PERMISSOES.ALMOX_KITS_REQUISICOES_VER);
   return [...set];
+}
+
+export function escopoHistoricoRequisicoes(permissoes: string[]): 'todos' | 'proprio' | null {
+  const set = new Set(expandirPermissoesAlmoxKits(permissoes));
+  if (!set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO)) return null;
+  return set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_HISTORICO_TODOS) ? 'todos' : 'proprio';
+}
+
+export function podeVerTodasSolicitacoes(permissoes: string[]): boolean {
+  const set = new Set(expandirPermissoesAlmoxKits(permissoes));
+  return (
+    set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_ATENDER)
+    || set.has(PERMISSOES.ALMOX_KITS_REQUISICOES_CANCELAR)
+    || set.has(PERMISSOES.ALMOX_KITS_PRODUZIR)
+  );
 }
