@@ -25,17 +25,6 @@ const TIPOS_TAREFA_WORKFLOW = [
 
 const JANELA_ALERTA_DIAS = 30;
 
-const STATUS_MESA_PENDENTE = [
-  RECEBIMENTO_STATUS.AGUARDANDO_CONFERENTE,
-  RECEBIMENTO_STATUS.CONFERIDO,
-  RECEBIMENTO_STATUS.DIVERGENCIA,
-  RECEBIMENTO_STATUS.TRATAMENTO_COMPRAS,
-  RECEBIMENTO_STATUS.AGUARDANDO_DEVOLUCAO,
-  RECEBIMENTO_STATUS.DEVOLUCAO_VINCULADA,
-  RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
-  RECEBIMENTO_STATUS.AGUARDANDO_COMPRAS,
-];
-
 const STATUS_DIGITACAO_PENDENTE = [
   RECEBIMENTO_STATUS.EM_CONFERENCIA,
   RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE,
@@ -265,28 +254,19 @@ async function qualidadeRegistrosPendentes(
   );
 }
 
-async function recebimentoMesaPendente(
-  usuarioId: number | null,
-  perms: Perms,
-  isMaster: boolean,
-): Promise<NotificacaoMenuItem | null> {
-  const mesa = isMaster || tem(perms, PERMISSOES.RECEBIMENTO_MESA, PERMISSOES.RECEBIMENTO_TOTAL);
-  const qualidade = usuarioId != null ? await usuarioNaListaEmailQualidade(usuarioId) : false;
-  if (!mesa && !qualidade) return null;
-
-  const n = mesa
-    ? await prisma.recebimentoConferencia.count({
-        where: { status: { in: STATUS_MESA_PENDENTE } },
-      })
-    : await prisma.recebimentoConferencia.count({
-        where: { status: RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE },
-      });
+async function recebimentoMesaPendente(usuarioId: number | null): Promise<NotificacaoMenuItem | null> {
+  if (usuarioId == null) return null;
+  // A fila da Mesa é compartilhada. A bolinha só vale para quem recebe o e-mail
+  // da qualidade (ação de vincular RNC), não para master/permissão de ver a tela.
+  const qualidade = await usuarioNaListaEmailQualidade(usuarioId);
+  if (!qualidade) return null;
+  const n = await prisma.recebimentoConferencia.count({
+    where: { status: RECEBIMENTO_STATUS.AGUARDANDO_QUALIDADE },
+  });
   if (n === 0) return null;
   return item(
     '/recebimento/mesa',
-    mesa
-      ? plural(n, 'documento pendente na Gestão Mesa', 'documentos pendentes na Gestão Mesa')
-      : plural(n, 'documento em contato com a qualidade', 'documentos em contato com a qualidade'),
+    plural(n, 'documento em contato com a qualidade', 'documentos em contato com a qualidade'),
     [n],
   );
 }
@@ -429,17 +409,9 @@ async function crmPendente(
   return item('/financeiro/crm', partes.join(' e '), [credito, inadimplente]);
 }
 
-async function rhFaltasPendente(perms: Perms): Promise<NotificacaoMenuItem | null> {
-  if (!tem(perms, PERMISSOES.RH_VER)) return null;
-  const n = await prisma.rhFaltasAusenciaInconsistencias.count({
-    where: { status: 'pendente' },
-  });
-  if (n === 0) return null;
-  return item(
-    '/rh/faltas-atestados',
-    plural(n, 'inconsistência de falta pendente', 'inconsistências de falta pendentes'),
-    [n],
-  );
+async function rhFaltasPendente(): Promise<NotificacaoMenuItem | null> {
+  // Inconsistência de falta não tem responsável por usuário; não acende bolinha de fila compartilhada.
+  return null;
 }
 
 export async function listarNotificacoesMenu(login: string): Promise<NotificacaoMenuItem[]> {
@@ -455,13 +427,13 @@ export async function listarNotificacoesMenu(login: string): Promise<Notificacao
     seguro('documentos', () => qualidadeDocumentosPendentes(login, perms)),
     seguro('calibracoes', () => qualidadeCalibracoesPendentes(login, perms)),
     seguro('registros', () => qualidadeRegistrosPendentes(login, perms)),
-    seguro('mesa', () => recebimentoMesaPendente(usuarioId, perms, isMaster)),
+    seguro('mesa', () => recebimentoMesaPendente(usuarioId)),
     seguro('digitacao', () => recebimentoDigitacaoPendente(usuarioId, perms, isMaster)),
     seguro('double-checkin', () => doubleCheckPendente(usuarioId, perms)),
     seguro('sycro', () => sycroNaoLidas(usuarioId, perms)),
     seguro('suporte', () => suporteNaoLidas(login, perms, isMaster)),
     seguro('crm', () => crmPendente(usuarioId, perms)),
-    seguro('faltas', () => rhFaltasPendente(perms)),
+    seguro('faltas', () => rhFaltasPendente()),
   ]);
 
   return checks.filter((row): row is NotificacaoMenuItem => row != null);
