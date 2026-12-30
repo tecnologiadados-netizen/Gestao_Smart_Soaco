@@ -138,6 +138,11 @@ export default function ModalEnviarLinkAprovacaoColeta({
                   ? 'A pessoa recebe o link no WhatsApp só com os itens que ainda não foram aprovados nem rejeitados.'
                   : 'A pessoa recebe o link no WhatsApp para informar a quantidade e o fornecedor de cada item.'}
             </p>
+            {modo === 'virtual' && aprovadores.find((a) => a.id === usuarioId)?.destinoGrupo && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-3">
+                O WhatsApp desta aprovação vai para o grupo {aprovadores.find((a) => a.id === usuarioId)?.destinoGrupo}.
+              </p>
+            )}
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="aprovador-coleta">
               {modo === 'manual' ? 'Quem aprova' : 'Quem recebe'}
             </label>
@@ -155,7 +160,8 @@ export default function ModalEnviarLinkAprovacaoColeta({
               {aprovadores.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.nome} ({a.login})
-                  {modo === 'virtual' && a.temWhatsapp === false ? ' — sem telefone' : ''}
+                  {modo === 'virtual' && a.destinoGrupo ? ` — grupo ${a.destinoGrupo}` : ''}
+                  {modo === 'virtual' && !a.destinoGrupo && a.temWhatsapp === false ? ' — sem telefone' : ''}
                 </option>
               ))}
             </select>

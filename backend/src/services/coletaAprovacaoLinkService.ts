@@ -11,6 +11,11 @@ import { resolveAppBaseUrl } from '../config/appBaseUrl.js';
 import { isGrupoMasterNome, isSuperLogin } from '../config/grupoMaster.js';
 import { sendWhatsAppTextTo } from './evolutionApi.js';
 import { normalizarDestinoEnvioWhatsApp, normalizarJidGrupoWhatsApp } from '../utils/whatsappDestino.js';
+import {
+  aprovadorUsaGrupoColetasMf,
+  NOME_GRUPO_COLETAS_MF,
+  resolverDestinoWhatsAppAprovacaoColeta,
+} from '../utils/coletaAprovacaoDestinoWhatsApp.js';
 import type { OrigemRequisicao } from '../utils/origemRequisicao.js';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -29,6 +34,7 @@ export type AprovadorColetaWhatsapp = {
   nome: string;
   login: string;
   temWhatsapp: boolean;
+  destinoGrupo: string | null;
 };
 
 export type SituacaoLinkAprovacao = 'aguardando' | 'aprovada' | 'recusada';
@@ -479,11 +485,13 @@ export async function listarAprovadoresColetaWhatsapp(): Promise<AprovadorColeta
       u.grupo.ativo !== false &&
       (isGrupoMasterNome(u.grupo.nome) || isGrupoAdminNome(u.grupo.nome));
     if (!grupoOk && !isSuperLogin(u.login) && !loginEhAdmin(u.login)) continue;
+    const usaGrupo = aprovadorUsaGrupoColetasMf(u.login);
     elegiveis.push({
       id: u.id,
       nome: (u.nome ?? '').trim() || u.login,
       login: u.login,
-      temWhatsapp: telefoneValido(u.telefone) != null,
+      temWhatsapp: usaGrupo || telefoneValido(u.telefone) != null,
+      destinoGrupo: usaGrupo ? NOME_GRUPO_COLETAS_MF : null,
     });
   }
   elegiveis.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -750,7 +758,8 @@ async function validarDestinatario(
     throw new ColetaAprovacaoErro('Pessoa não encontrada ou inativa.');
   }
   const telefone = telefoneValido(usuario.telefone);
-  if (exigirTelefone && !telefone) {
+  const usaGrupo = aprovadorUsaGrupoColetasMf(usuario.login);
+  if (exigirTelefone && !telefone && !usaGrupo) {
     throw new ColetaAprovacaoErro('A pessoa escolhida não tem telefone válido para WhatsApp.');
   }
   if (!(await usuarioPodeAprovar(usuario.login))) {
@@ -901,7 +910,11 @@ export async function enviarLinkAprovacaoColeta(params: {
   let whatsappOk = false;
   let whatsappErro: string | undefined;
   try {
-    const envio = await sendWhatsAppTextTo(destinatario.telefone, texto);
+    const destino = await resolverDestinoWhatsAppAprovacaoColeta({
+      login: destinatario.login,
+      telefone: destinatario.telefone,
+    });
+    const envio = await sendWhatsAppTextTo(destino.destino, texto);
     if (envio.dryRun) {
       whatsappErro =
         'O link foi gravado, mas o WhatsApp não saiu (envio de notificações desligado).';
