@@ -592,6 +592,39 @@ export interface ColetaPrecosListItem {
   finalizacaoVinculos?: { tipoRegistro: string; idRegistro: number }[];
 }
 
+export interface ExtratoAprovacaoProduto {
+  registroId: number;
+  codigo: string;
+  descricao: string;
+  qtdeAprovada: number | null;
+  rejeitado: boolean;
+  motivoRejeicao?: string;
+  reavaliacao?: boolean;
+  pedidoReavaliacao?: string;
+  idFornecedorVencedor: number | null;
+}
+
+export interface ExtratoAprovacaoColeta {
+  coletaId: number;
+  aprovadorNome: string | null;
+  aprovadorLogin: string | null;
+  enviadoPorLogin: string | null;
+  enviadoEm: string | null;
+  decididoEm: string | null;
+  decisao: string | null;
+  loginDecisao: string | null;
+  ipDecisao: string | null;
+  origemDecisao: string | null;
+  hostnameDecisao: string | null;
+  userAgentDecisao: string | null;
+  manual: boolean;
+  observacoes: string | null;
+  retrato: {
+    observacoes: string | null;
+    produtos: ExtratoAprovacaoProduto[];
+  } | null;
+}
+
 /** Coleta que bloqueia criar nova coleta (>72h sem movimentação, sem ciência). */
 export interface ColetaBloqueante {
   id: number;
@@ -1020,6 +1053,24 @@ export async function listarColetasPrecos(): Promise<{ data: ColetaPrecosListIte
   }
   const data = Array.isArray(body.data) ? body.data : [];
   return { data, error: body.error };
+}
+
+/** Extrato da aprovação: aprovador, horário, origem e retrato dos itens. */
+export async function obterExtratoAprovacaoColeta(
+  coletaId: number
+): Promise<{ data: ExtratoAprovacaoColeta | null; error?: string }> {
+  const res = await apiFetch(`/api/compras/coletas/${coletaId}/extrato-aprovacao`);
+  const text = await res.text();
+  let body: { data?: ExtratoAprovacaoColeta; error?: string } = {};
+  if (text) {
+    try {
+      body = JSON.parse(text) as { data?: ExtratoAprovacaoColeta; error?: string };
+    } catch {
+      body = { error: text || res.statusText };
+    }
+  }
+  if (!res.ok) return { data: null, error: body.error ?? res.statusText };
+  return { data: body.data ?? null, error: body.error };
 }
 
 /** Exclui a coleta. Só é permitido se ela nunca foi enviada para aprovação (jaEnviadaAprovacao === false). */

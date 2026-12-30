@@ -8,7 +8,7 @@ import ModalFornecedoresColeta from '../../components/compras/ModalFornecedoresC
 import ModalPrecosColeta from '../../components/compras/ModalPrecosColeta';
 import ConteudoMapaCotacao from '../../components/compras/ConteudoMapaCotacao';
 import { MensagemSemRegistrosInline } from '../../components/MensagemSemRegistros';
-import { listarColetasPrecos, obterOpcoesFiltroColetas, excluirColetaPrecos, listarColetasBloqueantes, registrarCienciaColeta, type ColetaPrecosListItem, type FornecedorColetaItem, type ColetaBloqueante } from '../../api/compras';
+import { listarColetasPrecos, obterOpcoesFiltroColetas, excluirColetaPrecos, listarColetasBloqueantes, registrarCienciaColeta, obterExtratoAprovacaoColeta, type ColetaPrecosListItem, type FornecedorColetaItem, type ColetaBloqueante, type ExtratoAprovacaoColeta } from '../../api/compras';
 import MultiSelectWithSearch from '../../components/MultiSelectWithSearch';
 
 function classeStatusColeta(status: string): string {
@@ -81,6 +81,10 @@ export default function ColetasPrecosPage() {
   const [coletaFornecedores, setColetaFornecedores] = useState<ColetaPrecosListItem | null>(null);
   const [coletaPrecos, setColetaPrecos] = useState<ColetaPrecosListItem | null>(null);
   const [coletaMapaCotacao, setColetaMapaCotacao] = useState<ColetaPrecosListItem | null>(null);
+  const [coletaExtrato, setColetaExtrato] = useState<ColetaPrecosListItem | null>(null);
+  const [extratoAprovacao, setExtratoAprovacao] = useState<ExtratoAprovacaoColeta | null>(null);
+  const [extratoCarregando, setExtratoCarregando] = useState(false);
+  const [extratoErro, setExtratoErro] = useState<string | null>(null);
   const [alertaPrecosSemFornecedor, setAlertaPrecosSemFornecedor] = useState<ColetaPrecosListItem | null>(null);
   const [coletaToExcluir, setColetaToExcluir] = useState<ColetaPrecosListItem | null>(null);
   const [excluindoColetaId, setExcluindoColetaId] = useState<number | null>(null);
@@ -425,7 +429,19 @@ export default function ColetasPrecosPage() {
                   emCotacao ||
                   statusColeta === 'Aprovado Total' ||
                   statusColeta === 'Aprovado Parcial' ||
-                  statusColeta === 'Reavaliar';
+                  statusColeta === 'Reavaliar' ||
+                  statusColeta === 'Enviado para Financeiro';
+                const podeAbrirExtrato =
+                  c.jaEnviadaAprovacao === true ||
+                  !!c.dataEnvioAprovacao ||
+                  !!c.usuarioAprovacao ||
+                  statusColeta === 'Em Aprovação' ||
+                  statusColeta === 'Aprovado Total' ||
+                  statusColeta === 'Aprovado Parcial' ||
+                  statusColeta === 'Reavaliar' ||
+                  statusColeta === 'Finalizada' ||
+                  statusColeta === 'Enviado para Financeiro' ||
+                  statusColeta === 'Rejeitada';
                 const dataRefTempo = emAprovacao && c.dataEnvioAprovacao ? c.dataEnvioAprovacao : c.dataCriacao;
                 return (
                 <tr key={c.id} className="border-t border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/30">
@@ -484,6 +500,31 @@ export default function ColetasPrecosPage() {
                           <path d="M16 6v12" />
                         </svg>
                         Mapa de Cotação
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!podeAbrirExtrato) return;
+                          setColetaExtrato(c);
+                          setExtratoAprovacao(null);
+                          setExtratoErro(null);
+                          setExtratoCarregando(true);
+                          obterExtratoAprovacaoColeta(c.id)
+                            .then((res) => {
+                              if (res.error || !res.data) {
+                                setExtratoErro(res.error ?? 'Não foi possível abrir o extrato da aprovação.');
+                                return;
+                              }
+                              setExtratoAprovacao(res.data);
+                            })
+                            .catch((e) => setExtratoErro(e instanceof Error ? e.message : 'Não foi possível abrir o extrato da aprovação.'))
+                            .finally(() => setExtratoCarregando(false));
+                        }}
+                        disabled={!podeAbrirExtrato}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 text-xs font-medium transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="Extrato da aprovação com itens, observações, aprovador, data e origem"
+                      >
+                        Extrato
                       </button>
                       {podeEditarCompras && isColetaBloqueante(c, login) && (
                         <button
@@ -744,6 +785,56 @@ export default function ColetasPrecosPage() {
             </div>
             <div className="flex-1 min-h-0 min-w-0 overflow-hidden p-4 flex flex-col">
               <ConteudoMapaCotacao coleta={coletaMapaCotacao} onClose={() => setColetaMapaCotacao(null)} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {coletaExtrato && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+          onClick={() => { setColetaExtrato(null); setExtratoAprovacao(null); setExtratoErro(null); }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-extrato-aprovacao-title"
+        >
+          <div
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl shadow-xl w-full max-w-[98vw] max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-primary-600 text-white shrink-0 rounded-t-xl">
+              <h2 id="modal-extrato-aprovacao-title" className="text-lg font-semibold text-white">
+                Extrato da aprovação — Coleta #{coletaExtrato.id}
+              </h2>
+              <button
+                type="button"
+                onClick={() => { setColetaExtrato(null); setExtratoAprovacao(null); setExtratoErro(null); }}
+                className="rounded p-1.5 text-white hover:bg-white/20 transition"
+                aria-label="Fechar"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 min-w-0 overflow-hidden p-4 flex flex-col">
+              {extratoCarregando && (
+                <div className="flex items-center justify-center py-12 text-slate-500 dark:text-slate-400">
+                  <span className="animate-pulse">Carregando extrato da aprovação...</span>
+                </div>
+              )}
+              {!extratoCarregando && extratoErro && (
+                <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-4 text-red-700 dark:text-red-300 text-sm">
+                  {extratoErro}
+                </div>
+              )}
+              {!extratoCarregando && extratoAprovacao && (
+                <ConteudoMapaCotacao
+                  coleta={coletaExtrato}
+                  extrato={extratoAprovacao}
+                  onClose={() => { setColetaExtrato(null); setExtratoAprovacao(null); setExtratoErro(null); }}
+                />
+              )}
             </div>
           </div>
         </div>
