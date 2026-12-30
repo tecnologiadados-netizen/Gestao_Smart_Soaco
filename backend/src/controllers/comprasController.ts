@@ -1500,7 +1500,13 @@ export async function getColetasPrecos(_req: Request, res: Response): Promise<vo
         qtdItens: c._count.itens,
         qtdRegistros: c._count.registros,
         usuarioCriacao: c.usuarioCriacao ?? null,
-        usuarioAprovacao: aprovadorPorColeta.get(c.id) ?? null,
+        usuarioAprovacao:
+          c.status === 'Aprovado Total' ||
+          c.status === 'Aprovado Parcial' ||
+          c.status === 'Finalizada' ||
+          c.status === 'Enviado para Financeiro'
+            ? (aprovadorPorColeta.get(c.id) ?? null)
+            : null,
         fornecedores,
         status: c.status ?? 'Em cotação',
         justificativaCancelamento: c.justificativaCancelamento ?? null,

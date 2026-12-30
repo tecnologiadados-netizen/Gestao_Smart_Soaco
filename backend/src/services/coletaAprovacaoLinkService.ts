@@ -282,29 +282,22 @@ function fmtPerc(n: number): string {
   return `${n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 }
 
-/** Mesmos campos da grade de preços da coleta (COLUNAS_PRECOS). */
+/** Campos do detalhe da aprovação, na ordem pedida para a diretoria. */
 const CAMPOS_DETALHE: { keys: string[]; label: string; decimals?: boolean; date?: boolean }[] = [
-  { keys: ['Codigo do Produto', 'codigo do produto'], label: 'Código do Produto' },
-  { keys: ['Descricao do Produto', 'descricao do produto'], label: 'Descrição do Produto' },
+  { keys: ['Descricao do Produto', 'descricao do produto'], label: 'Descrição' },
   { keys: ['Unidade de Medida', 'unidade de medida'], label: 'Unidade de Medida' },
-  { keys: ['Familia do Produto', 'familia do produto'], label: 'Família do Produto' },
-  { keys: ['Estoque de Seguranca', 'estoque de seguranca', 'Estoque de Segurança'], label: 'Estoque de Segurança', decimals: true },
-  { keys: ['Estoque Maximo', 'estoque maximo', 'Estoque Máximo'], label: 'Estoque Máximo', decimals: true },
-  { keys: ['Saldo Estoque', 'saldo estoque'], label: 'Saldo de Estoque', decimals: true },
-  { keys: ['Qtd Confirmada', 'qtd confirmada'], label: 'Qtd Confirmada', decimals: true },
-  { keys: ['Qtd Liberada', 'qtd liberada'], label: 'Qtd Liberada', decimals: true },
-  { keys: ['Data Necessidade', 'data necessidade'], label: 'Data Necessidade', date: true },
+  { keys: ['Qtde Empenhada', 'qtde empenhada', 'Qtdempenhada'], label: 'Quantidade Empenhada', decimals: true },
+  { keys: ['Consumo Medio', 'consumo medio'], label: 'CM', decimals: true },
   { keys: ['Data Solicitacao', 'data solicitacao'], label: 'Data Solicitação', date: true },
-  { keys: ['PC_Aguardando Liberacao', 'pc_aguardando liberacao'], label: 'PC Aguardando Liberação' },
-  { keys: ['Ultima Entrada', 'ultima entrada'], label: 'Última Entrada', date: true },
-  { keys: ['Data Ultimo Pedido', 'data ultimo pedido'], label: 'Último Pedido', date: true },
-  { keys: ['Qtde Ult Compra', 'qtde ult compra'], label: 'Última Compra', decimals: true },
-  { keys: ['Custo Unitario Compra', 'custo unitario compra'], label: 'Último Custo', decimals: true },
+  { keys: ['Data Necessidade', 'data necessidade'], label: 'Data Necessidade', date: true },
+  { keys: ['Saldo Estoque', 'saldo estoque', 'Saldo de Estoque'], label: 'Estoque Atual', decimals: true },
+  { keys: ['Qtde Ult Compra', 'qtde ult compra'], label: 'Quantidade Última Compra', decimals: true },
+  { keys: ['Ultima Entrada', 'ultima entrada'], label: 'Data Última Entrada', date: true },
+  { keys: ['Saldo em Estoque Antes UE', 'saldo em estoque antes ue'], label: 'Quantidade Antes Última Entrada', decimals: true },
   { keys: ['Ultimo Fornecedor', 'ultimo fornecedor'], label: 'Último Fornecedor' },
-  { keys: ['Consumo Medio', 'consumo medio'], label: 'Consumo Médio', decimals: true },
-  { keys: ['Saldo em Estoque Antes UE', 'saldo em estoque antes ue'], label: 'Saldo em Estoque Antes da Última Entrada', decimals: true },
-  { keys: ['Qtde Empenhada', 'qtde empenhada', 'Qtdempenhada'], label: 'Qtde Empenhada', decimals: true },
+  { keys: ['Custo Unitario Compra', 'custo unitario compra'], label: 'Preço Anterior', decimals: true },
   { keys: ['Pré Compra', 'pré compra', 'Ag Pag', 'ag pag'], label: 'Pré-compra', decimals: true },
+  { keys: ['PC', 'pc'], label: 'Pedido de Compra', decimals: true },
   { keys: ['Pré Entrada', 'pré entrada', 'Pre Entrada', 'pre entrada'], label: 'Pré-entrada', decimals: true },
 ];
 
@@ -349,7 +342,7 @@ function formatarDataCampo(valor: unknown): string {
   return s;
 }
 
-const ROTULOS_DESTAQUE = new Set(['Saldo de Estoque', 'Qtde Empenhada', 'Último Custo']);
+const ROTULOS_DESTAQUE = new Set(['Estoque Atual', 'Quantidade Empenhada', 'Preço Anterior']);
 
 function montarDetalhes(obj: Record<string, unknown>): RetratoDetalhe[] {
   return CAMPOS_DETALHE.map((campo) => {
@@ -523,7 +516,11 @@ export async function buscarUltimosLinksAprovacao(
   return map;
 }
 
-/** Nome de quem recebeu o último link ainda válido; se todos foram substituídos, o do último envio. */
+function decisaoFoiAprovacao(decisao: string | null | undefined): boolean {
+  return decisao === STATUS_APROVADO_TOTAL || decisao === STATUS_APROVADO_PARCIAL;
+}
+
+/** Nome de quem aprovou. A grade só exibe esse nome depois que a coleta já está aprovada. */
 export async function nomesAprovadoresDasColetas(ids: number[]): Promise<Map<number, string>> {
   const mapa = new Map<number, string>();
   if (ids.length === 0) return mapa;
@@ -533,20 +530,26 @@ export async function nomesAprovadoresDasColetas(ids: number[]): Promise<Map<num
     select: {
       coletaPrecosId: true,
       substituido: true,
+      decididoEm: true,
+      decisao: true,
       usuario: { select: { nome: true, login: true } },
     },
   });
+  const decidido = new Map<number, string>();
   const ativo = new Map<number, string>();
   const ultimo = new Map<number, string>();
   for (const link of links) {
     if (!pedidos.has(link.coletaPrecosId)) continue;
     const nome = (link.usuario.nome ?? '').trim() || link.usuario.login;
     if (!nome) continue;
+    if (link.decididoEm && decisaoFoiAprovacao(link.decisao) && !decidido.has(link.coletaPrecosId)) {
+      decidido.set(link.coletaPrecosId, nome);
+    }
     if (!link.substituido && !ativo.has(link.coletaPrecosId)) ativo.set(link.coletaPrecosId, nome);
     if (!ultimo.has(link.coletaPrecosId)) ultimo.set(link.coletaPrecosId, nome);
   }
   for (const id of ids) {
-    const nome = ativo.get(id) ?? ultimo.get(id);
+    const nome = decidido.get(id) ?? ativo.get(id) ?? ultimo.get(id);
     if (nome) mapa.set(id, nome);
   }
   return mapa;
@@ -1137,10 +1140,10 @@ const ESTILO = `
   .card.reavaliacao { border-left: 4px solid var(--blue); }
   .resumo { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #fff; color: var(--navy); text-align: left; border-radius: 0; }
   .resumo-corpo { flex: 1; min-width: 0; }
-  .resumo-linha { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .resumo-linha { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex-wrap: wrap; }
   .resumo-linha strong, .resumo-nome { font-size: 16px; font-weight: 700; color: var(--navy); line-height: 1.25; }
   .resumo-linha > strong { flex: 0 0 auto; }
-  .resumo-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .resumo-nome { flex: 1 1 12rem; min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: break-word; }
   .resumo-status { display: inline-block; width: fit-content; max-width: 100%; margin-top: 6px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.35; }
   .card.aguardando .resumo-status { color: #8a5a00; background: #fff6e0; border-color: var(--gold); }
   .card.rejeitado .resumo-status { color: var(--no); background: #fdecec; border-color: #e7b4ae; }

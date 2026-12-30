@@ -1427,7 +1427,6 @@ export default function ModalPrecosColeta({
           novaRodada={modalEnvio.novaRodada}
           onClose={() => setModalEnvio(null)}
           onEnviado={(resultado) => {
-            if (resultado.aprovadorNome) setAprovadorLocal(resultado.aprovadorNome);
             if (modalEnvio.alterarStatus) {
               setStatusLocal('Em Aprovação');
               setDataEnvioAprovacaoLocal(new Date().toISOString());
