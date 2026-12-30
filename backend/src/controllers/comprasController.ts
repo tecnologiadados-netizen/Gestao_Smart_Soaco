@@ -57,6 +57,7 @@ import {
   nomesAprovadoresDasColetas,
   obterExtratoAprovacaoColeta,
   registrarOrigemDecisaoColeta,
+  enviarPdfAprovacaoColetaWhatsApp,
 } from '../services/coletaAprovacaoLinkService.js';
 import { origemDaRequisicao } from '../utils/origemRequisicao.js';
 
@@ -2357,6 +2358,16 @@ export async function patchFinalizarCotacao(req: Request, res: Response): Promis
         '[comprasController] origem da finalização:',
         origemErr instanceof Error ? origemErr.message : origemErr
       );
+    }
+    if (statusParaFinalizar === 'Em Aprovação') {
+      try {
+        await enviarPdfAprovacaoColetaWhatsApp(id);
+      } catch (pdfErr) {
+        console.error(
+          '[comprasController] PDF da aprovação:',
+          pdfErr instanceof Error ? pdfErr.message : pdfErr
+        );
+      }
     }
     res.json({ ok: true, status: 'Finalizada' });
   } catch (err) {

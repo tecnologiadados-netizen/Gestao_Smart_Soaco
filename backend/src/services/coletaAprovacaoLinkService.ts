@@ -9,7 +9,8 @@ import { randomBytes } from 'crypto';
 import { prisma } from '../config/prisma.js';
 import { resolveAppBaseUrl } from '../config/appBaseUrl.js';
 import { isGrupoMasterNome, isSuperLogin } from '../config/grupoMaster.js';
-import { sendWhatsAppTextTo } from './evolutionApi.js';
+import { sendWhatsAppDocumentTo, sendWhatsAppTextTo } from './evolutionApi.js';
+import { gerarPdfAprovacaoColeta } from './coletaAprovacaoPdfService.js';
 import { normalizarDestinoEnvioWhatsApp, normalizarJidGrupoWhatsApp } from '../utils/whatsappDestino.js';
 import {
   aprovadorUsaGrupoColetasMf,
@@ -582,6 +583,39 @@ function lerRetratoJson(valor: string | null | undefined): RetratoColetaAprovaca
     return parsed;
   } catch {
     return null;
+  }
+}
+
+/** Envia o PDF da aprovação para o aprovador (ou para o grupo do Marques Filho). */
+export async function enviarPdfAprovacaoColetaWhatsApp(coletaId: number): Promise<void> {
+  const link = await prisma.coletaPrecosAprovacaoLink.findFirst({
+    where: { coletaPrecosId: coletaId, substituido: false },
+    orderBy: { id: 'desc' },
+    select: {
+      usuario: { select: { login: true, telefone: true, nome: true } },
+    },
+  });
+  if (!link) {
+    console.warn('[coletaAprovacao] PDF da aprovação sem destinatário. Coleta', coletaId);
+    return;
+  }
+  const telefone = telefoneValido(link.usuario.telefone) ?? '';
+  const destino = await resolverDestinoWhatsAppAprovacaoColeta({
+    login: link.usuario.login,
+    telefone,
+  });
+  const pdf = await gerarPdfAprovacaoColeta(coletaId);
+  const envio = await sendWhatsAppDocumentTo(destino.destino, {
+    base64: pdf.buffer.toString('base64'),
+    fileName: pdf.fileName,
+    caption: `PDF da aprovação da coleta #${coletaId}.`,
+  });
+  if (envio.dryRun) {
+    console.warn('[coletaAprovacao] PDF da aprovação não saiu: envio de notificações desligado.');
+    return;
+  }
+  if (!envio.ok) {
+    console.error('[coletaAprovacao] Falha ao enviar PDF da aprovação:', envio.error);
   }
 }
 
@@ -1606,6 +1640,14 @@ export async function registrarQuantidadeItem(
         },
       }),
     ]);
+    try {
+      await enviarPdfAprovacaoColetaWhatsApp(link.coletaPrecosId);
+    } catch (pdfErr) {
+      console.error(
+        '[coletaAprovacao] PDF da aprovação:',
+        pdfErr instanceof Error ? pdfErr.message : pdfErr
+      );
+    }
     return { redirect: `/a/${encodeURIComponent(tokenLimpo)}` };
   }
 

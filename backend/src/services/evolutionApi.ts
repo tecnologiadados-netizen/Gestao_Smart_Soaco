@@ -9,6 +9,7 @@
  *  - GET  /instance/connect/{instance}
  *  - DELETE /instance/logout/{instance}
  *  - POST /message/sendText/{instance}
+ *  - POST /message/sendMedia/{instance}
  */
 
 import { getEvolutionStoredConfig } from '../data/configRepository.js';
@@ -515,6 +516,80 @@ export async function sendWhatsAppTextTo(
     }
   }
 
+  return {
+    ok: false,
+    error: mensagemErroEvolutionEnvio(0, lastError || 'Falha ao enviar'),
+  };
+}
+
+async function sendMediaOnce(
+  destino: string,
+  instanceName: string,
+  params: { base64: string; fileName: string; caption: string; mimetype: string }
+): Promise<void> {
+  const st = await getConnectionState(instanceName);
+  const state = (st?.state ?? '').toLowerCase();
+  if (state !== 'connected' && state !== 'open') {
+    throw new Error(
+      `WhatsApp desconectado (estado: ${st?.state ?? 'desconhecido'}). Escaneie o QR Code em WhatsApp.`
+    );
+  }
+  await evolutionRequest(`/message/sendMedia/${encodeURIComponent(instanceName)}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      number: destino,
+      mediatype: 'document',
+      mimetype: params.mimetype,
+      caption: params.caption,
+      media: params.base64,
+      fileName: params.fileName,
+    }),
+  });
+}
+
+/** POST /message/sendMedia/{instance} – envia PDF ou outro documento. */
+export async function sendWhatsAppDocumentTo(
+  number: string,
+  params: { base64: string; fileName: string; caption?: string; mimetype?: string },
+  opts?: SendWhatsAppTextOptions
+): Promise<SendWhatsAppResult> {
+  if (!envioNotificacoesHabilitado() && !opts?.forcarEnvio) {
+    logEnvioSuprimido('whatsapp', number);
+    return { ok: true, dryRun: true };
+  }
+  const env = await getResolvedEvolutionEnv();
+  if (!env.url || !env.key) {
+    return { ok: false, error: 'Evolution API não configurada (EVOLUTION_API_URL / EVOLUTION_API_KEY).' };
+  }
+  const destino = normalizarDestinoEnvioWhatsApp(number);
+  if (!destino) {
+    return {
+      ok: false,
+      error: isWhatsAppGroupJid(number) ? 'JID de grupo inválido' : 'Número inválido',
+    };
+  }
+  const caption = opts?.skipRoboIntro
+    ? String(params.caption ?? '')
+    : comIntroducaoRoboWhatsApp(params.caption ?? '');
+  const instanceName = env.instance || DEFAULT_INSTANCE_LABEL;
+  let lastError = '';
+  for (let attempt = 0; attempt < SEND_MAX_ATTEMPTS; attempt++) {
+    try {
+      await sendMediaOnce(destino, instanceName, {
+        base64: params.base64,
+        fileName: params.fileName,
+        caption,
+        mimetype: params.mimetype ?? 'application/pdf',
+      });
+      return { ok: true };
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e);
+      console.error(`[Evolution] sendMedia tentativa ${attempt + 1}/${SEND_MAX_ATTEMPTS}:`, lastError);
+      const transient = isTransientSendError(lastError);
+      if (!transient || attempt >= SEND_MAX_ATTEMPTS - 1) break;
+      await sleep(SEND_RETRY_DELAYS_MS[attempt] ?? 5_000);
+    }
+  }
   return {
     ok: false,
     error: mensagemErroEvolutionEnvio(0, lastError || 'Falha ao enviar'),
