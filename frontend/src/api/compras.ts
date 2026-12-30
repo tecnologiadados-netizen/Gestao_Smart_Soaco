@@ -1113,6 +1113,7 @@ export type AprovadorColetaWhatsapp = {
   nome: string;
   login: string;
   temWhatsapp: boolean;
+  destinoGrupo?: string | null;
 };
 
 export type ResultadoEnvioLinkAprovacao = {
