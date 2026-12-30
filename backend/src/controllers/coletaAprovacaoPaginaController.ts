@@ -7,6 +7,7 @@ import {
   htmlPaginaAprovacao,
   registrarQuantidadeItem,
 } from '../services/coletaAprovacaoLinkService.js';
+import { origemDaRequisicao } from '../utils/origemRequisicao.js';
 
 function tokenDe(req: Request): string {
   return String(req.params.token ?? '').trim();
@@ -30,13 +31,18 @@ export async function postColetaAprovacaoPagina(req: Request, res: Response): Pr
     idFornecedor?: unknown;
     motivo?: unknown;
   } | undefined;
-  const resultado = await registrarQuantidadeItem(token, {
-    registroId: body?.registroId,
-    modo: body?.modo,
-    qtde: body?.qtde,
-    idFornecedor: body?.idFornecedor,
-    motivo: body?.motivo,
-  });
+  const origem = await origemDaRequisicao(req);
+  const resultado = await registrarQuantidadeItem(
+    token,
+    {
+      registroId: body?.registroId,
+      modo: body?.modo,
+      qtde: body?.qtde,
+      idFornecedor: body?.idFornecedor,
+      motivo: body?.motivo,
+    },
+    origem
+  );
   if ('redirect' in resultado) {
     res.redirect(303, resultado.redirect);
     return;

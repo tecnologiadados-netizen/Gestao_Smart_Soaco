@@ -52,6 +52,13 @@ import { prisma } from '../config/prisma.js';
 import { getNomusPool, isNomusEnabled } from '../config/nomusDb.js';
 import { getPermissoesUsuario } from '../middleware/requirePermission.js';
 import { PERMISSOES } from '../config/permissoes.js';
+import {
+  ColetaAprovacaoErro,
+  nomesAprovadoresDasColetas,
+  obterExtratoAprovacaoColeta,
+  registrarOrigemDecisaoColeta,
+} from '../services/coletaAprovacaoLinkService.js';
+import { origemDaRequisicao } from '../utils/origemRequisicao.js';
 
 const MAX_FORNECEDORES_POR_COTACAO = 5;
 /** Horas sem movimentação após as quais o usuário fica bloqueado para criar nova coleta até dar ciência. */
@@ -1339,37 +1346,35 @@ export async function getColetasPrecosDebug(_req: Request, res: Response): Promi
  * GET /api/compras/coletas
  * Lista coletas de preços (id, data de criação, qtd itens e registros). Inclui codigosProduto e descricoesProduto para filtro.
  */
-/** Nome de quem recebeu o último link de aprovação ainda válido; se todos foram substituídos, o do último envio. */
-async function nomesAprovadoresDasColetas(ids: number[]): Promise<Map<number, string>> {
-  const mapa = new Map<number, string>();
-  if (ids.length === 0) return mapa;
+async function nomesAprovadoresDasColetasSeguro(ids: number[]): Promise<Map<number, string>> {
   try {
-    const links = await prisma.coletaPrecosAprovacaoLink.findMany({
-      where: { coletaPrecosId: { in: ids } },
-      orderBy: [{ enviadoEm: 'desc' }, { id: 'desc' }],
-      select: {
-        coletaPrecosId: true,
-        substituido: true,
-        usuario: { select: { nome: true, login: true } },
-      },
-    });
-    const ativo = new Map<number, string>();
-    const ultimo = new Map<number, string>();
-    for (const link of links) {
-      const nome = (link.usuario.nome ?? '').trim() || link.usuario.login;
-      if (!nome) continue;
-      if (!link.substituido && !ativo.has(link.coletaPrecosId)) ativo.set(link.coletaPrecosId, nome);
-      if (!ultimo.has(link.coletaPrecosId)) ultimo.set(link.coletaPrecosId, nome);
-    }
-    for (const id of ids) {
-      const nome = ativo.get(id) ?? ultimo.get(id);
-      if (nome) mapa.set(id, nome);
-    }
+    return await nomesAprovadoresDasColetas(ids);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn('[comprasController] nomesAprovadoresDasColetas:', msg);
+    return new Map();
   }
-  return mapa;
+}
+
+/** GET /api/compras/coletas/:id/extrato-aprovacao */
+export async function getExtratoAprovacaoColeta(req: Request, res: Response): Promise<void> {
+  const id = parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id < 1) {
+    res.status(400).json({ error: 'ID da coleta inválido.' });
+    return;
+  }
+  try {
+    const data = await obterExtratoAprovacaoColeta(id);
+    res.json({ data });
+  } catch (err) {
+    if (err instanceof ColetaAprovacaoErro) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[comprasController] getExtratoAprovacaoColeta:', msg);
+    res.status(503).json({ error: msg });
+  }
 }
 
 export async function getColetasPrecos(_req: Request, res: Response): Promise<void> {
@@ -1445,7 +1450,7 @@ export async function getColetasPrecos(_req: Request, res: Response): Promise<vo
         throw err;
       }
     }
-    const aprovadorPorColeta = await nomesAprovadoresDasColetas(coletas.map((c) => c.id));
+    const aprovadorPorColeta = await nomesAprovadoresDasColetasSeguro(coletas.map((c) => c.id));
     const data = coletas.map((c) => {
       let fornecedores: { idPessoa: number; nome: string; [k: string]: unknown }[] = [];
       if (typeof c.fornecedores === 'string' && c.fornecedores.trim()) {
@@ -2338,6 +2343,15 @@ export async function patchFinalizarCotacao(req: Request, res: Response): Promis
         data: dataUpdate,
       });
     }
+    try {
+      const origem = await origemDaRequisicao(req);
+      await registrarOrigemDecisaoColeta(id, origem, req.user?.login ?? null);
+    } catch (origemErr) {
+      console.warn(
+        '[comprasController] origem da finalização:',
+        origemErr instanceof Error ? origemErr.message : origemErr
+      );
+    }
     res.json({ ok: true, status: 'Finalizada' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2401,6 +2415,15 @@ export async function patchRegistroQtdeAprovada(req: Request, res: Response): Pr
       where: { id },
       data: { dataUltimaMovimentacao: dataUltimaMovimentacao() },
     });
+    try {
+      const origem = await origemDaRequisicao(req);
+      await registrarOrigemDecisaoColeta(id, origem, req.user?.login ?? null);
+    } catch (origemErr) {
+      console.warn(
+        '[comprasController] origem da quantidade aprovada:',
+        origemErr instanceof Error ? origemErr.message : origemErr
+      );
+    }
     res.json({ ok: true, qtdeAprovada: data.qtdeAprovada, idFornecedorVencedor: data.idFornecedorVencedor });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -889,6 +889,15 @@ model ColetaPrecosAprovacaoLink {
   observacao      String?
   retratoJson     String?
   substituido     Boolean   @default(false)
+  /// IP de onde partiu a decisão (aprovação virtual ou lançamento no portal).
+  ipDecisao       String?
+  userAgentDecisao String?
+  /// Resumo legível do aparelho/navegador (ex.: Android · Chrome).
+  origemDecisao   String?
+  /// Hostname obtido por DNS reverso do IP, quando a rede informar.
+  hostnameDecisao String?
+  /// Login de quem concluiu a análise (destinatário do link ou usuário do portal).
+  loginDecisao    String?
 
   coletaPrecos ColetaPrecos @relation(fields: [coletaPrecosId], references: [id], onDelete: Cascade)
   usuario      Usuario      @relation(fields: [usuarioId], references: [id], onDelete: Restrict)

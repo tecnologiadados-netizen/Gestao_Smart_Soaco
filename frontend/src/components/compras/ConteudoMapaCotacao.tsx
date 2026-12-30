@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { listarPrecosColeta, listarPrecosCotacaoToda, listarVinculosDerivadosColeta, type ColetaPrecosListItem, type FornecedorColetaItem, type PrecoCotacaoSalvoItem, type VinculoDerivadoItem } from '../../api/compras';
+import { listarPrecosColeta, listarPrecosCotacaoToda, listarVinculosDerivadosColeta, type ColetaPrecosListItem, type ExtratoAprovacaoColeta, type FornecedorColetaItem, type PrecoCotacaoSalvoItem, type VinculoDerivadoItem } from '../../api/compras';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -15,6 +15,8 @@ function getRowValue(row: Record<string, unknown>, keys: string[]): unknown {
 export interface ConteudoMapaCotacaoProps {
   coleta: ColetaPrecosListItem;
   onClose?: () => void;
+  /** Quando informado, o documento vira o extrato da aprovação no mesmo layout do mapa. */
+  extrato?: ExtratoAprovacaoColeta | null;
 }
 
 function formatarData(iso: string): string {
@@ -75,7 +77,24 @@ function apenasNomeFornecedor(nomeOuConcat: string | null | undefined): string {
   return s;
 }
 
-export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCotacaoProps) {
+function formatarDataHora(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export default function ConteudoMapaCotacao({ coleta, onClose, extrato = null }: ConteudoMapaCotacaoProps) {
+  const modoExtrato = extrato != null;
   const reportRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -108,7 +127,29 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
           setErro(resPrecos.error);
           setProdutos([]);
         } else {
-          setProdutos(resPrecos.data ?? []);
+          const linhas = resPrecos.data ?? [];
+          const retratoProdutos = extrato?.retrato?.produtos ?? [];
+          if (retratoProdutos.length === 0) {
+            setProdutos(linhas);
+          } else {
+            const porRegistro = new Map(retratoProdutos.map((p) => [p.registroId, p]));
+            setProdutos(
+              linhas.map((row) => {
+                const registroId = Number(row._registroId ?? 0);
+                const item = porRegistro.get(registroId);
+                if (!item) return row;
+                return {
+                  ...row,
+                  'Qtde Aprovada': item.qtdeAprovada,
+                  'Id Fornecedor Vencedor': item.idFornecedorVencedor,
+                  __rejeitado: item.rejeitado,
+                  __motivoRejeicao: item.motivoRejeicao ?? '',
+                  __reavaliacao: item.reavaliacao === true,
+                  __pedidoReavaliacao: item.pedidoReavaliacao ?? '',
+                };
+              })
+            );
+          }
         }
         if (resCotacao.error) {
           if (!resPrecos.error) setErro(resCotacao.error);
@@ -126,7 +167,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
     return () => {
       cancelled = true;
     };
-  }, [coleta.id]);
+  }, [coleta.id, extrato]);
 
   // Pedido(s) e cotação(ões) vinculados na finalização (derivados ao vivo do Nomus), para o cabeçalho do mapa/PDF.
   useEffect(() => {
@@ -369,7 +410,7 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
         pdf.text(`${p} / ${totalPages}`, pdfW - margin, pdfH - margin - 2, { align: 'right' });
       }
 
-      pdf.save(`Mapa-Cotacao-Coleta-${coleta.id}-${formatarDataShort(coleta.dataCriacao).replace(/\//g, '-')}.pdf`);
+      pdf.save(`${modoExtrato ? 'Extrato-Aprovacao' : 'Mapa-Cotacao'}-Coleta-${coleta.id}-${formatarDataShort(coleta.dataCriacao).replace(/\//g, '-')}.pdf`);
     } catch (e) {
       console.error(e);
     } finally {
@@ -436,6 +477,18 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
             <p>Nº Coleta: {coleta.id}</p>
             <p>Nº Pedido de Compra: {nomesPedidos || '—'}</p>
             <p>Nº Cotação: {nomesCotacoes || '—'}</p>
+            {modoExtrato && extrato && (
+              <>
+                <p>Documento: Extrato da aprovação</p>
+                <p>Aprovado por: {(extrato.aprovadorNome ?? coleta.usuarioAprovacao ?? '—').toUpperCase()}</p>
+                <p>Login do aprovador: {(extrato.loginDecisao ?? extrato.aprovadorLogin ?? '—').toUpperCase()}</p>
+                <p>Data e horário da aprovação: {formatarDataHora(extrato.decididoEm ?? extrato.enviadoEm)}</p>
+                <p>Resultado: {extrato.decisao ?? coleta.status ?? '—'}</p>
+                <p>Enviado por: {(extrato.enviadoPorLogin ?? '—').toUpperCase()} em {formatarDataHora(extrato.enviadoEm)}</p>
+                <p>IP de origem: {extrato.ipDecisao || '—'}</p>
+                <p>Máquina / aparelho: {[extrato.hostnameDecisao, extrato.origemDecisao].filter(Boolean).join(' · ') || '—'}</p>
+              </>
+            )}
           </div>
 
           <table className="w-full border-collapse border border-slate-300 table-fixed" style={{ fontSize: 'inherit', writingMode: 'horizontal-tb', width: '100%', minWidth: '100%', tableLayout: 'fixed' }}>
@@ -484,7 +537,14 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
                 const idProduto = Number(getRowValue(row, ['Id Produto', 'id produto', 'idProduto']) ?? 0);
                 const codigo = String(getRowValue(row, ['Codigo do Produto', 'codigo do produto']) ?? '');
                 const descricao = String(getRowValue(row, ['Descricao do Produto', 'descricao do produto']) ?? '');
-                const observacoes = String(getRowValue(row, ['Observacoes SC', 'observacoes sc']) ?? '');
+                const observacoesSc = String(getRowValue(row, ['Observacoes SC', 'observacoes sc']) ?? '');
+                const motivoRejeicao = String(row.__motivoRejeicao ?? '').trim();
+                const pedidoReavaliacao = String(row.__pedidoReavaliacao ?? '').trim();
+                const observacoes = [
+                  observacoesSc.trim(),
+                  row.__rejeitado === true ? `Rejeitado${motivoRejeicao ? `: ${motivoRejeicao}` : ''}` : '',
+                  row.__reavaliacao === true ? `Reavaliar${pedidoReavaliacao ? `: ${pedidoReavaliacao}` : ''}` : '',
+                ].filter(Boolean).join(' | ');
                 const qtdeEmp = getRowValue(row, ['Qtde Empenhada', 'qtde empenhada']);
                 const cm = getRowValue(row, ['Consumo Medio', 'consumo medio']);
                 const qtdAprov = getRowValue(row, ['Qtde Aprovada', 'qtde aprovada', 'Qtd Confirmada', 'qtd confirmada']);
@@ -569,12 +629,15 @@ export default function ConteudoMapaCotacao({ coleta, onClose }: ConteudoMapaCot
           </table>
 
           {/* Observações da coleta (abaixo das grades e da coluna Observações) */}
-          {(coleta.observacoes != null && String(coleta.observacoes).trim() !== '') && (
+          {(() => {
+            const obs = (modoExtrato ? (extrato?.observacoes ?? coleta.observacoes) : coleta.observacoes);
+            return obs != null && String(obs).trim() !== '' ? (
             <div className="mt-3 pt-3 border-t border-slate-300 text-black" style={{ fontSize: '9px', color: 'black' }}>
               <strong>Observações da coleta:</strong>
-              <p className="mt-1 whitespace-pre-wrap break-words" style={{ maxWidth: '100%' }}>{String(coleta.observacoes).trim()}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words" style={{ maxWidth: '100%' }}>{String(obs).trim()}</p>
             </div>
-          )}
+            ) : null;
+          })()}
 
         </div>
       </div>

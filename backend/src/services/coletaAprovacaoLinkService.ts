@@ -11,6 +11,7 @@ import { resolveAppBaseUrl } from '../config/appBaseUrl.js';
 import { isGrupoMasterNome, isSuperLogin } from '../config/grupoMaster.js';
 import { sendWhatsAppTextTo } from './evolutionApi.js';
 import { normalizarDestinoEnvioWhatsApp, normalizarJidGrupoWhatsApp } from '../utils/whatsappDestino.js';
+import type { OrigemRequisicao } from '../utils/origemRequisicao.js';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -494,8 +495,9 @@ export async function buscarUltimosLinksAprovacao(
 ): Promise<Map<number, LinkAprovacaoResumo>> {
   const map = new Map<number, LinkAprovacaoResumo>();
   if (coletaIds.length === 0) return map;
+  const ids = new Set(coletaIds);
+  // Sem `IN (...)` grande: no SQLite o Prisma 5.22 entra em panic com centenas de ids.
   const links = await prisma.coletaPrecosAprovacaoLink.findMany({
-    where: { coletaPrecosId: { in: coletaIds } },
     orderBy: [{ enviadoEm: 'desc' }, { id: 'desc' }],
     select: {
       coletaPrecosId: true,
@@ -507,10 +509,150 @@ export async function buscarUltimosLinksAprovacao(
     },
   });
   for (const link of links) {
-    if (map.has(link.coletaPrecosId)) continue;
+    if (!ids.has(link.coletaPrecosId) || map.has(link.coletaPrecosId)) continue;
     map.set(link.coletaPrecosId, resumoDe(link));
   }
   return map;
+}
+
+/** Nome de quem recebeu o último link ainda válido; se todos foram substituídos, o do último envio. */
+export async function nomesAprovadoresDasColetas(ids: number[]): Promise<Map<number, string>> {
+  const mapa = new Map<number, string>();
+  if (ids.length === 0) return mapa;
+  const pedidos = new Set(ids);
+  const links = await prisma.coletaPrecosAprovacaoLink.findMany({
+    orderBy: [{ enviadoEm: 'desc' }, { id: 'desc' }],
+    select: {
+      coletaPrecosId: true,
+      substituido: true,
+      usuario: { select: { nome: true, login: true } },
+    },
+  });
+  const ativo = new Map<number, string>();
+  const ultimo = new Map<number, string>();
+  for (const link of links) {
+    if (!pedidos.has(link.coletaPrecosId)) continue;
+    const nome = (link.usuario.nome ?? '').trim() || link.usuario.login;
+    if (!nome) continue;
+    if (!link.substituido && !ativo.has(link.coletaPrecosId)) ativo.set(link.coletaPrecosId, nome);
+    if (!ultimo.has(link.coletaPrecosId)) ultimo.set(link.coletaPrecosId, nome);
+  }
+  for (const id of ids) {
+    const nome = ativo.get(id) ?? ultimo.get(id);
+    if (nome) mapa.set(id, nome);
+  }
+  return mapa;
+}
+
+export type ExtratoAprovacaoColeta = {
+  coletaId: number;
+  aprovadorNome: string | null;
+  aprovadorLogin: string | null;
+  enviadoPorLogin: string | null;
+  enviadoEm: string | null;
+  decididoEm: string | null;
+  decisao: string | null;
+  loginDecisao: string | null;
+  ipDecisao: string | null;
+  origemDecisao: string | null;
+  hostnameDecisao: string | null;
+  userAgentDecisao: string | null;
+  manual: boolean;
+  observacoes: string | null;
+  retrato: RetratoColetaAprovacao | null;
+};
+
+function lerRetratoJson(valor: string | null | undefined): RetratoColetaAprovacao | null {
+  if (!valor?.trim()) return null;
+  try {
+    const parsed = JSON.parse(valor) as RetratoColetaAprovacao;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.produtos)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function obterExtratoAprovacaoColeta(coletaId: number): Promise<ExtratoAprovacaoColeta> {
+  const coleta = await prisma.coletaPrecos.findUnique({
+    where: { id: coletaId },
+    select: { id: true, observacoes: true, status: true },
+  });
+  if (!coleta) throw new ColetaAprovacaoErro('Coleta não encontrada.', 404);
+
+  const links = await prisma.coletaPrecosAprovacaoLink.findMany({
+    where: { coletaPrecosId: coletaId },
+    orderBy: [{ enviadoEm: 'desc' }, { id: 'desc' }],
+    select: {
+      enviadoPorLogin: true,
+      enviadoEm: true,
+      decisao: true,
+      decididoEm: true,
+      observacao: true,
+      retratoJson: true,
+      substituido: true,
+      ipDecisao: true,
+      origemDecisao: true,
+      hostnameDecisao: true,
+      userAgentDecisao: true,
+      loginDecisao: true,
+      usuario: { select: { nome: true, login: true } },
+    },
+  });
+  const escolhido =
+    links.find((l) => !l.substituido && l.decididoEm) ??
+    links.find((l) => !l.substituido) ??
+    links[0] ??
+    null;
+
+  const retratoSalvo = lerRetratoJson(escolhido?.retratoJson);
+  const retrato = retratoSalvo ?? (await montarRetrato(coletaId));
+  const aprovadorNome = escolhido
+    ? (escolhido.usuario.nome ?? '').trim() || escolhido.usuario.login
+    : null;
+
+  return {
+    coletaId,
+    aprovadorNome,
+    aprovadorLogin: escolhido?.usuario.login ?? null,
+    enviadoPorLogin: escolhido?.enviadoPorLogin ?? null,
+    enviadoEm: escolhido?.enviadoEm.toISOString() ?? null,
+    decididoEm: escolhido?.decididoEm?.toISOString() ?? null,
+    decisao: escolhido?.decisao ?? coleta.status ?? null,
+    loginDecisao: escolhido?.loginDecisao ?? escolhido?.usuario.login ?? null,
+    ipDecisao: escolhido?.ipDecisao ?? null,
+    origemDecisao: escolhido?.origemDecisao ?? null,
+    hostnameDecisao: escolhido?.hostnameDecisao ?? null,
+    userAgentDecisao: escolhido?.userAgentDecisao ?? null,
+    manual: (escolhido?.observacao ?? '') === MARCA_MANUAL,
+    observacoes: retrato.observacoes ?? (coleta.observacoes?.trim() ? coleta.observacoes.trim() : null),
+    retrato,
+  };
+}
+
+export async function registrarOrigemDecisaoColeta(
+  coletaId: number,
+  origem: OrigemRequisicao,
+  loginDecisao: string | null
+): Promise<void> {
+  const link = await prisma.coletaPrecosAprovacaoLink.findFirst({
+    where: { coletaPrecosId: coletaId, substituido: false },
+    orderBy: { id: 'desc' },
+    select: { id: true, ipDecisao: true, decididoEm: true },
+  });
+  if (!link) return;
+  // A aprovação virtual já grava a origem no Finalizar do link; não troca pelo IP de quem finaliza no portal.
+  if (link.decididoEm && link.ipDecisao) return;
+  await prisma.coletaPrecosAprovacaoLink.update({
+    where: { id: link.id },
+    data: {
+      ipDecisao: origem.ip,
+      userAgentDecisao: origem.userAgent,
+      origemDecisao: origem.origem,
+      hostnameDecisao: origem.hostname,
+      loginDecisao: loginDecisao,
+    },
+  });
 }
 
 async function montarRetrato(coletaId: number): Promise<RetratoColetaAprovacao> {
@@ -1351,7 +1493,8 @@ function textoMotivo(valor: unknown): string {
 
 export async function registrarQuantidadeItem(
   token: string,
-  body: { registroId?: unknown; modo?: unknown; qtde?: unknown; idFornecedor?: unknown; motivo?: unknown }
+  body: { registroId?: unknown; modo?: unknown; qtde?: unknown; idFornecedor?: unknown; motivo?: unknown },
+  origem?: OrigemRequisicao
 ): Promise<{ redirect: string } | { status: number; html: string }> {
   const tokenLimpo = token.trim();
   if (!TOKEN_RE.test(tokenLimpo)) {
@@ -1429,7 +1572,16 @@ export async function registrarQuantidadeItem(
       }),
       prisma.coletaPrecosAprovacaoLink.update({
         where: { id: link.id },
-        data: { decisao: resultado, decididoEm: agoraAnalise, retratoJson: JSON.stringify(retrato) },
+        data: {
+          decisao: resultado,
+          decididoEm: agoraAnalise,
+          retratoJson: JSON.stringify(retrato),
+          ipDecisao: origem?.ip ?? null,
+          userAgentDecisao: origem?.userAgent ?? null,
+          origemDecisao: origem?.origem ?? null,
+          hostnameDecisao: origem?.hostname ?? null,
+          loginDecisao: link.usuario.login,
+        },
       }),
     ]);
     return { redirect: `/a/${encodeURIComponent(tokenLimpo)}` };
